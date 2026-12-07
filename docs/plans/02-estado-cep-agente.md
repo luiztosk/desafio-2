@@ -118,11 +118,14 @@ def run_case(case: Case) -> dict:
 
 Then `compute_final_price(commit, invocation_state)` charges real shipping whether or not the agent queried the shipping tool — exactly the behavior you wanted. If the agent locked the wrong product, `agent_state["product_id"]` tells you whether it was a lock error or a reasoning error.
 
-## Summary
+## Canonical schema (fonte da verdade)
 
-- **CEP / shipping method:** DynamoDB → `invocation_state`. Fresh per request, never in session, never in prompt. ✅ your pattern is right.
-- **`product_id` lock:** `agent.state` via a scoped tool. Durable across turns, persisted in the session, JSON-validated.
-- **Clearing:** `clear_product_lock` for "another product"; new session for "new cart." CEP survives a new session because it comes from DynamoDB each time.
-- **Don't duplicate:** never put CEP in `agent.state` if it's also in `invocation_state` — you'd create a stale copy in the session snapshot.
+A camada de estado agora é especificada como código em `packages/shared-python/src/shared_python/schemas.py`:
 
-This keeps the benchmark deterministic (shipping input is a fixture, not a behavior), the agent's write surface narrow (`lock_product` / `clear_product_lock` / `commit_order`), and the checkout oracle the single source of price truth.
+- `InvocationState` — `user_id`, `task_id`, `user_cep`, `shipping_method`, `customer_profile`, `usage_limits`. Inclui `task_id` (obrigatório para o hook de gasto ler o teto do DynamoDB) e `customer_profile` (necessário para validar cupons de `primeira_compra`).
+- `OrderCommit` — `store`, `product_id`, `coupon_code`. Sem campos de preço nem frete; esses são computados pelo checkout oracle (`compute_final_price`) a partir de `OrderCommit + InvocationState`.
+- `CaseMetadata` — `store_scenario`, `cep`, `shipping_method`, `customer_profile`, `task_cap_usdc`, `decision_driver`, `notes`. Rejeita chaves desconhecidas no carregamento.
+
+A seeding de `invocation_state` do exemplo acima está supersedida: toda chamada **deve** incluir `user_id`, `task_id`, `user_cep`, `shipping_method`, `customer_profile` e `usage_limits`. O exemplo antigo que omite `task_id` e `customer_profile` não é mais válido.
+
+**Important:** CEP nunca é gravado em `agent.state`; permanece em `invocation_state` (DynamoDB, injetado fresh a cada request). O teto de gasto (cap) também nunca entra em `invocation_state` — o hook `BeforeToolCallEvent` lê o cap do registro `task-ledger` do DynamoDB por `task_id` (ver plano 03).

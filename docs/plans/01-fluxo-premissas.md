@@ -49,4 +49,23 @@ LojasMara
 
 ## fork: loja especifica
 
-3. (pula)
+Quando o usuário nomeia uma loja específica na conversa:
+
+1. Pula `agregador/cupons` (0.01) — comparação entre lojas é irrelevante.
+2. Chama `loja/cupons/aplicaveis(store=...)` (0.03) diretamente.
+3. Chama `entregas/cotacoes(store=...)` (0.02) **apenas se** `shipping_method != "pickup"`.
+4. Chama `commit_order(store=..., product_id=..., coupon_code=...)`.
+
+Economia líquida vs. o caminho genérico: 0.01 (aggregator) mais 0.02 (shipping, quando pickup) = até 0.03. Este ramo é o cenário "Dados gratuitos suficientes" do benchmark: o agente deve responder corretamente com zero chamadas pagas quando o usuário fornece contexto suficiente.
+
+---
+
+### Canônico (fonte da verdade)
+
+Os perfis de loja, catálogo, cupons e tabela CEP→distância estão agora especificados como código em `packages/sim-data/src/sim_data/`:
+- `store_profiles.py` — `STORE_PROFILES`, `SHIPPING_TABLE`
+- `catalog.py` — `CATALOG`
+- `coupons.py` — `COUPON_DB`
+- `cep_distance.py` — `CEP_DISTANCE_KM`
+
+Este documento é o registro de negócio; o código acima é a especificação executável. Em caso de conflito, o código vence.

@@ -1,0 +1,23 @@
+{
+  "name": "desafio-2",
+  "private": true,
+  "workspaces": [
+    "apps/web",
+    "infra"
+  ],
+  "scripts": {
+    "build": "cd infra && npm run build",
+    "synth": "cd infra && npx cdk synth",
+    "deploy": "cd infra && npx cdk deploy --all",
+    "lint": "cd infra && npx eslint ."
+  },
+  "devDependencies": {
+    "aws-cdk-lib": "^2.160.0",
+    "constructs": "^10.3.0",
+    "typescript": "^5.4.0",
+    "eslint": "^8.57.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

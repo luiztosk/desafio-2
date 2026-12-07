@@ -178,4 +178,12 @@ This is the evidence the "Teto insuficiente" scenario asks for: the trajectory s
 - **Ordering.** If you later add other hooks (logging, approval), use the `order` option or the `HookOrder` presets to place the budget check before anything that could incur side effects.
 - **Latency.** One DynamoDB conditional write per paid tool call is acceptable (single-digit ms in-region). Do not cache the ledger per invocation across a multi-instance deployment — the conditional write *is* the correctness mechanism.
 
-So: your snippet is the right shape, with two corrections — enforce the per-call cap on `BeforeToolCallEvent` (not only `BeforeInvocationEvent`), and keep the cap itself in DynamoDB rather than in `invocation_state`.
+## Canonical ledger interface (fonte da verdade)
+
+A interface do ledger agora é especificada como código em `packages/shared-python/src/shared_python/ledger.py` (protocolo `Ledger`):
+- `set_cap(task_id, cap_usdc)` — escreve o teto antes do run (backend).
+- `reserve(task_id, tool_use_id, amount)` → `(ok, remaining)` — condicional, idempotente por `tool_use_id`.
+- `settle(task_id, tool_use_id, success, was_cancelled)` — move reserved → spent ou libera.
+- `remaining(task_id)` — cap − spent − reserved.
+
+Duas implementações satisfazem o protocolo: `DynamoLedger` (produção, `update_item` com `ConditionExpression`) e `InMemoryLedger` (benchmark, `threading.Lock`). O cap **nunca** vem de `invocation_state`; é lido do registro `task-ledger` por `task_id` (ver regra em A.3 do plano 05).
