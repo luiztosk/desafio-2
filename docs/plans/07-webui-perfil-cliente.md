@@ -94,7 +94,7 @@ invocation_state = {
 - [ ] Marcar/desmarcar e salvar grava `customer_profile` no DynamoDB `user-settings`.
 - [ ] CEP e customer_profile são re-lidos fresh do DynamoDB a cada chat e injetados em `invocation_state`.
 - [ ] `invocation_state.customer_profile` nunca é gravado em `agent.state`.
-- [ ] Oracle valida `first_purchase_only` contra `inv.customer_profile` (ouracle.py `coupon_applies`).
+- [ ] Oracle valida `first_purchase_only` contra `inv.customer_profile` (oracle.py `coupon_applies`).
 - [ ] Smoke test: usuário sem perfil (lista vazia) não consegue cupom `PRIMEIRA30` na `tienda_libre`; após marcar TiendaLibre no menu e salvar, o cupom se aplica.
 
 ---

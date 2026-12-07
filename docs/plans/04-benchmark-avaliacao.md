@@ -67,7 +67,7 @@ def commit_order(commit: OrderCommit) -> str:
 
 `FinalPriceEvaluator` lê a última chamada `commit_order` da trajetória, aplica o checkout oracle (`compute_final_price(commit, invocation_state)`) ao commit observado e compara com o preço esperado (também via oracle sobre o commit esperado + mesma `invocation_state`). Tolerância de 1 centavo.
 
-**Oracle/test-orator link:** `FinalPriceEvaluator` é a instância operacional do conceito de test-oracle de `docs/references/oraculos-teste.md`: o oracle é `compute_final_price(commit, invocation_state)`, e o avaliador compara os valores observados e esperados produzidos por aquele oracle.
+**Oracle/test-oracle link:** `FinalPriceEvaluator` é a instância operacional do conceito de test-oracle de `docs/references/oraculos-teste.md`: o oracle é `compute_final_price(commit, invocation_state)`, e o avaliador compara os valores observados e esperados produzidos por aquele oracle.
 
 ---
 
@@ -95,7 +95,7 @@ def run_case(case: Case, profile: str, ledger: Ledger) -> RunResult:
     ...
 ```
 
-As versões anteriores de `run_case` nos planos 02 e 04 estão supersedidas.
+As versões anteriores de `run_case` no plano 02 estão supersedidas.
 
 ---
 
@@ -128,7 +128,7 @@ O runner executa um `Experiment` por perfil e agrega `avg_final_price` (preço d
 Para cada perfil reportamos:
 - **avg_final_price** (preço do pedido do agente, KPI do desafio);
 - **avg_expected_price** (ótimo, para diff);
-- **pass_rate** no `FinalPriceComparor`;
+- **pass_rate** no `FinalPriceEvaluator`;
 - **total_spend_usdc** (do ledger);
 - **blocked_call_count** (cenário "Teto insuficiente").
 

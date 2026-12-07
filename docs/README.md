@@ -15,7 +15,11 @@ Mapa dos documentos coletados nesta fase. Conteúdo não alterado, apenas reorga
 | `03-hooks-limite-gasto.md` | `BudgetGuard` HookProvider: quota por invocação, teto de gasto por tarefa via ledger DynamoDB, `BeforeToolCallEvent`/`AfterToolCallEvent`, x402 signer como gate criptográfico | Rascunho |
 | `04-benchmark-avaliacao.md` | `show_result` tool, `FinalPriceEvaluator` determinístico, casos `Case`, `Experiment` por perfis de ferramentas, runner de benchmark | Rascunho |
 | `05-repo-improvement-plan.md` | Resolução consolidada de conflitos e gaps; especificações canônicas (C.1–C.13), implantação AWS, ordem de implementação, ADRs | Canônico |
+| `06-viabilidade-economica.md` | Simulação de custos/receita na Base Mainnet (dois volumes mensais, equilíbrio) | Ausente — a criar |
 | `07-webui-perfil-cliente.md` | Web UI: chat, Cognito login, Opções avançadas, menu lateral com checkboxes de `first_purchase` por loja gravados no DynamoDB e injetados em `invocation_state` | Rascunho |
+| `08-implementacao-restante.md` | Módulos faltantes para bater com os specs: DynamoLedger, app FastAPI do buyer, ferramentas pagas x402, web UI real, infra CDK, scripts, lock files | Plano de implementação |
+| `09-plano-de-testes.md` | Testes isolados por módulo (unit + contract), mocks de AWS/seller/KMS/Cognito, critérios de passagem | Plano de testes |
+| `10-plano-session-task-result-flow.md` | Fluxo Session → Preflight → Task → `commit_result()`; side menu, chat panel, result widget, trace | Rascunho |
 
 ## 3. Referências (`docs/references/`)
 
@@ -24,5 +28,5 @@ Mapa dos documentos coletados nesta fase. Conteúdo não alterado, apenas reorga
 ## Convenção sugerida
 
 - Novos planos entram em `docs/plans/` com prefixo numérico (`05-...`) para manter a ordem de leitura.
-- Decisões tomadas com base nestes planos podem ser registradas como ADRs curtos em `docs/decisions/` (criar quando houver a primeira decisão formal).
+- Decisões tomadas com base nestes planos podem ser registradas como ADRs curtos em `docs/adr/` (criar quando houver a primeira decisão formal).
 - Não editar `DONT-MODIFY-desafio-agentic-payments-x402.md`.

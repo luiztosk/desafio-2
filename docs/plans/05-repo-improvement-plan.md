@@ -531,7 +531,7 @@ Each ADR is one page, `Status / Context / Decision / Consequences`. They close t
 
 - **The economic viability simulation** is a separate document (`docs/plans/06-viabilidade-economica.md`) with the challenge's required table (two monthly volumes, seller and buyer costs, break-even price). It is a numerical exercise, not an architecture decision, and belongs outside this plan.
 - **The multi-tenant seller** (multiple sellers, each with its own x402 address) is out of scope for the challenge and is deferred. The current design assumes one seller address configured in Secrets Manager.
-- **The KMS key rotation policy** is documented in `infra/README.md`, not here. Rotation cadence is an operational decision, not a schema decision.
+- **The KMS key rotation policy** is an operational decision, to be documented alongside the CDK stacks (`infra/`), not here. Rotation cadence is not a schema decision.
 
 ---
 
