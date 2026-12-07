@@ -14,6 +14,8 @@ Mapa dos documentos coletados nesta fase. Conteúdo não alterado, apenas reorga
 | `02-estado-cep-agente.md` | Separação de camadas: CEP via DynamoDB → `invocation_state`; `product_id` lock via `agent.state`; novo sessão vs. `clear_product_lock` | Rascunho |
 | `03-hooks-limite-gasto.md` | `BudgetGuard` HookProvider: quota por invocação, teto de gasto por tarefa via ledger DynamoDB, `BeforeToolCallEvent`/`AfterToolCallEvent`, x402 signer como gate criptográfico | Rascunho |
 | `04-benchmark-avaliacao.md` | `show_result` tool, `FinalPriceEvaluator` determinístico, casos `Case`, `Experiment` por perfis de ferramentas, runner de benchmark | Rascunho |
+| `05-repo-improvement-plan.md` | Resolução consolidada de conflitos e gaps; especificações canônicas (C.1–C.13), implantação AWS, ordem de implementação, ADRs | Canônico |
+| `07-webui-perfil-cliente.md` | Web UI: chat, Cognito login, Opções avançadas, menu lateral com checkboxes de `first_purchase` por loja gravados no DynamoDB e injetados em `invocation_state` | Rascunho |
 
 ## 3. Referências (`docs/references/`)
 

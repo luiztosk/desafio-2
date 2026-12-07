@@ -14,7 +14,7 @@ The report flagged five internal contradictions. Each is resolved below with a o
 
 ### A.2 — CEP source of truth (report §3.2)
 
-**Rule:** CEP has exactly **one source of truth — DynamoDB `user-settings`**. The user enters CEP in the UI form; the backend writes it to DynamoDB in the same request that handles the form submission. Every subsequent chat message re-reads DynamoDB and injects `user_cep` into `invocation_state`. The form is an *input path*, not a *storage location*. Plan 01's "form asks the client for CEP" is the UI step; plan 02's "CEP from DynamoDB" is the storage layer. They are the same field at different points in the write path. CEP is **never** written to `agent.state` (otherwise it becomes part of the session snapshot and can drift from DynamoDB).
+**Rule:** CEP has exactly **one source of truth — DynamoDB `user-settings`**. The user enters CEP in the UI form; the backend writes it to DynamoDB in the same request that handles the form submission. Every subsequent chat message re-reads DynamoDB and injects `user_cep` into `invocation_state`. `customer_profile` (e.g. `{"first_purchase": ["tienda_libre"]}`) follows the same path: stored in `user-settings`, read fresh on each chat call, injected into `invocation_state.customer_profile` — never written to `agent.state`. The form and the side-menu checkboxes are *input paths*, not *storage locations*. CEP is **never** written to `agent.state` (otherwise it becomes part of the session snapshot and can drift from DynamoDB).
 
 ### A.3 — Quota source tension (report §3.3)
 
@@ -64,7 +64,7 @@ The benchmark `Agent` **must** be constructed with the same `BudgetGuard(ledger)
 
 ### B.4 — `invocation_state` seeding is incomplete (critical)
 
-`invocation_state` in both production and benchmark includes `task_id`. The plan-02 example that omits it is superseded. Every call site that builds `invocation_state` **must** include: `user_id`, `task_id`, `user_cep`, `shipping_method`, `usage_limits`. A `pydantic` model `InvocationState` (§C.3) makes the contract enforceable at runtime.
+`invocation_state` in both production and benchmark includes `task_id`. The plan-02 example that omits it is superseded. Every call site that builds `invocation_state` **must** include: `user_id`, `task_id`, `user_cep`, `shipping_method`, `customer_profile`, `usage_limits`. A `pydantic` model `InvocationState` (§C.3) makes the contract enforceable at runtime.
 
 ### B.5 — `PROFILES` and `SYSTEM_PROMPT` undefined (critical)
 
@@ -170,6 +170,7 @@ class InvocationState(BaseModel):
     task_id: str
     user_cep: str | None
     shipping_method: Literal["pickup", "standard", "express"] | None
+    customer_profile: dict   # {"first_purchase": ["tienda_libre"]}
     usage_limits: dict[str, int]   # {"remaining_credits": int}
 
 class CaseMetadata(BaseModel):
