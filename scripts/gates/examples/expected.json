@@ -1,0 +1,6 @@
+[
+  {"file": "demo.py", "function": "identity", "lineno": 1, "complexity": 1, "coverage": 1.0, "crap": 1.0},
+  {"file": "demo.py", "function": "is_negative", "lineno": 5, "complexity": 2, "coverage": 1.0, "crap": 2.0},
+  {"file": "demo.py", "function": "classify", "lineno": 11, "complexity": 3, "coverage": 1.0, "crap": 3.0},
+  {"file": "demo.py", "function": "tiered", "lineno": 19, "complexity": 4, "coverage": 0.375, "crap": 7.91}
+]

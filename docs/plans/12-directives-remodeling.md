@@ -24,18 +24,54 @@
 
 Objective: no remodeled code without a demonstrable deterministic safety net.
 
-- [ ] Inventory of the current state per package (language, existing test/build/lint entrypoints in plans 05/08/09)
-- [ ] Choose/pin tools (decision recorded in the PR/short ADR if divergent):
+- [x] Inventory of the current state per package (language, existing test/build/lint entrypoints in plans 05/08/09)
+- [x] Choose/pin tools (decision recorded in the PR/short ADR if divergent):
   complexity/CRAP (e.g.: radon/xenon or pinned equivalent), coverage (e.g.: coverage.py),
   mutation (e.g.: mutmut or equivalent), duplication (e.g.: jscpd/pylint-duplicate-code),
   dependencies (e.g.: import-linter with the ADR 0004 seller/buyer/shared contracts)
-- [ ] A single command per gate + one aggregate command (exit ≠ 0 if any gate fails);
+- [x] A single command per gate + one aggregate command (exit ≠ 0 if any gate fails);
   pinned versions in `pyproject.toml`/lockfiles (without touching business logic in this phase)
-- [ ] Recorded baseline: gate results on the *current* code, with no silent fixes
+- [x] Recorded baseline: gate results on the *current* code, with no silent fixes
 
 **Exit criteria:** commands run from scratch; baseline attached to the plan; CRAP<10/mutation/coverage
 reported per function/module (known gaps listed, not hidden).
 **Models:** Ember free = principal+workers during the free window (ADR 0005 item 7); Nemotron 3.5 Super VL as post-window contrast/baseline.
+
+### Phase 1 baseline (2026-12-10, on top of `061af55`)
+
+Tooling landed (no business-logic changes): root `pyproject.toml` is now a
+uv workspace root (`package = false`; the old empty hatchling `packages = []`
+broke `uv run` at the root), dev tools pinned in `[dependency-groups].dev` +
+`uv.lock`; aggregate entry point `scripts/gates/check.sh` with per-gate
+scripts (`test`, `lint`, `complexity`, `deps`, `duplication`, `mutation`)
+and `scripts/gates/crap.py` (standard CRAP = cc²·(1−cov)³+cc from radon +
+coverage.py JSON). Resolved versions: pytest 8.4.2, ruff 0.17.6,
+coverage 7.18.0, mutmut 3.10.0, radon 6.0.1, import-linter 2.17;
+jscpd 4.0.5 pinned in `duplication.sh` (npx). Import-linter contracts
+(ADR 0004, root-env scope): `shared_python` must not import `sim_data`;
+`sim_data` must not import `shared_python`.
+
+Baseline results — expected red, recorded not fixed (Phase 4 slices finer,
+gates never loosen):
+
+| Gate | Result | Detail |
+|---|---|---|
+| test | FAIL (exit 5) | Zero test files repo-wide (`tests/` empty); coverage 0% |
+| lint | FAIL (49 findings) | ruff: I001×10, RUF100×8, FURB157×7, UP006×6, F401×6, rest ≤3 each; 41 autofixable |
+| complexity | FAIL | 67 functions checked, 23 at/over CRAP 10 at 0% coverage; worst `benchmarks/run.py:144 aggregate` CRAP 182 (cc 13), `benchmarks/evaluator.py:37` 110 (cc 10) |
+| deps | PASS | 2 contracts kept (13 files, 15 dependencies analyzed) |
+| duplication | PASS | jscpd 0 clones over 27 files (python/tsx/json/markup) |
+| mutation | FAIL | 203 mutants unchecked — runner cannot collect stats with no tests; scope = foundation packages only |
+
+Known gaps carried forward (not hidden): TS gates are not in the aggregate
+yet (`apps/web` has no tsconfig/eslint config; `infra` has tsconfig only;
+no `node_modules` installed — plan 13 decision D3); `buyer-api`/`seller-api`
+are not uv workspace members, so deps contracts and mutation cover
+`shared-python`/`sim-data` only until Phase 4; subpackage hatchling wheel
+paths look wrong (`seller-api: packages = ["src"]`, `buyer-api:
+packages = ["buyer_api"]` vs `src/` layout) — packaging fixes land with
+each package's Phase 4 subphase; seller `main.py` does not yet import
+`shared_python` (ADR 0004 direction to close in Phase 4).
 
 ## Phase 2 — Frozen acceptance (Gherkin/QA before remodeling)
 

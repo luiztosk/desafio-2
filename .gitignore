@@ -12,8 +12,13 @@ dist/
 *.egg-info/
 .eggs/
 .pytest_cache/
+.coveragerc
 .coverage
+.coverage.*
 htmlcov/
+# Pinned gates (Plan 12 Phase 1)
+mutants/
+scripts/gates/artifacts/
 .tox/
 .nox/
 mypy.cfg

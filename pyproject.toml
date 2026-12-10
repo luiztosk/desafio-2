@@ -4,10 +4,22 @@ version = "0.1.0"
 description = "Agent with x402 payments (phase 2 — desafio-2)"
 requires-python = ">=3.13"
 
+# Root is a uv workspace root (not a distributable package): `package = false`
+# replaces the previous hatchling wheel config, whose empty `packages = []`
+# made `uv run` at the repo root fail during Phase 1 baseline (2026-12-10).
+[tool.uv]
+package = false
+
 [dependency-groups]
 dev = [
     "pytest>=8.3,<9",
     "ruff>=0.9,<1",
+    "coverage>=7.6,<8",
+    "mutmut>=3,<4",
+    "radon>=6,<7",
+    "import-linter>=2,<3",
+    "shared-python",
+    "sim-data",
 ]
 
 [tool.uv.workspace]
@@ -16,9 +28,54 @@ members = [
     "packages/sim-data",
 ]
 
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+[tool.uv.sources]
+shared-python = { workspace = true }
+sim-data = { workspace = true }
 
-[tool.hatch.build.targets.wheel]
-packages = []
+[tool.coverage.run]
+branch = true
+source = [
+    "packages/shared-python/src",
+    "packages/sim-data/src",
+    "apps/buyer-api/src",
+    "apps/seller-api/src",
+    "benchmarks",
+]
+omit = ["*/__pycache__/*"]
+
+[tool.coverage.json]
+output = "scripts/gates/artifacts/coverage.json"
+pretty_print = true
+show_contexts = false
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+# Mutation baseline scope is the foundation packages only (Plan 12 Phase 4
+# order); expand per package when that package is remodeled.
+[tool.mutmut]
+source_paths = [
+    "packages/shared-python/src/shared_python",
+    "packages/sim-data/src/sim_data",
+]
+runner = "python -m pytest -q"
+
+# ADR 0004 dependency contracts that can be checked in the root environment
+# today. shared_python and sim_data are workspace members installed in the
+# root env; buyer_api/seller are not workspace members yet (their contracts
+# arrive with Plan 12 Phase 4).
+[tool.importlinter]
+root_packages = ["shared_python", "sim_data"]
+
+[[tool.importlinter.contracts]]
+name = "shared-python is the foundation"
+type = "forbidden"
+source_modules = ["shared_python"]
+forbidden_modules = ["sim_data"]
+
+[[tool.importlinter.contracts]]
+name = "sim-data is independent of shared-python"
+type = "forbidden"
+source_modules = ["sim_data"]
+forbidden_modules = ["shared_python"]
