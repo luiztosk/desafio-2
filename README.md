@@ -8,6 +8,21 @@ Documentação: `docs/README.md` (mapa), `docs/plans/` (planos), `docs/reference
 
 ---
 
+## Diretivas de agentes de IA adotadas
+
+> Trabalhamos com agentes sob **constituição curta + portões automáticos que o
+> agente não contorna**: testes que precisam provar que pegam defeitos
+> (*mutation testing*), aceite aprovado por humano **antes** de codar, e revisão
+> por quem não escreveu o código, olhando a saída dos portões — não o resumo
+> de quem codou. Valores transferem para o agente; cerimônia de processo, não.
+
+Pontos exatos adotados do Uncle Bob, com fontes e o que deliberadamente não
+adotamos nos nossos modelos: [`docs/diretivas-adotadas-uncle-bob.md`](docs/diretivas-adotadas-uncle-bob.md)
+· decisão travada: [`docs/adr/0005-diretivas-agentes-travadas.md`](docs/adr/0005-diretivas-agentes-travadas.md)
+· matriz por modelo: [`docs/plans/11-diretivas-por-modelo.md`](docs/plans/11-diretivas-por-modelo.md).
+
+---
+
 ## Estrutura do repositório (monorepo)
 
 ```

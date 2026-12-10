@@ -273,7 +273,7 @@ descrito em `docs/references/uncle-bob-diretivas-agentes-ia.md` §3–§4.
 
 ## 7. Uso recomendado por modelo (neste projeto)
 
-- **Nemotron 3.5 Super (principal):** coder com aceite congelado por humano,
+- **Nemotron 3.5 Super (principal pós-janela gratuita):** coder com aceite congelado por humano,
   portões pinados (CRAP/mutation/dep-check) como única verdade, revisor separado
   de contexto limpo alimentado por saída de portão. Pin harness+versões (variância
   SWE 53,7–60,5/TB 60→0 é risco operacional real). Medium effort p/ rotina é troca
@@ -284,10 +284,14 @@ descrito em `docs/references/uncle-bob-diretivas-agentes-ia.md` §3–§4.
   thresholds por "sem regressão no diff tocado". Papel de reviewer: segunda opinião
   barata de formato/consistência, nunca portão de correção sutil. Confirmar se o
   artefato é 35B-A3B ou 27B denso antes de reutilizar números.
-- **Muse Ember 1.1 (opcional):** usar como projetado — **worker/subagente sob
-  planner** (humano ou modelo maior), volume de tarefas delimitadas a baixo custo.
-  Não como único autor+planner+revisor. Alucinação 24,2% ⇒ aceite e portões
-  continuam humanos/determinísticos. Janela/Kilo: disponível free/pago no catálogo.
+- **Muse Ember 1.1 (janela gratuita — roteamento vigente): principal e workers em
+  tudo.** Decisão do usuário (2026-12-10): a oferta *free* entrega TPS maior que o
+  Nemotron (premissa registrada, a revalidar contra rate limits reais). Divergência
+  consciente do desenho vendor (§4): o planner também é Ember, **mas** autor≠revisor
+  segue valendo — revisão por invocação limpa distinta alimentada por saída de portão,
+  aceite congelado e sign-off humanos intactos (ADR 0005 itens 2–4).
+  Alucinação 24,2% ⇒ aceite e portões continuam humanos/determinísticos.
+  Janela/Kilo: disponível free/pago no catálogo. Pós-janela: §10.4 ou Nemotron/Qwen.
 - **MiniMax M3.1 Flash (opcional):** tarefas tool delimitadas em **effort low/medium**
   (default max = loops medidos), com caps externos de steps/tempo. Não atribuir
   spec→repo ou refactor amplo como tarefa única sem aceite humano intermediário.
@@ -320,8 +324,8 @@ Antes de relaxar qualquer portão para qualquer modelo acima:
 - [x] Artefato Qwen: **3.6-35B-A3B** (27B denso excluído: não cabe em VRAM) — §1.2, §3.
 - [x] Muse Ember 1.1: janela **gratuita de ~1 semana** cobre este projeto (declaração do usuário, 2026-12-10); depois, modelos pagos do tier MiniMax (§10) ou Nemotron/Qwen locais. ⚠️ A fonte pública (Meta) indicava gratuidade até **2026-12-15** — confirmar a data de expiração no catálogo antes de planejar tarefas dependentes dela.
 - [x] Sucessores pagos no tier MiniMax Flash: ranqueados em §10 (DeepSeek V4.1 Flash-1017 / GLM-5.3-Flash / Qwen3.8-Flash / Haiku 5.5 / MiniMax M3.1 Flash incumbente).
-- [ ] Rodar protocolo §8 (A/B local) antes de qualquer relaxamento de CRAP/funções/harness. — **Permanece aberto por desenho**: é gate prévio à remodelagem (plano 12), não pendência de leitura.
-- [ ] Papéis na janela Ember: worker sob planner (recomendado §4/§7) — planner = humano ou modelo maior, a travar na ADR 0005.
+- [ ] Rodar protocolo §8 (A/B local) antes de qualquer relaxamento de CRAP/funções/harness. — **Permanece aberto por desenho**: gate prévio a qualquer relaxamento de limiar (revisão só na fase 5 do plano 12), não pendência de leitura.
+- [x] Papéis na janela Ember: **Ember 1.1 = principal + workers** durante a janela gratuita (decisão do usuário, 2026-12-10; ADR 0005 itens 4 e 7). Autor≠revisor mantido via invocações limpas distintas + portões; planner também Ember não relaxa aceite/sign-off humanos.
 
 ## 10. Tier pago pós-janela Ember — candidatos no preço do MiniMax M3.1 Flash (e abaixo)
 

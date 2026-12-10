@@ -27,6 +27,7 @@ Mapa dos documentos coletados nesta fase. Conteúdo não alterado, apenas reorga
 
 - `oraculos-teste.md` — base bibliográfica do conceito de test oracle (Turing, Howden, Weyuker) e guias de avaliação de agentes de IA.
 - `uncle-bob-diretivas-agentes-ia.md` — o que Robert C. Martin ("Uncle Bob") diz sobre diretivas de código/arquitetura para agentes de IA: constituição curta + portões determinísticos, values-not-disciplines, separação autor/revisor; tabela de evidência com fontes primárias 2026.
+- `diretivas-adotadas-uncle-bob.md` (em `docs/`) — versão legível dos pontos exatos adotados a partir dele, com links; é o documento citado/linkado no `README.md` principal.
 
 ## Convenção sugerida
 

@@ -35,7 +35,7 @@ Objetivo: nenhum código remodelado sem rede determinística demonstrável.
 
 **Exit criteria:** comandos rodam do zero; baseline anexada ao plano; CRAP<10/mutation/coverage
 reportados por função/módulo (faltas conhecidas listadas, não escondidas).
-**Modelos:** Nemotron 3.5 Super VL (principal); Ember free só como worker mecânico sob planner.
+**Modelos:** Ember free = principal+workers durante a janela gratuita (ADR 0005 item 7); Nemotron 3.5 Super VL como contraste/baseline pós-janela.
 
 ## Fase 2 — Aceite congelado (Gherkin/QA antes da remodelagem)
 
@@ -53,7 +53,8 @@ nenhuma feature depende de teste escrito pelo mesmo modelo na mesma sessão que 
 
 - [ ] Procedimento escrito (1 página, em `docs/plans/` ou como apêndice deste): quem planeja,
   quem codifica, quem revisa (contexto limpo, só saída de portão + diff), quem assina;
-  como Ember entra como worker na janela gratuita e o que muda pós-janela (tier plano 11 §10.4)
+  como o Ember (principal+workers) entra na janela gratuita e o que muda pós-janela (tier plano 11 §10.4),
+  mantendo autor≠revisor (invocações limpas distintas) mesmo com o mesmo modelo nos dois papéis
 - [ ] Budgets por tarefa default (steps/tempo/tokens) + regra de escalação p/ humano
       ao estourar ou ao falhar 2 loops de portão na mesma causa
 - [ ] Template de handoff entre sessões (resumo explícito: diff, portões, pendências, riscos)
@@ -78,8 +79,10 @@ Ordem segue dependência (ADR 0004), uma subfase por vez, portões da fase 1 ver
 **Exit criteria por subfase:** aceite da fase 2 correspondente verde, CRAP<10, mutation
 sem sobreviventes novos nas linhas tocadas, contratos de dependência respeitados,
 diff revisado por papel distinto do autor (fase 3). Dead code removido só com teste pinando comportamento antes/depois.
-**Modelos:** Nemotron VL principal; Qwen3.6-35B-A3B p/ tarefas delimitadas offline/fatiadas;
-Ember (free) ou tier pago §10.4 como worker supervisionado — nunca em subfase inteira desacompanhado.
+**Modelos:** roteamento vigente = Ember free principal+workers durante a janela
+(autor≠revisor limpo mantido); pós-janela = Nemotron VL principal; Qwen3.6-35B-A3B
+p/ tarefas delimitadas offline/fatiadas; tier pago §10.4 sob supervisão — nunca
+subfase inteira desacompanhada de portões+revisor limpo.
 
 ## Fase 5 — A/B local e só então revisão de limiares
 
@@ -87,7 +90,8 @@ Ember (free) ou tier pago §10.4 como worker supervisionado — nunca em subfase
   tarefas reais, métricas (mutation dos testes gerados, "done" falso, custo/mudança
   mergeável com cache-hit real, loops, adesão lost-in-the-middle)
 - [ ] Comparar Nemotron VL × (Ember-free | DS1017 | GLM-5.3F | Haiku-5.5-high | MiniMax)
-  × Qwen-local nas tarefas de backup; registrar $/task real observado
+  × Qwen-local nas tarefas de backup (Ember-free = baseline da janela gratuita;
+  demais = candidatos pós-janela); registrar $/task real observado
 - [ ] **Só com A/B verde:** propor (via ADR sucessora) relaxar ou apertar limiares
   (CRAP, tamanho, budgets) por modelo. Sem A/B, ADR 0005 continua integral.
 

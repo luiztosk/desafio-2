@@ -15,11 +15,13 @@ modelo em `docs/plans/11-diretivas-por-modelo.md`; fundamentos (Uncle Bob) em
 - **Aceite humano congelado antes de codar** (Gherkin/QA); teste do modelo é
   suplemento que precisa matar mutantes, nunca aceite único.
 - **Autor ≠ revisor, contexto limpo:** revisor recebe saída de portão, não resumo
-  do autor; coder não se autocertifica. Ember = worker sob planner.
+  do autor; coder não se autocertifica. Ember free = principal+workers na janela
+  gratuita, mas autor≠revisor (invocação limpa) continua valendo.
 - **Contexto/budgets:** tarefas fatiadas, resumo explícito entre sessões, caps de
   loop/tempo/steps (Qwen local ~32–64K efetivos; Nemotron adesão ≤256K efetiva).
-- **Modelos:** principal Nemotron 3.5 Super VL · backup local Qwen3.6-35B-A3B ·
-  janela gratuita Muse Ember 1.1 (worker) · pós-janela tier pago do plano 11 §10.4
+- **Roteamento/modelos:** janela gratuita → Muse Ember 1.1 principal+workers
+  (TPS da oferta free > Nemotron, premissa do usuário) · pós-janela principal
+  Nemotron 3.5 Super VL, backup local Qwen3.6-35B-A3B, tier pago do plano 11 §10.4
   (DeepSeek V4.1 Flash-1017 → GLM-5.3-Flash → Haiku 5.5 high → MiniMax M3.1 Flash
   só sob portões+aceite). Relaxar limiar só com A/B local verde + nova ADR.
 - **Remodelagem:** fases gateadas do plano 12; fase não avança com portão vermelho.
