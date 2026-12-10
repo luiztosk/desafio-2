@@ -51,6 +51,10 @@ no feature depends on a test written by the same model in the same session that 
 
 ## Phase 3 — Role protocol (clean author/reviewer)
 
+> Kilo-native cast design (agents, permissions, commands, handoffs):
+> `docs/plans/13-gauntlet-kilo-agents.md` §1-§5, §7. Phase 3 closes only
+> when that cast exists in `.kilo/` and passes its smoke tests.
+
 - [ ] Written procedure (1 page, in `docs/plans/` or as an appendix to this one): who plans,
   who codes, who reviews (clean context, gate output + diff only), who signs off;
   how Ember (principal+workers) fits into the free window and what changes post-window (plan 11 §10.4 tier),
