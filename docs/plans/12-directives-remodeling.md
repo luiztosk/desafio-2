@@ -75,15 +75,26 @@ each package's Phase 4 subphase; seller `main.py` does not yet import
 
 ## Phase 2 — Frozen acceptance (Gherkin/QA before remodeling)
 
-- [ ] Extract acceptance criteria from plans 01–05/09 into versioned Gherkin features
+- [x] Extract acceptance criteria from plans 01–05/09 into versioned Gherkin features
   (flows: form→postal code (CEP) consultation→offer→per-store fork; ceiling per invocation/task;
   `commit_order` without prices — ADR 0001; oracle as the sole source of truth for price)
-- [ ] Human approves/freezes the acceptance set; later changes only via explicit review
-- [ ] Map each feature → existing executable test(s) or "to be created in phase 4"
+- [x] Human approves/freezes the acceptance set; later changes only via explicit review
+- [x] Map each feature → existing executable test(s) or "to be created in phase 4"
       (without writing test and implementation in the same pass without the phase 1 gate green)
 
 **Exit criteria:** executable acceptance suite (or skeleton with named pending items);
 no feature depends on a test written by the same model in the same session that implements it.
+
+**Frozen (2026-12-10):** 66 scenarios in `features/*.feature` (ACC-001…ACC-066)
+with the feature→test map and freeze decisions D2/F1–F8 in
+`docs/plans/14-frozen-acceptance.md` (task = one chat turn via the regular
+`/chat` endpoint — no task-management endpoints — many tasks per session,
+config-panel account settings; distance-formula shipping;
+`eip155:84532`; runner `pytest-bdd`). The suite becomes executable when
+Phase 4 creates the mapped bindings; pending items: ACC-043/ACC-062 fixtures,
+missing-module legs, and the `pytest-bdd` pin in Phase 4.1. An optional
+admin/demo panel over server-emitted trace data is a later, unfrozen amendment
+candidate (plan 14).
 
 ## Phase 3 — Role protocol (clean author/reviewer)
 

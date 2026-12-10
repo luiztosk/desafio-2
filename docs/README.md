@@ -21,8 +21,9 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 | `09-test-plan.md` | Isolated tests per module (unit + contract), mocks for AWS/seller/KMS/Cognito, pass criteria | Test plan |
 | `10-session-task-result-flow-plan.md` | Session → Preflight → Task → `commit_result()` flow; side menu, chat panel, result widget, trace | Draft |
 | `11-directives-by-model.md` | Uncle Bob directives per model (Nemotron 3.5 Super, Qwen 3.6 35B local, Muse Ember 1.1, MiniMax M3.1 Flash): keep/tighten/relax matrix, naming traps, local A/B protocol | Survey (2026-12-10) |
-| `12-directives-remodeling.md` | Repository remodeling under ADR 0005: gated phases (pinned gates → frozen acceptance → roles → remodeling per deployable → local A/B) | Active — phase 1 tooling done, baseline red (2026-12-10) |
+| `12-directives-remodeling.md` | Repository remodeling under ADR 0005: gated phases (pinned gates → frozen acceptance → roles → remodeling per deployable → local A/B) | Active — phases 1–2 done (phase 2 frozen 2026-12-10) |
 | `13-gauntlet-kilo-agents.md` | Gauntlet (SwarmForge six-pack) implemented in Kilo Code: `.kilo/agent/*` cast + permissions, `.kilo/command/*`, `kilo.json`, gate scripts; sequenced against plan 12 phases 1–5 | Planning (2026-12-10) |
+| `14-frozen-acceptance.md` | Plan 12 Phase 2 (frozen 2026-12-10): 66 Gherkin scenarios in `features/` (ACC-001…066, task = one `/chat` turn), feature→test map to Phase 4 homes, freeze decisions D2/F1–F8 | Frozen (2026-12-10) |
 
 ## 3. References (`docs/references/`)
 

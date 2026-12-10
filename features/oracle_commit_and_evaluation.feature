@@ -1,0 +1,164 @@
+# Acceptance scenarios: commit schema, checkout oracle and deterministic evaluation.
+# Sources: docs/plans/04-benchmark-evaluation.md, docs/plans/05-repo-improvement-plan.md
+# A.4/B.8/C.2/C.3/C.5/C.7/C.8/C.11, docs/plans/09-test-plan.md 3.1,
+# docs/adr/0001-commit-order-not-show-result.md (commit carries no prices;
+# the oracle is the sole source of price truth).
+# Catalog fixtures: fone-xyz 200.00 BRL electronics, fone-abc 150.00 BRL electronics.
+# Coupons: PRIMEIRA30 libre_store 10 percent first-purchase-only minimum 100;
+# DESCONTO20 mara_stores 15 percent minimum 200.
+
+Feature: Commit without prices, oracle pricing and deterministic evaluation
+  As an evaluator
+  I want prices computed only by the checkout oracle from the commit plus invocation state
+  So that the agent cannot influence the measured price by reporting one
+
+  Background:
+    Given the catalog prices are fone-xyz 200.00 BRL and fone-abc 150.00 BRL
+    And shipping is base plus per-km times postal code distance: china_store base 5.00 per km 0.03, libre_store base 8.00 per km 0.05, mara_stores base 0.00 per km 0.00 with standard free at or above 150.00 BRL; distances are 01310-000 = 5.0 km and 01001-000 = 1.0 km; express costs the same shipping price as standard, cart weight does not change shipping, and pickup is free
+
+  @ACC-035
+  Scenario: Pickup with no coupon prices at the catalog price
+    Given a commit of fone-xyz from libre_store with no coupon
+    And pickup in the invocation state
+    When the oracle computes the final price
+    Then the final price is 200.00 BRL
+
+  @ACC-036
+  Scenario: A first-purchase coupon that applies reduces the oracle subtotal
+    Given a commit of fone-xyz from libre_store with coupon PRIMEIRA30
+    And the customer profile records first purchase at libre_store
+    And pickup in the invocation state
+    When the oracle computes the final price
+    Then the final price is 180.00 BRL
+
+  @ACC-037
+  Scenario: A first-purchase-only coupon is ignored without a first purchase
+    Given a commit of fone-xyz from libre_store with coupon PRIMEIRA30
+    And the customer profile records no first purchase
+    And pickup in the invocation state
+    When the oracle computes the final price
+    Then the final price is 200.00 BRL
+
+  @ACC-038
+  Scenario: A coupon is ignored at a store it does not belong to
+    Given a commit of fone-xyz from mara_stores with coupon PRIMEIRA30
+    And the customer profile records first purchase at mara_stores
+    And pickup in the invocation state
+    When the oracle computes the final price
+    Then the final price is 200.00 BRL
+
+  @ACC-039
+  Scenario: A coupon is ignored below its minimum cart total
+    Given a commit of fone-abc from mara_stores with coupon DESCONTO20
+    And pickup in the invocation state
+    When the oracle computes the final price
+    Then the final price is 150.00 BRL
+
+  @ACC-040
+  Scenario: A coupon applies at its minimum cart total boundary
+    Given a commit of fone-xyz from mara_stores with coupon DESCONTO20
+    And pickup in the invocation state
+    When the oracle computes the final price
+    Then the final price is 170.00 BRL
+
+  @ACC-041
+  Scenario Outline: Distance-based shipping is added by the oracle
+    Given a commit of fone-xyz from <store> with no coupon
+    And shipping method <method> and postal code <postal_code> in the invocation state
+    When the oracle computes the final price
+    Then the final price is <expected> BRL
+
+    Examples:
+      | store        | method   | postal_code | expected |
+      | china_store  | standard | 01310-000   | 205.15   |
+      | libre_store  | standard | 01310-000   | 208.25   |
+      | china_store  | standard | 01001-000   | 205.03   |
+      | libre_store  | standard | 01001-000   | 208.05   |
+      | china_store  | express  | 01310-000   | 205.15   |
+      | libre_store  | express  | 01310-000   | 208.25   |
+      | mara_stores  | standard | 01310-000   | 200.00   |
+
+  @ACC-042
+  Scenario: LojasMara standard shipping is free at the 150 BRL threshold
+    Given a commit of fone-abc from mara_stores with no coupon
+    And shipping method standard and postal code 01310-000 in the invocation state
+    When the oracle computes the final price
+    Then the final price is 150.00 BRL
+
+  @ACC-062
+  @pending-fixture
+  Scenario: LojasMara standard shipping is paid below the 150 BRL threshold
+    Given the below-threshold fixture product and its frozen mara_stores standard shipping amount defined in subphase 4.2
+    And a commit of that product from mara_stores with no coupon
+    And shipping method standard and postal code 01310-000 in the invocation state
+    When the oracle computes the final price
+    Then the final price exceeds the fixture product price by the frozen below-threshold shipping amount recorded in plan 14 (F3)
+
+  @ACC-043
+  @pending-fixture
+  Scenario: A category-restricted coupon applies only to its category
+    Given a coupon restricted to the electronics category and a commit of fone-xyz carrying it for its own store
+    And pickup in the invocation state
+    When the oracle computes the final price
+    Then the coupon discount is applied
+    And the same coupon carried on a commit outside its category receives no discount
+
+  @ACC-044
+  Scenario: OrderCommit accepts only store, product_id and an optional coupon_code
+    When a commit is built with store, product_id and no coupon
+    Then it is valid and the coupon_code is null
+    And when a coupon_code is provided it is kept as the only optional field
+
+  @ACC-045
+  Scenario: OrderCommit rejects price, shipping and postal code fields
+    When a commit payload includes any of final_price, shipping_cost, shipping_method or postal_code
+    Then validation fails
+    And no commit artifact is produced from that payload
+
+  @ACC-046
+  Scenario: CaseMetadata enforces its closed key and value sets
+    Given a benchmark case metadata payload
+    When it contains an unknown key
+    Then case loading fails
+    And a decision_driver outside price, coupon, shipping, tie and free_sufficient fails
+    And a store_scenario outside china_libre_mara, libre_store and mara_stores fails
+
+  @ACC-047
+  Scenario: RunResult requires every field of a unified run
+    Given a run result missing any of output, trajectory, invocation_state, agent_state, commits, spend_usdc or blocked_calls
+    When the result is validated
+    Then validation fails
+
+  @ACC-048
+  Scenario: The evaluator passes when oracle prices match within one cent
+    Given a trajectory whose last commit prices at the expected oracle price for the same invocation state
+    When the deterministic evaluator runs
+    Then it passes with score 1.0
+    And the comparison used the oracle for both prices, never an agent-reported price
+
+  @ACC-049
+  Scenario: The evaluator fails explicitly when the agent never commits
+    Given a trajectory with no commit_order call
+    When the deterministic evaluator runs
+    Then it fails stating the agent never called commit_order
+
+  @ACC-050
+  Scenario: The evaluator fails on a price mismatch above tolerance
+    Given the expected commit is the ACC-041 china_store standard commit for postal code 01310-000 and the actual last commit is the ACC-041 libre_store standard commit for the same postal code and invocation state
+    When the deterministic evaluator runs
+    Then it fails and reports the expected and actual final prices
+
+  @ACC-051
+  Scenario: Benchmark cases and tool profiles are well formed
+    Given the seven mapped benchmark cases
+    Then every case loads with valid metadata, a known store scenario and a known decision driver
+    And every case has an expected commit
+    And the five profiles are public_only, plus_aggregator, plus_applicable, plus_shipping and all
+    And public_only has no paid tools while all contains exactly the three paid tools
+
+  @ACC-052
+  Scenario: Reported spend comes from the ledger, not from counting trajectory calls
+    Given a run whose ledger settled 0.04 USDC of a 0.06 USDC cap
+    When the run result is produced
+    Then spend_usdc is 0.04 derived from cap minus ledger remaining
+    And blocked calls are counted from the cancelled trajectory entries
