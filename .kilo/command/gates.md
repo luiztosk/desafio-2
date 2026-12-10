@@ -1,6 +1,6 @@
 ---
 description: Run the pinned aggregate gates (scripts/gates/check.sh) and return verbatim output; exit ≠ 0 = loop back
-agent: gauntlet_gauntlet
+agent: gauntlet_main
 subtask: true
 ---
 Run the pinned gates for scope `$ARGUMENTS` (scope words are currently ignored by the aggregate script; the gates are repo-wide):

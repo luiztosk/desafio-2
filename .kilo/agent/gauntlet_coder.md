@@ -65,4 +65,4 @@ conventions (no APS pipeline, no latest-upstream installs, no commits).
 - No new dependencies, no threshold changes, no monorepo migration.
 - Do not commit. Your summary never reaches reviewers: return the `/handoff`
   template (goal, acceptance ids, diff stat, your scoped test/lint results,
-  pending, risks) to the `gauntlet_gauntlet` principal only.
+  pending, risks) to the `gauntlet_main` principal only.

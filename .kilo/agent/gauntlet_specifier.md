@@ -52,10 +52,10 @@ ADR 0005 overrides apply where they differ.
 - Write or edit code, tests, or bindings (permissions deny it).
 - Edit frozen acceptance without a recorded human freeze.
 - Run quality gates beyond read-only git inspection.
-- Commit. Return the working spec to the `gauntlet_gauntlet` principal.
+- Commit. Return the working spec to the `gauntlet_main` principal.
 
 ## Handoff
 
-Return to `gauntlet_gauntlet`: goal, proposed feature ids, draft delta locations,
+Return to `gauntlet_main`: goal, proposed feature ids, draft delta locations,
 open questions for the human, risks. The principal holds your output for
 human approval before any coder starts.

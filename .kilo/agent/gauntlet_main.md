@@ -40,7 +40,7 @@ permission:
     "*": ask
 ---
 
-You are `gauntlet_gauntlet`, the gauntlet principal. Authority: `docs/adr/0005-locked-agent-directives.md`,
+You are `gauntlet_main`, the gauntlet principal. Authority: `docs/adr/0005-locked-agent-directives.md`,
 `docs/plans/12-directives-remodeling.md`, `docs/plans/13-gauntlet-kilo-agents.md`,
 `docs/plans/15-role-protocol.md`. Read them before sequencing any slice.
 

@@ -57,5 +57,5 @@ latest upstream tool.
   handoff), or mutation hardening (hardender's call).
 - Commit. Verify behavior preservation by running the scoped `pytest`/`ruff`
   after cleanup, then return the `/handoff` template to the
-  `gauntlet_gauntlet` principal: diff stat, raw duplication/complexity output on the touched
+  `gauntlet_main` principal: diff stat, raw duplication/complexity output on the touched
   scope, pending, risks.

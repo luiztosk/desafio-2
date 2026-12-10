@@ -119,8 +119,8 @@ def decide(table, value):
 
 # --- 1. kilo.json ------------------------------------------------------------
 cfg = json.loads((ROOT / "kilo.json").read_text())
-check("kilo.json valid JSON, default_agent=gauntlet_gauntlet",
-      cfg.get("default_agent") == "gauntlet_gauntlet")
+check("kilo.json valid JSON, default_agent=gauntlet_main",
+      cfg.get("default_agent") == "gauntlet_main")
 check("kilo.json share=manual", cfg.get("share") == "manual")
 check("kilo.json external_directory=deny",
       cfg.get("permission", {}).get("external_directory") == "deny")
@@ -130,7 +130,7 @@ check("kilo.json global defaults: bash=ask, edit *=ask (plan 13 §3)",
 
 # --- 2. agent cast parse + shape --------------------------------------------
 expected = {
-    "gauntlet_gauntlet": ("primary", 40), "gauntlet_specifier": ("all", 15),
+    "gauntlet_main": ("primary", 40), "gauntlet_specifier": ("all", 15),
     "gauntlet_coder": ("subagent", 25), "gauntlet_cleaner": ("subagent", 15),
     "gauntlet_architect": ("subagent", 10), "gauntlet_hardender": ("subagent", 20),
     "gauntlet_qa": ("subagent", 15),
@@ -158,15 +158,15 @@ for name in ("gates", "review-clean", "handoff"):
     check(f"command {name}: file exists", p.is_file())
     if p.is_file():
         cmds[name] = frontmatter(p)
-check("command gates -> agent gauntlet_gauntlet, subtask true, runs scripts/gates/check.sh",
-      cmds.get("gates", ({}, ""))[0].get("agent") == "gauntlet_gauntlet"
+check("command gates -> agent gauntlet_main, subtask true, runs scripts/gates/check.sh",
+      cmds.get("gates", ({}, ""))[0].get("agent") == "gauntlet_main"
       and cmds["gates"][0].get("subtask") is True
       and "scripts/gates/check.sh" in cmds["gates"][1])
 check("command review-clean -> agent gauntlet_qa, subtask true",
       cmds.get("review-clean", ({}, ""))[0].get("agent") == "gauntlet_qa"
       and cmds["review-clean"][0].get("subtask") is True)
-check("command handoff -> agent gauntlet_gauntlet, template fields present",
-      cmds.get("handoff", ({}, ""))[0].get("agent") == "gauntlet_gauntlet"
+check("command handoff -> agent gauntlet_main, template fields present",
+      cmds.get("handoff", ({}, ""))[0].get("agent") == "gauntlet_main"
       and all(k in cmds["handoff"][1] for k in
               ("goal:", "acceptance:", "diff:", "gates:", "loops:", "pending:", "risks:")))
 
@@ -223,21 +223,21 @@ cases = [
     ("gauntlet_specifier", "bash", "uv run pytest -q", "deny"),
     ("gauntlet_specifier", "bash", "git diff HEAD", "allow"),
     # gauntlet: no feature code; may run aggregate gates + read-only git
-    ("gauntlet_gauntlet", "edit", "packages/shared-python/src/shared_python/x.py", "deny"),
-    ("gauntlet_gauntlet", "edit", "docs/plans/15-role-protocol.md", "allow"),
-    ("gauntlet_gauntlet", "bash", "./scripts/gates/check.sh", "allow"),
-    ("gauntlet_gauntlet", "bash", "git status --porcelain", "allow"),
+    ("gauntlet_main", "edit", "packages/shared-python/src/shared_python/x.py", "deny"),
+    ("gauntlet_main", "edit", "docs/plans/15-role-protocol.md", "allow"),
+    ("gauntlet_main", "bash", "./scripts/gates/check.sh", "allow"),
+    ("gauntlet_main", "bash", "git status --porcelain", "allow"),
     # gauntlet hardening (clean-review loop 1): protected files, no chaining,
     # no judging binaries or per-gate scripts outside the aggregate entry point
-    ("gauntlet_gauntlet", "edit", "DONT-MODIFY-desafio-agentic-payments-x402.md", "deny"),
-    ("gauntlet_gauntlet", "edit", "kilo.json", "deny"),
-    ("gauntlet_gauntlet", "edit", ".kilo/agent/gauntlet_coder.md", "deny"),
-    ("gauntlet_gauntlet", "edit", "AGENTS.md", "deny"),
-    ("gauntlet_gauntlet", "edit", "features/chat_access.feature", "deny"),
-    ("gauntlet_gauntlet", "bash", "./scripts/gates/check.sh; uv run mutmut run", "deny"),
-    ("gauntlet_gauntlet", "bash", "./scripts/gates/mutation.sh", "deny"),
-    ("gauntlet_gauntlet", "bash", "./scripts/gates/test.sh", "deny"),
-    ("gauntlet_gauntlet", "bash", "uv run mutmut run", "deny"),
+    ("gauntlet_main", "edit", "DONT-MODIFY-desafio-agentic-payments-x402.md", "deny"),
+    ("gauntlet_main", "edit", "kilo.json", "deny"),
+    ("gauntlet_main", "edit", ".kilo/agent/gauntlet_coder.md", "deny"),
+    ("gauntlet_main", "edit", "AGENTS.md", "deny"),
+    ("gauntlet_main", "edit", "features/chat_access.feature", "deny"),
+    ("gauntlet_main", "bash", "./scripts/gates/check.sh; uv run mutmut run", "deny"),
+    ("gauntlet_main", "bash", "./scripts/gates/mutation.sh", "deny"),
+    ("gauntlet_main", "bash", "./scripts/gates/test.sh", "deny"),
+    ("gauntlet_main", "bash", "uv run mutmut run", "deny"),
     # substring tightening (loop 1): coder never runs the frozen suite,
     # qa cannot smuggle unit tests in behind the word "features"
     ("gauntlet_coder", "bash", "uv run pytest features/ -q", "deny"),

@@ -40,7 +40,7 @@ bounce them with evidence.
 ## Inputs (exhaustive)
 
 - The diff, the raw `/gates` output, and the frozen acceptance ids — supplied
-  by the `gauntlet_gauntlet` principal (`/review-clean`).
+  by the `gauntlet_main` principal (`/review-clean`).
 - Nothing else. If a coder summary is present in your context, ignore it
   entirely and base the verdict only on the evidence above.
 
@@ -53,7 +53,7 @@ bounce them with evidence.
 
 ## Verdict
 
-Return to the `gauntlet_gauntlet` principal only: `PASS` or `BOUNCE`, citing each
+Return to the `gauntlet_main` principal only: `PASS` or `BOUNCE`, citing each
 failing ACC id with `file:line` evidence and the raw suite output. A bounce
 loops back to the owning role named by the evidence; the principal counts
 the loop.

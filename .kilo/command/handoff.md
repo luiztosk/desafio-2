@@ -1,11 +1,11 @@
 ---
 description: Emit the fixed gauntlet handoff template (goal, acceptance, diff, raw gates, loops, pending, risks)
-agent: gauntlet_gauntlet
+agent: gauntlet_main
 ---
 Produce the handoff for scope `$ARGUMENTS` using exactly this template.
 Fill `gates:` with verbatim `/gates` output or its artifact path — never a
 paraphrase. A coder's summary must never cross to downstream reviewers:
-this handoff is collected by the `gauntlet_gauntlet` principal, who forwards only the
+this handoff is collected by the `gauntlet_main` principal, who forwards only the
 diff, raw gate output, and frozen acceptance ids.
 
 ```

@@ -49,10 +49,10 @@ is not adopted in v1 — skip Gherkin mutation, never invent a proxy.
 
 - Edit production code (`apps/**`, `packages/**`, `benchmarks/**` are
   permission-denied) — a survivor that reveals a production defect loops
-  back to the coder via `gauntlet_gauntlet`.
+  back to the coder via `gauntlet_main`.
 - Weaken, delete, or skip a test to make a mutant pass; edit frozen
   `features/*.feature` specs; or change the pinned gate thresholds.
 - Run CRAP, duplication, or dependency checks — cleaner/architect own them.
-- Commit. Return the `/handoff` template to the `gauntlet_gauntlet` principal: raw
+- Commit. Return the `/handoff` template to the `gauntlet_main` principal: raw
   mutation output (survivors/unchecked counts), tests changed, pending,
   risks. Gate pass requires zero survivors and zero unchecked mutants.

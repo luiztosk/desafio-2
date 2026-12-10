@@ -53,7 +53,7 @@ inputs/outputs, forbidden actions, handoff format. Detail lives in gates.
 
 | File | Mode | Steps | Owns (exclusive) | May edit | May run (bash) | Must not |
 |---|---|---|---|---|---|---|
-| `.kilo/agent/gauntlet_gauntlet.md` (principal) | `primary` | 40 | sequencing, loop counting, handoffs, escalation | `docs/plans/**` (handoff notes only) | `git status/diff/log`, invoke `/gates` evidence | write feature code; review own diff; skip gates |
+| `.kilo/agent/gauntlet_main.md` (principal) | `primary` | 40 | sequencing, loop counting, handoffs, escalation | `docs/plans/**` (handoff notes only) | `git status/diff/log`, invoke `/gates` evidence | write feature code; review own diff; skip gates |
 | `.kilo/agent/gauntlet_specifier.md` | `all` | 15 | working spec from a human goal; proposes Gherkin deltas | `docs/plans/**`, proposed `features/**` marked draft | read-only (`git status/diff`) | code; edit frozen acceptance without human freeze (§4) |
 | `.kilo/agent/gauntlet_coder.md` | `subagent` | 25 | implementation + focused unit tests (test behavior) | `apps/**`, `packages/**`, `benchmarks/**` | package tests/lint for touched scope only | **mutation, CRAP, duplication, dependency checks** (denied) |
 | `.kilo/agent/gauntlet_cleaner.md` | `subagent` | 15 | duplication < threshold, dead code, size/complexity cleanup | same tree as coder, behavior-preserving only | duplication + lint tools | change behavior; touch tests' assertions; run mutation |
@@ -78,7 +78,7 @@ blindly (calibration per plan 11 §6; Kilo permissions per §3):
 | `swarmforge/roles/architect.prompt` (six-pack) | `gauntlet_architect` — dependency rule, architecture checks |
 | `swarmforge/roles/QA.prompt` (six-pack) | `gauntlet_qa` — final independent verification via UI only |
 | cleaner / hardender / specifier role prompts (six-pack `roles/`) | `gauntlet_cleaner`, `gauntlet_hardender`, `gauntlet_specifier` |
-| `swarmforge/constitution/articles/engineering.prompt` (main) | `gauntlet_gauntlet` principal + all roles (anti-proxy-metrics guards) |
+| `swarmforge/constitution/articles/engineering.prompt` (main) | `gauntlet_main` principal + all roles (anti-proxy-metrics guards) |
 | six-pack `README.md` (topology/constitution note) | §1 topology + handoff ownership |
 
 Raw URLs are recorded in
@@ -107,7 +107,7 @@ Global defaults (deny-by-default posture):
 ```jsonc
 {
   "$schema": "https://app.kilo.ai/config.json",
-  "default_agent": "gauntlet_gauntlet",
+  "default_agent": "gauntlet_main",
   "share": "manual",
   "permission": {
     "bash": "ask",
@@ -200,7 +200,7 @@ Phase 1; parity decision D3.
 
 ## 7. Verification of the cast itself (Phase 3 exit tests)
 
-1. Fresh Kilo session in repo: `gauntlet_gauntlet` is default agent; `/agents` lists
+1. Fresh Kilo session in repo: `gauntlet_main` is default agent; `/agents` lists
    all seven roles; tools/commands `/gates`, `/review-clean`, `/handoff`
    resolve to `.kilo/command/*`.
 2. Permission smoke: as `gauntlet_coder`, attempt mutation command → denied/asked,

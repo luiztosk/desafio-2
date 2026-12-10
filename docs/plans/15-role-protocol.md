@@ -17,7 +17,7 @@ human ──approve──► specifier ──freeze──► coder ──► cle
                       └────── loop-back (max 2 per cause → human) ───┴─────────────┴───────────┘
 ```
 
-The `gauntlet_gauntlet` principal (default agent, `kilo.json`) owns sequencing, loop
+The `gauntlet_main` principal (default agent, `kilo.json`) owns sequencing, loop
 counting, handoffs, and escalation. Workers are task subagents in one
 checkout in a clean context per invocation (decision D1: subagents v1;
 Agent Manager worktrees per role remain a deferred experiment). Author ≠
@@ -29,7 +29,7 @@ acceptance ids only — never a coder summary (`/review-clean`).
 
 | Role | Mode / steps | Owns exclusively | Edits |
 |---|---|---|---|
-| `gauntlet_gauntlet` | primary / 40 | sequencing, loops, handoffs, `/gates` evidence | `docs/plans/**` (handoff notes) |
+| `gauntlet_main` | primary / 40 | sequencing, loops, handoffs, `/gates` evidence | `docs/plans/**` (handoff notes) |
 | `gauntlet_specifier` | all / 15 | working specs; proposed Gherkin deltas for human freeze | `docs/plans/**`; `features/**` = ask (human gate) |
 | `gauntlet_coder` | subagent / 25 | implementation + focused unit tests (TDD) | `apps/**`, `packages/**`, `benchmarks/**`, `tests/**` |
 | `gauntlet_cleaner` | subagent / 15 | duplication, dead code, CRAP/size cleanup (behavior-preserving) | coder tree |
@@ -56,7 +56,7 @@ stall on `ask`; the specifier's only `ask` is the human freeze gate on
 file, `kilo.json`, `.kilo/**`, `AGENTS.md`, judging binaries, per-gate
 scripts, and shell chaining (`;`, `&&`, `|`) so the aggregate gate cannot
 smuggle a second command. Global defaults in `kilo.json`:
-`default_agent: gauntlet_gauntlet`, `share: manual`, `bash: ask`, `edit "*": ask`,
+`default_agent: gauntlet_main`, `share: manual`, `bash: ask`, `edit "*": ask`,
 `external_directory: deny`.
 
 ## Locked overrides of SwarmForge defaults
@@ -111,7 +111,7 @@ findings; loop 1 fixes are applied above.
 
 Pending human confirmation at sign-off, **before** the Phase 4 pilot relies
 on the denials (plan 13 §7.1–§7.3 live semantics, not simulable here):
-fresh-session `/agents` listing with `gauntlet_gauntlet` as default, live denial
+fresh-session `/agents` listing with `gauntlet_main` as default, live denial
 prompts firing as `gauntlet_coder`/`gauntlet_qa`/`gauntlet_specifier`, and a planted-bad-diff
 `/review-clean` bounce. Loader validation proves parse, not denial; the
 smoke script simulates assumed glob semantics. Phase 3 artifacts are
