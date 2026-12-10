@@ -1,0 +1,12 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "default_agent": "gauntlet_gauntlet",
+  "share": "manual",
+  "permission": {
+    "bash": "ask",
+    "edit": {
+      "*": "ask"
+    },
+    "external_directory": "deny"
+  }
+}

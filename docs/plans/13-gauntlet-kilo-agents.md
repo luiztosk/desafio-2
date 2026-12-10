@@ -5,9 +5,13 @@
 > Code, under the locked directives of `docs/adr/0005-locked-agent-directives.md`
 > and the gated phases of `docs/plans/12-directives-remodeling.md`.
 > Companion per-model calibration: `docs/plans/11-directives-by-model.md` §6-§8.
-> Current state (2026-12-10): Plan 12 Phase 0 done; committed as `0485e39`.
-> No `.kilo/` agents/commands and no `kilo.json` exist yet; `AGENTS.md` is the
-> only Kilo-loaded constitution. This plan defines how to close that gap.
+> Current state (2026-12-10): Plan 12 Phases 0–2 done; Phase 3 cast landed
+> (`.kilo/agent/gauntlet_*.md` — ids prefixed `gauntlet_` for picker
+> visibility, 2026-12-10 — `.kilo/command/*`, root `kilo.json`,
+> `docs/plans/15-role-protocol.md`, `scripts/smoke-cast.py` — 82 checks
+> ALL PASS, clean-context review PASS). Live §7.1–§7.3 confirmation pending
+> human sign-off in a fresh Kilo session. `AGENTS.md` remains the loaded
+> constitution alongside the cast.
 >
 > **Scope of this document:** planning only (`.md`). Creating `.kilo/*`,
 > `kilo.json`, `scripts/gates/*`, or any logic is implementation and follows
@@ -49,17 +53,17 @@ inputs/outputs, forbidden actions, handoff format. Detail lives in gates.
 
 | File | Mode | Steps | Owns (exclusive) | May edit | May run (bash) | Must not |
 |---|---|---|---|---|---|---|
-| `.kilo/agent/gauntlet.md` (principal) | `primary` | 40 | sequencing, loop counting, handoffs, escalation | `docs/plans/**` (handoff notes only) | `git status/diff/log`, invoke `/gates` evidence | write feature code; review own diff; skip gates |
-| `.kilo/agent/specifier.md` | `all` | 15 | working spec from a human goal; proposes Gherkin deltas | `docs/plans/**`, proposed `features/**` marked draft | read-only (`git status/diff`) | code; edit frozen acceptance without human freeze (§4) |
-| `.kilo/agent/coder.md` | `subagent` | 25 | implementation + focused unit tests (test behavior) | `apps/**`, `packages/**`, `benchmarks/**` | package tests/lint for touched scope only | **mutation, CRAP, duplication, dependency checks** (denied) |
-| `.kilo/agent/cleaner.md` | `subagent` | 15 | duplication < threshold, dead code, size/complexity cleanup | same tree as coder, behavior-preserving only | duplication + lint tools | change behavior; touch tests' assertions; run mutation |
-| `.kilo/agent/architect.md` | `subagent` | 10 | dependency direction (ADR 0004), forbidden imports, cycles | none (report only; fixes loop back to coder) | import/dependency checker | feature code; approve its own report |
-| `.kilo/agent/hardender.md` | `subagent` | 20 | mutation hardening: kill survivors by fixing tests | `tests/**`, `features/**` test bindings only | mutation tool, coverage | weaken/delete tests to pass; edit production code |
-| `.kilo/agent/qa.md` | `subagent` | 15 | independent acceptance via public interfaces/UI | none (read-only) | frozen acceptance suite only | implementation; trust coder summary |
+| `.kilo/agent/gauntlet_gauntlet.md` (principal) | `primary` | 40 | sequencing, loop counting, handoffs, escalation | `docs/plans/**` (handoff notes only) | `git status/diff/log`, invoke `/gates` evidence | write feature code; review own diff; skip gates |
+| `.kilo/agent/gauntlet_specifier.md` | `all` | 15 | working spec from a human goal; proposes Gherkin deltas | `docs/plans/**`, proposed `features/**` marked draft | read-only (`git status/diff`) | code; edit frozen acceptance without human freeze (§4) |
+| `.kilo/agent/gauntlet_coder.md` | `subagent` | 25 | implementation + focused unit tests (test behavior) | `apps/**`, `packages/**`, `benchmarks/**` | package tests/lint for touched scope only | **mutation, CRAP, duplication, dependency checks** (denied) |
+| `.kilo/agent/gauntlet_cleaner.md` | `subagent` | 15 | duplication < threshold, dead code, size/complexity cleanup | same tree as coder, behavior-preserving only | duplication + lint tools | change behavior; touch tests' assertions; run mutation |
+| `.kilo/agent/gauntlet_architect.md` | `subagent` | 10 | dependency direction (ADR 0004), forbidden imports, cycles | none (report only; fixes loop back to coder) | import/dependency checker | feature code; approve its own report |
+| `.kilo/agent/gauntlet_hardender.md` | `subagent` | 20 | mutation hardening: kill survivors by fixing tests | `tests/**`, `features/**` test bindings only | mutation tool, coverage | weaken/delete tests to pass; edit production code |
+| `.kilo/agent/gauntlet_qa.md` | `subagent` | 15 | independent acceptance via public interfaces/UI | none (read-only) | frozen acceptance suite only | implementation; trust coder summary |
 
 Notes:
 
-- Name `hardender` keeps SwarmForge spelling verbatim.
+- Name `gauntlet_hardender` keeps the SwarmForge spelling `hardender` verbatim.
 
 ### 2.1 Source prompts to pull first (Phase 3 prerequisite)
 
@@ -70,11 +74,11 @@ blindly (calibration per plan 11 §6; Kilo permissions per §3):
 
 | SwarmForge source (verbatim) | Feeds Kilo agent |
 |---|---|
-| `swarmforge/roles/coder.prompt` (six-pack) | `coder` — incl. "does not own mutation/CRAP/DRY checks" |
-| `swarmforge/roles/architect.prompt` (six-pack) | `architect` — dependency rule, architecture checks |
-| `swarmforge/roles/QA.prompt` (six-pack) | `qa` — final independent verification via UI only |
-| cleaner / hardender / specifier role prompts (six-pack `roles/`) | `cleaner`, `hardender`, `specifier` |
-| `swarmforge/constitution/articles/engineering.prompt` (main) | `gauntlet` principal + all roles (anti-proxy-metrics guards) |
+| `swarmforge/roles/coder.prompt` (six-pack) | `gauntlet_coder` — incl. "does not own mutation/CRAP/DRY checks" |
+| `swarmforge/roles/architect.prompt` (six-pack) | `gauntlet_architect` — dependency rule, architecture checks |
+| `swarmforge/roles/QA.prompt` (six-pack) | `gauntlet_qa` — final independent verification via UI only |
+| cleaner / hardender / specifier role prompts (six-pack `roles/`) | `gauntlet_cleaner`, `gauntlet_hardender`, `gauntlet_specifier` |
+| `swarmforge/constitution/articles/engineering.prompt` (main) | `gauntlet_gauntlet` principal + all roles (anti-proxy-metrics guards) |
 | six-pack `README.md` (topology/constitution note) | §1 topology + handoff ownership |
 
 Raw URLs are recorded in
@@ -82,7 +86,7 @@ Raw URLs are recorded in
 lines for SwarmForge rows). Fetch into a scratch/compare step during
 Phase 3 (diff against the Kilo adaptation in the phase report); do not
 vendor the prompts into this repo unless a later ADR says so.
-- `specifier` is `mode: all` so the human can dialogue with it directly
+- `gauntlet_specifier` is `mode: all` so the human can dialogue with it directly
   (approval gate); the other workers are `subagent` (principal delegates via
   the task tool, clean context per invocation). Author ≠ reviewer holds even
   when one model fills every role: the session/context differs and QA never
@@ -103,7 +107,7 @@ Global defaults (deny-by-default posture):
 ```jsonc
 {
   "$schema": "https://app.kilo.ai/config.json",
-  "default_agent": "gauntlet",
+  "default_agent": "gauntlet_gauntlet",
   "share": "manual",
   "permission": {
     "bash": "ask",
@@ -116,7 +120,7 @@ Global defaults (deny-by-default posture):
 Per-role examples (full tables written in Phase 3; patterns tuned there):
 
 ```yaml
-# .kilo/agent/coder.md
+# .kilo/agent/gauntlet_coder.md
 permission:
   edit:
     "apps/**": allow
@@ -132,7 +136,7 @@ permission:
 ```
 
 ```yaml
-# .kilo/agent/qa.md
+# .kilo/agent/gauntlet_qa.md
 permission:
   edit: deny
   bash:
@@ -152,7 +156,7 @@ entry point. `$ARGUMENTS` carries scope (package/path).
 | Command | Agent route | Template essence |
 |---|---|---|
 | `/gates $ARGUMENTS` | principal (subtask) | `` !`./scripts/gates/check.sh $ARGUMENTS` `` — verbatim gate output into context; exit ≠ 0 = loop back |
-| `/review-clean` | `qa` (subtask: true) | diff + `/gates` output + frozen acceptance ids; verdict = pass/bounce with failing ids only |
+| `/review-clean` | `gauntlet_qa` (subtask: true) | diff + `/gates` output + frozen acceptance ids; verdict = pass/bounce with failing ids only |
 | `/handoff` | principal | fixed template: sliced goal, diff stat, gate results (raw), loop count, pending items, risks (§5) |
 
 Deliberately no `/commit`, `/deploy`: commits need explicit human request
@@ -196,11 +200,11 @@ Phase 1; parity decision D3.
 
 ## 7. Verification of the cast itself (Phase 3 exit tests)
 
-1. Fresh Kilo session in repo: `gauntlet` is default agent; `/agents` lists
+1. Fresh Kilo session in repo: `gauntlet_gauntlet` is default agent; `/agents` lists
    all seven roles; tools/commands `/gates`, `/review-clean`, `/handoff`
    resolve to `.kilo/command/*`.
-2. Permission smoke: as `coder`, attempt mutation command → denied/asked,
-   never silently run; as `qa`, attempt an edit → denied; as `specifier`,
+2. Permission smoke: as `gauntlet_coder`, attempt mutation command → denied/asked,
+   never silently run; as `gauntlet_qa`, attempt an edit → denied; as `gauntlet_specifier`,
    attempt a code edit → denied.
 3. Clean-context smoke: plant a known-bad diff (failing frozen feature);
    `/review-clean` fed only diff + gate output must bounce it citing the

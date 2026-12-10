@@ -102,15 +102,23 @@ candidate (plan 14).
 > `docs/plans/13-gauntlet-kilo-agents.md` §1-§5, §7. Phase 3 closes only
 > when that cast exists in `.kilo/` and passes its smoke tests.
 
-- [ ] Written procedure (1 page, in `docs/plans/` or as an appendix to this one): who plans,
+- [x] Written procedure (1 page, in `docs/plans/` or as an appendix to this one): who plans,
   who codes, who reviews (clean context, gate output + diff only), who signs off;
   how Ember (principal+workers) fits into the free window and what changes post-window (plan 11 §10.4 tier),
   maintaining author≠reviewer (distinct clean invocations) even with the same model in both roles
-- [ ] Default per-task budgets (steps/time/tokens) + escalation rule to a human
+- [x] Default per-task budgets (steps/time/tokens) + escalation rule to a human
       when exceeded or when 2 gate loops fail for the same cause
-- [ ] Session handoff template (explicit summary: diff, gates, pending items, risks)
+- [x] Session handoff template (explicit summary: diff, gates, pending items, risks)
 
 **Exit criteria:** procedure approved; reusable in phases 4–5 without renegotiation.
+
+**Landed (2026-12-10):** `.kilo/agent/*` (7 roles), `.kilo/command/*`
+(`gates`, `review-clean`, `handoff`), root `kilo.json`, procedure in
+`docs/plans/15-role-protocol.md`, persisted smoke `scripts/smoke-cast.py`
+(82 checks, ALL PASS; clean-context review PASS with loop-1 fixes applied).
+Pending at human sign-off: live plan 13 §7.1–§7.3 confirmation (fresh-session
+`/agents`, live denials, planted-bad-diff bounce) — required before the
+Phase 4 pilot relies on the denials.
 
 ## Phase 4 — Remodeling per deliverable (foundation order)
 
