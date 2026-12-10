@@ -12,7 +12,8 @@ echo "$run_output" | tail -n 5
 uv run mutmut results > scripts/gates/artifacts/mutation.txt 2>&1 || true
 
 survivors=$(grep -c ": survived" scripts/gates/artifacts/mutation.txt || true)
-unchecked=$(grep -c ": not checked" scripts/gates/artifacts/mutation.txt || true)
+# mutmut 3.10 `results` spells unchecked mutants ": no tests" (not ": not checked").
+unchecked=$(grep -c ": no tests" scripts/gates/artifacts/mutation.txt || true)
 echo "mutation gate: survived=$survivors unchecked=$unchecked (detail: scripts/gates/artifacts/mutation.txt)"
 
 if echo "$run_output" | grep -q "failed to collect stats"; then

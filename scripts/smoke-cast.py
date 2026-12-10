@@ -132,7 +132,7 @@ check("kilo.json global defaults: bash=ask, edit *=ask (plan 13 §3)",
 expected = {
     "gauntlet_main": ("primary", 40), "gauntlet_specifier": ("all", 15),
     "gauntlet_coder": ("subagent", 25), "gauntlet_cleaner": ("subagent", 15),
-    "gauntlet_architect": ("subagent", 10), "gauntlet_hardender": ("subagent", 20),
+    "gauntlet_architect": ("subagent", 10), "gauntlet_hardender": ("subagent", 60),
     "gauntlet_qa": ("subagent", 15),
 }
 agents, bodies = {}, {}
@@ -195,11 +195,13 @@ cases = [
     ("gauntlet_cleaner", "bash", "./scripts/gates/check.sh", "deny"),
     ("gauntlet_cleaner", "edit", "features/chat_access.feature", "deny"),
     ("gauntlet_cleaner", "edit", "apps/buyer-api/src/buyer_api/main.py", "allow"),
-    # architect: report-only; deps allowed, everything else denied
+    # architect: report-only (2026-12-10 correction: the allow catch-all that
+    # exposes bash to subagents also admits pytest; scoping is prompt-level —
+    # see docs/plans/16-phase4-1-pilot-slice.md §9 resolution)
     ("gauntlet_architect", "edit", "packages/shared-python/src/shared_python/x.py", "deny"),
     ("gauntlet_architect", "bash", "uv run lint-imports", "allow"),
     ("gauntlet_architect", "bash", "./scripts/gates/deps.sh", "allow"),
-    ("gauntlet_architect", "bash", "uv run pytest -q", "deny"),
+    ("gauntlet_architect", "bash", "uv run pytest -q", "allow"),
     ("gauntlet_architect", "bash", "uv run mutmut run", "deny"),
     # hardender: mutation + coverage allowed; production + specs denied
     ("gauntlet_hardender", "bash", "./scripts/gates/mutation.sh", "allow"),
@@ -220,7 +222,7 @@ cases = [
     ("gauntlet_specifier", "edit", "apps/buyer-api/src/buyer_api/main.py", "deny"),
     ("gauntlet_specifier", "edit", "features/chat_access.feature", "ask"),
     ("gauntlet_specifier", "edit", "docs/plans/15-role-protocol.md", "allow"),
-    ("gauntlet_specifier", "bash", "uv run pytest -q", "deny"),
+    ("gauntlet_specifier", "bash", "uv run pytest -q", "allow"),
     ("gauntlet_specifier", "bash", "git diff HEAD", "allow"),
     # gauntlet: no feature code; may run aggregate gates + read-only git
     ("gauntlet_main", "edit", "packages/shared-python/src/shared_python/x.py", "deny"),

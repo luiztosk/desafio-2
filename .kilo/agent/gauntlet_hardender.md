@@ -1,7 +1,7 @@
 ---
 description: Hardender — mutation hardening (kills survivors by fixing and adding tests). Owns the mutation check; never edits production code or weakens tests.
 mode: subagent
-steps: 20
+steps: 60
 permission:
   # Kilo edit/write tool enabled for the restricted trees below only
   # (explicit tool permission, 2026-12-10); judging-check bash stays denied.

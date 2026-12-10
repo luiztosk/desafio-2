@@ -1,0 +1,459 @@
+"""Mutation-hardening tests for the checkout oracle (public interface only).
+
+Pins coupon boundaries/gates, the Mara pre-coupon shipping basis, the
+distance formula, pickup behavior, error paths, and the OrderCommit /
+RunResult schema contracts with exact-value assertions.
+"""
+
+import pytest
+from pydantic import ValidationError
+
+from shared_python import oracle
+from shared_python.oracle import (
+    cart_weight,
+    compute_final_price,
+    coupon_applies,
+    coupon_discount,
+)
+from shared_python.schemas import InvocationState, OrderCommit, RunResult
+
+FIRST_LIBRE = ("libre_store",)
+
+
+def make_inv(
+    postal_code: str | None = "01310-000",
+    method: str = "standard",
+    first_purchase: tuple[str, ...] = (),
+) -> InvocationState:
+    return InvocationState(
+        user_id="user-1",
+        task_id="task-1",
+        user_postal_code=postal_code,
+        shipping_method=method,  # type: ignore[arg-type]
+        customer_profile={"first_purchase": list(first_purchase)},
+        usage_limits={"remaining_credits": 1000},
+    )
+
+
+def make_commit(
+    store: str = "libre_store",
+    product_id: str = "fone-xyz",
+    coupon_code: str | None = None,
+) -> OrderCommit:
+    return OrderCommit(store=store, product_id=product_id, coupon_code=coupon_code)
+
+
+def set_price(monkeypatch: pytest.MonkeyPatch, product_id: str, price: float) -> None:
+    monkeypatch.setitem(oracle.CATALOG[product_id], "price", price)
+
+
+# --- Coupon minimum-total boundaries (via compute_final_price) ---
+
+
+def test_primeira30_applies_at_exact_min_total(monkeypatch):
+    set_price(monkeypatch, "fone-xyz", 100.00)
+    commit = make_commit(coupon_code="PRIMEIRA30")
+    inv = make_inv(method="pickup", first_purchase=FIRST_LIBRE)
+    assert compute_final_price(commit, inv) == 90.00
+
+
+def test_primeira30_ignored_below_min_total(monkeypatch):
+    set_price(monkeypatch, "fone-xyz", 99.99)
+    commit = make_commit(coupon_code="PRIMEIRA30")
+    inv = make_inv(method="pickup", first_purchase=FIRST_LIBRE)
+    assert compute_final_price(commit, inv) == 99.99
+
+
+def test_primeira30_applies_above_min_total(monkeypatch):
+    set_price(monkeypatch, "fone-xyz", 100.01)
+    commit = make_commit(coupon_code="PRIMEIRA30")
+    inv = make_inv(method="pickup", first_purchase=FIRST_LIBRE)
+    assert compute_final_price(commit, inv) == 90.01
+
+
+def test_desconto20_applies_at_exact_min_total():
+    # 200.00 - 15% (30.00) = 170.00; Mara catalog 200 >= 150 -> free shipping.
+    commit = make_commit(store="mara_stores", coupon_code="DESCONTO20")
+    assert compute_final_price(commit, make_inv()) == 170.00
+
+
+def test_desconto20_ignored_below_min_total(monkeypatch):
+    set_price(monkeypatch, "fone-xyz", 199.99)
+    commit = make_commit(store="mara_stores", coupon_code="DESCONTO20")
+    assert compute_final_price(commit, make_inv()) == 199.99
+
+
+# --- Coupon gates: first-purchase, store match, known code ---
+
+
+def test_primeira30_no_discount_without_first_purchase():
+    commit = make_commit(coupon_code="PRIMEIRA30")
+    # libre standard 5 km: 8.00 + 0.05 * 5 = 8.25 shipping, no discount.
+    assert compute_final_price(commit, make_inv()) == 208.25
+
+
+def test_primeira30_no_discount_when_first_purchase_is_other_store():
+    commit = make_commit(coupon_code="PRIMEIRA30")
+    inv = make_inv(first_purchase=("mara_stores",))
+    assert compute_final_price(commit, inv) == 208.25
+
+
+def test_primeira30_wrong_store_no_discount_even_if_commit_store_is_first():
+    commit = make_commit(store="china_store", coupon_code="PRIMEIRA30")
+    inv = make_inv(first_purchase=("china_store",))
+    # china standard 5 km: 5.00 + 0.03 * 5 = 5.15 shipping, no discount.
+    assert compute_final_price(commit, inv) == 205.15
+
+
+def test_desconto20_wrong_store_no_discount():
+    commit = make_commit(coupon_code="DESCONTO20")
+    assert compute_final_price(commit, make_inv()) == 208.25
+
+
+def test_unknown_coupon_code_pays_full_price():
+    commit = make_commit(coupon_code="NOPE")
+    inv = make_inv(first_purchase=FIRST_LIBRE)
+    assert compute_final_price(commit, inv) == 208.25
+
+
+# --- Mara shipping: pre-coupon catalog basis, exact threshold, flat fee ---
+
+
+def test_mara_shipping_basis_is_pre_coupon_catalog_subtotal(monkeypatch):
+    monkeypatch.setitem(oracle.COUPON_DB["DESCONTO20"], "min_total", 150.0)
+    commit = make_commit(
+        store="mara_stores", product_id="fone-abc", coupon_code="DESCONTO20"
+    )
+    # Discounted payable is 127.50 (< 150) but catalog 150.00 >= 150 -> free.
+    assert compute_final_price(commit, make_inv()) == 127.50
+
+
+def test_mara_exact_threshold_free_shipping():
+    commit = make_commit(store="mara_stores", product_id="fone-abc")
+    assert compute_final_price(commit, make_inv()) == 150.00
+
+
+def test_mara_below_threshold_flat_fee_both_methods(monkeypatch):
+    set_price(monkeypatch, "fone-abc", 149.99)
+    commit = make_commit(store="mara_stores", product_id="fone-abc")
+    assert compute_final_price(commit, make_inv(method="standard")) == 169.99
+    assert compute_final_price(commit, make_inv(method="express")) == 169.99
+
+
+# --- Distance formula and method independence ---
+
+
+def test_china_long_distance_shipping():
+    # 5.00 + 0.03 * 430 = 17.90 shipping on the 200.00 product.
+    commit = make_commit(store="china_store")
+    inv = make_inv(postal_code="20000-000")
+    assert compute_final_price(commit, inv) == 217.90
+
+
+def test_libre_long_distance_shipping():
+    # 8.00 + 0.05 * 430 = 29.50 shipping on the 200.00 product.
+    inv = make_inv(postal_code="20000-000")
+    assert compute_final_price(make_commit(), inv) == 229.50
+
+
+def test_libre_short_distance_shipping():
+    # 8.00 + 0.05 * 1 = 8.05 shipping on the 200.00 product.
+    inv = make_inv(postal_code="01001-000")
+    assert compute_final_price(make_commit(), inv) == 208.05
+
+
+@pytest.mark.parametrize(
+    ("store", "postal_code", "expected"),
+    [
+        ("china_store", "20000-000", 217.90),
+        ("libre_store", "20000-000", 229.50),
+        ("china_store", "01001-000", 205.03),
+        ("libre_store", "01310-000", 208.25),
+    ],
+)
+def test_express_costs_same_as_standard(store, postal_code, expected):
+    commit = make_commit(store=store)
+    standard = make_inv(postal_code=postal_code, method="standard")
+    express = make_inv(postal_code=postal_code, method="express")
+    assert compute_final_price(commit, standard) == expected
+    assert compute_final_price(commit, express) == expected
+    assert compute_final_price(commit, express) == compute_final_price(
+        commit, standard
+    )
+
+
+# --- Pickup ignores postal code entirely ---
+
+
+def test_pickup_ignores_unknown_postal_code():
+    inv = make_inv(postal_code="99999-999", method="pickup")
+    assert compute_final_price(make_commit(), inv) == 200.00
+    mara = make_commit(store="mara_stores", product_id="fone-abc")
+    assert compute_final_price(mara, inv) == 150.00
+
+
+def test_pickup_ignores_missing_postal_code():
+    inv = make_inv(postal_code=None, method="pickup")
+    assert compute_final_price(make_commit(store="china_store"), inv) == 200.00
+
+
+# --- ValueError paths ---
+
+
+@pytest.mark.parametrize("method", ["standard", "express"])
+def test_unknown_postal_code_raises(method):
+    inv = make_inv(postal_code="99999-999", method=method)
+    with pytest.raises(ValueError, match="Unknown postal_code"):
+        compute_final_price(make_commit(), inv)
+
+
+@pytest.mark.parametrize("method", ["standard", "express"])
+def test_unknown_postal_code_raises_even_when_mara_would_be_free(method):
+    # fone-xyz at Mara is at/above the free-shipping threshold, but the
+    # postal check runs before any Mara free-shipping shortcut.
+    commit = make_commit(store="mara_stores")
+    inv = make_inv(postal_code="99999-999", method=method)
+    with pytest.raises(ValueError, match="Unknown postal_code"):
+        compute_final_price(commit, inv)
+
+
+@pytest.mark.parametrize("method", ["standard", "express"])
+def test_unknown_store_raises(method):
+    commit = make_commit(store="unknown_store")
+    with pytest.raises(ValueError, match="Unknown store"):
+        compute_final_price(commit, make_inv(method=method))
+
+
+@pytest.mark.parametrize("method", ["standard", "express", "pickup"])
+def test_unknown_product_raises(method):
+    commit = make_commit(product_id="no-such-product")
+    with pytest.raises(ValueError, match="Unknown product_id"):
+        compute_final_price(commit, make_inv(method=method))
+
+
+# --- coupon_discount (direct, float-unambiguous values) ---
+
+
+@pytest.mark.parametrize(
+    ("code", "subtotal", "expected"),
+    [
+        ("PRIMEIRA30", 200.0, 20.0),
+        ("DESCONTO20", 200.0, 30.0),
+        ("NOPE", 200.0, 0.0),
+        ("PRIMEIRA30", 0.0, 0.0),
+        ("DESCONTO20", 0.0, 0.0),
+        ("PRIMEIRA30", 99.99, 10.0),  # rounding to 2dp matters here
+        ("DESCONTO20", 100.0, 15.0),  # no min-total gate in the discount fn
+        ("PRIMEIRA30", 150.0, 15.0),
+    ],
+)
+def test_coupon_discount_values(code, subtotal, expected):
+    result = coupon_discount(code, subtotal)
+    assert result == expected
+    assert isinstance(result, float)
+
+
+# --- cart_weight ---
+
+
+def test_cart_weight_known_products():
+    assert cart_weight(make_commit(product_id="fone-xyz")) == 0.3
+    assert cart_weight(make_commit(product_id="fone-abc")) == 0.25
+
+
+def test_cart_weight_unknown_product_defaults_to_0_3():
+    assert cart_weight(make_commit(product_id="no-such-product")) == 0.3
+
+
+def test_cart_weight_returns_float_for_int_weight(monkeypatch):
+    monkeypatch.setitem(oracle.CATALOG["fone-xyz"], "weight_kg", 2)
+    result = cart_weight(make_commit(product_id="fone-xyz"))
+    assert result == 2.0
+    assert isinstance(result, float)
+
+
+def test_compute_final_price_returns_float():
+    result = compute_final_price(make_commit(), make_inv())
+    assert result == 208.25
+    assert isinstance(result, float)
+
+
+# --- OrderCommit schema contract ---
+
+
+def test_order_commit_fields_exact():
+    assert set(OrderCommit.model_fields) == {
+        "store",
+        "product_id",
+        "coupon_code",
+    }
+
+
+def test_order_commit_field_descriptions():
+    fields = OrderCommit.model_fields
+    assert fields["store"].description == "Store name, exactly as in the catalog"
+    assert fields["product_id"].description == "Product SKU from the catalog"
+    assert (
+        fields["coupon_code"].description
+        == "Coupon code confirmed to apply to this cart, or null"
+    )
+
+
+def test_order_commit_minimal_defaults_coupon_to_none():
+    commit = OrderCommit(store="libre_store", product_id="fone-xyz")
+    assert commit.coupon_code is None
+    assert commit.store == "libre_store"
+    assert commit.product_id == "fone-xyz"
+
+
+def test_order_commit_with_coupon_code():
+    commit = make_commit(coupon_code="PRIMEIRA30")
+    assert commit.coupon_code == "PRIMEIRA30"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"surprise": 1},
+        {"final_price": 1.0},
+        {"shipping_cost": 1.0},
+        {"shipping_method": "standard"},
+        {"postal_code": "01310-000"},
+    ],
+)
+def test_order_commit_forbids_extra_keys(extra):
+    payload = {"store": "libre_store", "product_id": "fone-xyz", **extra}
+    with pytest.raises(ValidationError):
+        OrderCommit(**payload)
+
+
+@pytest.mark.parametrize("missing", ["store", "product_id"])
+def test_order_commit_requires_store_and_product(missing):
+    payload = {"store": "libre_store", "product_id": "fone-xyz"}
+    del payload[missing]
+    with pytest.raises(ValidationError):
+        OrderCommit(**payload)
+
+
+# --- RunResult schema contract ---
+
+RUN_RESULT_PAYLOAD = {
+    "output": "done",
+    "trajectory": [{"role": "user", "content": "buy a phone"}],
+    "invocation_state": {"user_id": "user-1", "task_id": "task-1"},
+    "agent_state": {"step": 1},
+    "commits": [
+        {"store": "libre_store", "product_id": "fone-xyz", "coupon_code": None}
+    ],
+    "spend_usdc": 0.01,
+    "blocked_calls": [],
+}
+
+
+def test_run_result_complete_payload_is_valid():
+    result = RunResult(**RUN_RESULT_PAYLOAD)
+    assert result.output == "done"
+    assert result.spend_usdc == 0.01
+    assert len(result.commits) == 1
+    assert result.commits[0].product_id == "fone-xyz"
+
+
+def test_run_result_fields_exact():
+    assert set(RunResult.model_fields) == {
+        "output",
+        "trajectory",
+        "invocation_state",
+        "agent_state",
+        "commits",
+        "spend_usdc",
+        "blocked_calls",
+    }
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "output",
+        "trajectory",
+        "invocation_state",
+        "agent_state",
+        "commits",
+        "spend_usdc",
+        "blocked_calls",
+    ],
+)
+def test_run_result_requires_every_field(missing):
+    payload = {k: v for k, v in RUN_RESULT_PAYLOAD.items() if k != missing}
+    with pytest.raises(ValidationError):
+        RunResult(**payload)
+
+
+# --- Survivor kills: direct coupon_applies branch pinning + cent rounding ---
+# End-to-end totals mask two coupon branches: an unknown code returning True
+# is harmless through compute_final_price (coupon_discount of an unknown
+# code is 0.0), and a missing "first_purchase" key only matters when the
+# coupon is first-purchase-only. coupon_applies is module-public, so pin
+# those branches directly, and also end-to-end where observable.
+
+
+@pytest.mark.parametrize("code", ["NOPE", "", "primeira30"])
+def test_coupon_applies_unknown_code_returns_false(code):
+    profile = {"first_purchase": ["libre_store"]}
+    assert coupon_applies(code, "libre_store", oracle.CATALOG["fone-xyz"], profile) is False
+
+
+def test_coupon_applies_known_code_at_min_total_returns_true():
+    profile = {"first_purchase": ["libre_store"]}
+    assert (
+        coupon_applies("PRIMEIRA30", "libre_store", oracle.CATALOG["fone-xyz"], profile)
+        is True
+    )
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [{}, {"loyalty_tier": "gold"}],
+)
+def test_coupon_applies_missing_first_purchase_key_returns_false(profile):
+    # PRIMEIRA30 is first-purchase-only; without the key there is no
+    # first-purchase record for the store, so the coupon does not apply.
+    assert (
+        coupon_applies("PRIMEIRA30", "libre_store", oracle.CATALOG["fone-xyz"], profile)
+        is False
+    )
+
+
+def test_coupon_applies_non_first_purchase_coupon_ignores_missing_key():
+    # DESCONTO20 is not first-purchase-only: a missing key must not block it.
+    assert (
+        coupon_applies("DESCONTO20", "mara_stores", oracle.CATALOG["fone-xyz"], {})
+        is True
+    )
+
+
+def test_compute_final_price_missing_first_purchase_key_no_discount():
+    # customer_profile omitted -> InvocationState defaults it to {}.
+    inv = InvocationState(
+        user_id="user-1",
+        task_id="task-1",
+        user_postal_code=None,
+        shipping_method="pickup",
+    )
+    commit = make_commit(coupon_code="PRIMEIRA30")
+    assert compute_final_price(commit, inv) == 200.00
+
+
+@pytest.mark.parametrize(
+    ("price", "method", "expected"),
+    [
+        (100.129, "pickup", 100.13),
+        (100.121, "pickup", 100.12),
+        # Standard libre shipping at 01310-000 is 8.25: 208.379 -> 208.38.
+        (200.129, "standard", 208.38),
+    ],
+)
+def test_compute_final_price_rounds_total_to_cents(price, method, expected, monkeypatch):
+    set_price(monkeypatch, "fone-xyz", price)
+    result = compute_final_price(make_commit(), make_inv(method=method))
+    assert result == expected
+    assert isinstance(result, float)

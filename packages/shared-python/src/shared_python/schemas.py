@@ -1,10 +1,13 @@
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class OrderCommit(BaseModel):
     """Agent-owned commit artifact. No prices, no shipping — those are
     computed by the checkout oracle from OrderCommit + InvocationState."""
+
+    model_config = ConfigDict(extra="forbid")
 
     store: str = Field(
         description="Store name, exactly as in the catalog"

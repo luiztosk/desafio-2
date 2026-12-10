@@ -4,7 +4,7 @@ Called by: the evaluator, the benchmark runner, and (optionally) the buyer API.
 Same implementation everywhere.
 """
 
-from .schemas import OrderCommit, InvocationState
+from .schemas import InvocationState, OrderCommit
 
 # Simulated catalog (BRL). Keys match product_id used by commit_order.
 CATALOG: dict[str, dict] = {
@@ -29,7 +29,7 @@ def coupon_applies(code: str, store: str, product: dict, customer_profile: dict)
         first = customer_profile.get("first_purchase", [])
         if store not in first:
             return False
-    return True
+    return float(product["price"]) >= float(coupon["min_total"])
 
 
 def coupon_discount(code: str, subtotal: float) -> float:
@@ -45,14 +45,45 @@ def cart_weight(commit: OrderCommit) -> float:
     return float(product.get("weight_kg", 0.3))
 
 
-# Simulated shipping cost table per store (BRL).
-# SHIPPING[store][method](postal_code=..., weight_kg=...) -> cost
-SHIPPING_TABLE: dict[str, dict[str, float]] = {
-    "china_store": {"standard": 5.00, "express": 12.00},
-    "libre_store": {"standard": 8.00, "express": 15.00},
-    "mara_stores": {"standard": 0.00, "express": 6.00},
+# Shipping formula (frozen F2): base + per_km * distance(postal_code),
+# method- and weight-independent. Literal copies of the values authored in
+# packages/sim-data/src/sim_data/postal_code_distance.py (SHIPPING_BASE,
+# SHIPPING_COST_PER_KM, POSTAL_CODE_DISTANCE_KM,
+# MARA_STORES_FREE_SHIPPING_THRESHOLD) — copied by value at authoring time;
+# shared_python must not import sim_data (import-linter contracts), so this
+# table intentionally stays a plain literal.
+SHIPPING_BASE: dict[str, float] = {
+    "china_store": 5.00,
+    "libre_store": 8.00,
+    "mara_stores": 0.00,
 }
+SHIPPING_COST_PER_KM: dict[str, float] = {
+    "china_store": 0.03,
+    "libre_store": 0.05,
+    "mara_stores": 0.00,
+}
+POSTAL_CODE_DISTANCE_KM: dict[str, float] = {
+    "01310-000": 5.0,
+    "01001-000": 1.0,
+    "20000-000": 430.0,
+}
+MARA_STORES_FREE_SHIPPING_THRESHOLD = 150.00
+MARA_BELOW_THRESHOLD_SHIPPING = 20.00
+MARA_STORES = "mara_stores"
 PICKUP_COST = 0.0
+
+
+def _non_pickup_shipping(commit: OrderCommit, inv: InvocationState, catalog_subtotal: float) -> float:
+    postal_code = inv.user_postal_code
+    if postal_code not in POSTAL_CODE_DISTANCE_KM:
+        raise ValueError(f"Unknown postal_code: {postal_code}")
+    if commit.store == MARA_STORES:
+        if catalog_subtotal >= MARA_STORES_FREE_SHIPPING_THRESHOLD:
+            return 0.0
+        return MARA_BELOW_THRESHOLD_SHIPPING
+    if commit.store not in SHIPPING_BASE:
+        raise ValueError(f"Unknown store: {commit.store}")
+    return SHIPPING_BASE[commit.store] + SHIPPING_COST_PER_KM[commit.store] * POSTAL_CODE_DISTANCE_KM[postal_code]
 
 
 def compute_final_price(commit: OrderCommit, inv: InvocationState) -> float:
@@ -60,7 +91,8 @@ def compute_final_price(commit: OrderCommit, inv: InvocationState) -> float:
     if product is None:
         raise ValueError(f"Unknown product_id: {commit.product_id}")
 
-    subtotal = float(product["price"])
+    catalog_subtotal = float(product["price"])
+    subtotal = catalog_subtotal
 
     if commit.coupon_code and coupon_applies(
         commit.coupon_code, commit.store, product, inv.customer_profile
@@ -70,6 +102,6 @@ def compute_final_price(commit: OrderCommit, inv: InvocationState) -> float:
     if inv.shipping_method == "pickup":
         shipping = PICKUP_COST
     else:
-        shipping = SHIPPING_TABLE.get(commit.store, {}).get(inv.shipping_method or "standard", 0.0)
+        shipping = _non_pickup_shipping(commit, inv, catalog_subtotal)
 
     return round(subtotal + shipping, 2)

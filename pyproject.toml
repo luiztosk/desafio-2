@@ -13,6 +13,7 @@ package = false
 [dependency-groups]
 dev = [
     "pytest>=8.3,<9",
+    "pytest-bdd>=8,<9",
     "ruff>=0.9,<1",
     "coverage>=7.6,<8",
     "mutmut>=3,<4",
@@ -54,10 +55,19 @@ skip_empty = true
 
 # Mutation baseline scope is the foundation packages only (Plan 12 Phase 4
 # order); expand per package when that package is remodeled.
+# Layout fix (2026-12-10): mutmut derives expected mutant keys from the
+# cwd-relative dotted path, stripping only a leading "src." — so the mutated
+# packages must appear under a root-level src/. The source_paths ARE symlinks
+# (src/shared_python, src/sim_data) to the real packages (single source of
+# truth, ADR 0004 layout unchanged); pointing source_paths at the symlink
+# roots works because mutmut follows a top-level symlinked root (walking
+# INTO symlinks under src/ silently yields zero files). Mutmut's default
+# sys.path setup imports the mutated copies. Lint/duplication/coverage
+# gates target apps/packages/benchmarks explicitly and never see symlinks.
 [tool.mutmut]
 source_paths = [
-    "packages/shared-python/src/shared_python",
-    "packages/sim-data/src/sim_data",
+    "src/shared_python",
+    "src/sim_data",
 ]
 runner = "python -m pytest -q"
 

@@ -34,7 +34,7 @@ acceptance ids only — never a coder summary (`/review-clean`).
 | `gauntlet_coder` | subagent / 25 | implementation + focused unit tests (TDD) | `apps/**`, `packages/**`, `benchmarks/**`, `tests/**` |
 | `gauntlet_cleaner` | subagent / 15 | duplication, dead code, CRAP/size cleanup (behavior-preserving) | coder tree |
 | `gauntlet_architect` | subagent / 10 | dependency direction (ADR 0004), forbidden imports, cycles | none — report only |
-| `gauntlet_hardender` | subagent / 20 | mutation hardening: kill survivors via tests | `tests/**`, `features/**/*.py` bindings |
+| `gauntlet_hardender` | subagent / 60 | mutation hardening: kill survivors via tests | `tests/**`, `features/**/*.py` bindings |
 | `gauntlet_qa` | subagent / 15 | independent frozen-acceptance verdict (ACC-001…066) | none — read-only |
 
 Deviation from plan 13 §2's may-edit column, recorded: the coder table omits
@@ -43,15 +43,20 @@ unit tests; frozen `features/**` stay denied to every worker regardless.
 Agent ids carry the `gauntlet_` prefix (files `.kilo/agent/gauntlet_*.md`)
 for picker visibility; the sequence diagram above uses bare role names.
 
-The coder-cannot-self-certify rule is mechanized, not prose: permission
-tables deny the coder mutation/CRAP/duplication/dependency commands
-(including the aggregate `scripts/gates/check.sh`), deny every worker
-`features/**/*.feature`, and deny `gauntlet_qa`/`gauntlet_architect` all edits. Kilo evaluates
-built-in tool permissions top-to-bottom, **first match wins** — every table
-therefore lists specific deny/allow patterns before the `"*"` fallback.
-Subagents and the specifier fall back to `deny` (unattended runs must not
-stall on `ask`; the specifier's only `ask` is the human freeze gate on
-`features/**`). Only the interactive principal keeps an `ask` fallback
+The coder-cannot-self-certify rule was originally stated as mechanized;
+live probes falsified that for subagents (2026-12-10, probes 1–8 +
+post-reload verification — `docs/references/kilo-subagent-permissions.md`,
+Plan 16 §9 resolution): the permission catch-all controls tool exposure
+(`"*": deny` removes write/edit/bash from subagent sessions entirely;
+`allow`/`ask` exposes them), and per-path denies were **not enforced** on
+subagent writes in any tested shape. Worker tables therefore end in
+`"*": allow`, and role separation rests on clean-context author≠reviewer
+invocations, exclusive downstream gate ownership (cleaner: CRAP/duplication;
+architect: dependencies; hardender: mutation; qa: frozen acceptance), and
+reviewers receiving diff + raw gate output + frozen ids only — permission
+tables are prompt-level scoping for subagents, guardrails for interactive
+sessions. The specifier's only `ask` is the human freeze gate on
+`features/**`. Only the interactive principal keeps an `ask` fallback
 (edit and bash), narrowed by explicit denies ahead of it: the challenge
 file, `kilo.json`, `.kilo/**`, `AGENTS.md`, judging binaries, per-gate
 scripts, and shell chaining (`;`, `&&`, `|`) so the aggregate gate cannot
@@ -100,19 +105,20 @@ ids only. There is deliberately no `/commit` or `/deploy` command.
 
 ## Phase 3 exit evidence — done vs pending human confirmation
 
-Done (2026-12-10): the live Kilo loader validated every cast/command file
-and `kilo.json` on write; `scripts/smoke-cast.py` (stdlib-only, 82 checks)
-passes — config shape vs plan 13 §2/§4, first-match permission simulation
-(coder→judging checks denied, qa/specifier→code edit denied, aggregate
-gate denied to all workers, principal allowlist narrowed as above),
-clean-review structure, and no source drift. A clean-context review of
-this diff (reviewer received diff + gate output only) returned PASS with
-findings; loop 1 fixes are applied above.
+Done (2026-12-10): loader validation on write; `scripts/smoke-cast.py`
+passes (re-run green after the option-(a) reconciliation below) — config
+shape vs plan 13 §2/§4, permission simulation against the on-disk tables,
+clean-review structure, and no source drift at Phase 3 close. A clean-context
+review of the Phase 3 diff returned PASS with loop-1 fixes applied.
 
-Pending human confirmation at sign-off, **before** the Phase 4 pilot relies
-on the denials (plan 13 §7.1–§7.3 live semantics, not simulable here):
-fresh-session `/agents` listing with `gauntlet_main` as default, live denial
-prompts firing as `gauntlet_coder`/`gauntlet_qa`/`gauntlet_specifier`, and a planted-bad-diff
-`/review-clean` bounce. Loader validation proves parse, not denial; the
-smoke script simulates assumed glob semantics. Phase 3 artifacts are
-complete; the phase exit is recorded at human sign-off.
+Live §7.1–§7.3 semantics were executed as probes 1–8 plus post-reload
+verification (Plan 16 §9; `docs/references/kilo-subagent-permissions.md`),
+superseding the earlier pending items: §7.1 spawnability verified (all six
+worker roles spawned post-reload; qa/architect read-only posture intact);
+§7.2 resolved for exposure (allow catch-all) but **not** for mechanical
+path/command denial — accepted residual risk, human decision option (a);
+§7.3's planted-bad-diff bounce is exercised by the Plan 16 pilot QA step.
+Loader validation proves parse, not denial; the smoke script simulates
+assumed glob semantics and records the tables' shape for subagents
+(prompt-level scoping). Phase 3 artifacts are complete; the phase exit is
+recorded at human sign-off of the pilot.

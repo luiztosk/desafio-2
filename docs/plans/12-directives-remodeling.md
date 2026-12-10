@@ -116,9 +116,10 @@ candidate (plan 14).
 (`gates`, `review-clean`, `handoff`), root `kilo.json`, procedure in
 `docs/plans/15-role-protocol.md`, persisted smoke `scripts/smoke-cast.py`
 (82 checks, ALL PASS; clean-context review PASS with loop-1 fixes applied).
-Pending at human sign-off: live plan 13 §7.1–§7.3 confirmation (fresh-session
-`/agents`, live denials, planted-bad-diff bounce) — required before the
-Phase 4 pilot relies on the denials.
+Live probes (Plan 16 §9) resolved tool exposure via the allow catch-all
+(human option (a), `d3c44de`); per-path/command denies are prompt-level for
+subagents — accepted residual risk recorded in Plan 15. The planted-bad-diff
+bounce is exercised by the pilot QA step.
 
 ## Phase 4 — Remodeling per deliverable (foundation order)
 

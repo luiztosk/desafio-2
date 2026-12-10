@@ -9,9 +9,11 @@
 > (`.kilo/agent/gauntlet_*.md` — ids prefixed `gauntlet_` for picker
 > visibility, 2026-12-10 — `.kilo/command/*`, root `kilo.json`,
 > `docs/plans/15-role-protocol.md`, `scripts/smoke-cast.py` — 82 checks
-> ALL PASS, clean-context review PASS). Live §7.1–§7.3 confirmation pending
-> human sign-off in a fresh Kilo session. `AGENTS.md` remains the loaded
-> constitution alongside the cast.
+> ALL PASS, clean-context review PASS). Live §7.1–§7.3 probes
+> (Plan 16 §9) resolved tool exposure via the allow catch-all (human
+> option (a), `d3c44de`); mechanical per-path denial for subagents was
+> falsified by probe — see §3 correction and D4. `AGENTS.md` remains the
+> loaded constitution alongside the cast.
 >
 > **Scope of this document:** planning only (`.md`). Creating `.kilo/*`,
 > `kilo.json`, `scripts/gates/*`, or any logic is implementation and follows
@@ -58,7 +60,7 @@ inputs/outputs, forbidden actions, handoff format. Detail lives in gates.
 | `.kilo/agent/gauntlet_coder.md` | `subagent` | 25 | implementation + focused unit tests (test behavior) | `apps/**`, `packages/**`, `benchmarks/**` | package tests/lint for touched scope only | **mutation, CRAP, duplication, dependency checks** (denied) |
 | `.kilo/agent/gauntlet_cleaner.md` | `subagent` | 15 | duplication < threshold, dead code, size/complexity cleanup | same tree as coder, behavior-preserving only | duplication + lint tools | change behavior; touch tests' assertions; run mutation |
 | `.kilo/agent/gauntlet_architect.md` | `subagent` | 10 | dependency direction (ADR 0004), forbidden imports, cycles | none (report only; fixes loop back to coder) | import/dependency checker | feature code; approve its own report |
-| `.kilo/agent/gauntlet_hardender.md` | `subagent` | 20 | mutation hardening: kill survivors by fixing tests | `tests/**`, `features/**` test bindings only | mutation tool, coverage | weaken/delete tests to pass; edit production code |
+| `.kilo/agent/gauntlet_hardender.md` | `subagent` | 60 | mutation hardening: kill survivors by fixing tests | `tests/**`, `features/**` test bindings only | mutation tool, coverage | weaken/delete tests to pass; edit production code |
 | `.kilo/agent/gauntlet_qa.md` | `subagent` | 15 | independent acceptance via public interfaces/UI | none (read-only) | frozen acceptance suite only | implementation; trust coder summary |
 
 Notes:
@@ -101,6 +103,15 @@ sets safe global defaults; per-agent frontmatter `permission:` tightens.
 Kilo permission actions are `allow|ask|deny`, pattern-matched; **verify
 first-match vs last-match semantics in the installed Kilo version with the
 §7 smoke tests before trusting them** (decision D4).
+
+> **Empirical correction (2026-12-10, probes 1–8):** the catch-all action
+> controls tool exposure (`"*": deny` removes write/edit/bash from subagent
+> sessions); per-path denies are not enforced on subagent writes in any
+> tested shape. Worker tables therefore use `"*": allow` catch-alls;
+> mechanical path scoping is unavailable for subagents and role separation
+> rests on clean invocations + exclusive downstream gate ownership +
+> diff/gates-only review inputs. Evidence:
+> `docs/references/kilo-subagent-permissions.md`; decision D4 below.
 
 Global defaults (deny-by-default posture):
 
@@ -222,8 +233,11 @@ Phase 1; parity decision D3.
 - **D2 Gherkin runner:** `pytest-bdd` vs `behave` (Phase 2).
 - **D3 TS gate parity:** which of CRAP/mutation/coverage apply to
   `apps/web`/`infra`, or Python-only with `tsc`+`eslint` as their gates.
-- **D4 Permission semantics:** confirm match order and unattended-run
-  behavior (`ask` vs narrow `allow`) empirically (§7.2) before relying on it.
+- **D4 Permission semantics. DECIDED empirically 2026-12-10 (§7.2 probes):**
+  catch-all controls subagent tool exposure; per-path denies unenforced on
+  subagent writes; `ask` auto-resolved in subagent context. Adopted: allow
+  catch-all + prompt-level scoping (option (a)); revisit only on harness
+  change. See `docs/references/kilo-subagent-permissions.md`.
 - **D5 Model pinning:** per-agent `model:` frontmatter vs inherit-session
   (v1 = inherit; pin only after Phase 5 A/B evidence). Ember free window
   expiry (~2026-12-15) must not break the cast — another reason not to pin.

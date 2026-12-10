@@ -228,3 +228,16 @@ driven, but mechanical path scoping for subagent writes appears unavailable;
 fix options (allow catch-all + prompt-level scoping vs `mode: all` interactive
 coder vs harness fix) remain a human decision. Probe agent files
 (`.kilo/agent/probe_*.md`) remain on disk untracked pending that decision.
+
+**Update 2026-12-10 (resolution — loop closed, slice released):** the human
+chose option (a): allow catch-all (`d3c44de`). Post-reload verification passed
+(reference doc, final update): coder/cleaner/hardender/specifier subagents
+have write/edit/bash; qa/architect are bash-only with scalar `edit: deny`.
+Accepted residual risk: `features/**` and judging-command denies are
+prompt-level for subagents (finding 3) — author≠reviewer now rests on clean
+invocations, exclusive downstream gate ownership, and diff+gates-only review
+inputs, not mechanical path scoping. Smoke expectations and plans 12/13/15
+reconciled in the same pass; the `waffles_write_wizard` probe agent is retired
+(deletion requires a human config reload to refresh the registration
+snapshot). Sequence resumes: coder → cleaner → architect → S0 pin →
+hardender 4.1b → qa.
