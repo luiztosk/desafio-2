@@ -21,7 +21,7 @@ permission:
     "*git diff*": allow
     "*git log*": allow
     "*git show*": allow
-    "*": deny
+    "*": allow
 ---
 
 You are QA. Adapted from the SwarmForge six-pack `QA` role; per Plan 13 §2

@@ -115,7 +115,7 @@ from the frozen spec · `P` partial/stub · `M` missing module ·
 | ACC-040 | Coupon applies at minimum boundary → 170.00 | 05 C.5 | `packages/shared-python/tests/test_oracle.py` | 4.1 | U |
 | ACC-041 | Distance shipping base+perkm×distance (outline, 7 rows) | 05 C.5; F2 decision | `packages/shared-python/tests/test_oracle.py` | 4.1 | D currently flat table |
 | ACC-042 | LojasMara free standard at 150.00 threshold | 05 C.5; 09 §3.1 | `test_oracle.py`, `packages/sim-data/tests/test_shipping.py` | 4.1/4.2 | U ≥150 leg (F3) |
-| ACC-062 | LojasMara paid standard below 150 (`@pending-fixture`) | F3 decision 2026-12-10 | `test_oracle.py`, `packages/sim-data/tests/test_shipping.py` | 4.1/4.2 | B amount frozen at 4.1/4.2 boundary |
+| ACC-062 | LojasMara paid standard below 150 (`@pending-fixture`) | F3 decision 2026-12-10 | `test_oracle.py`, `packages/sim-data/tests/test_shipping.py` | 4.1/4.2 | Amount frozen 20.00 (2026-12-10 gate); BDD fixture product pending 4.2 |
 | ACC-043 | Category-restricted coupon (`@pending-fixture`) | 01 markers | `test_oracle.py`, `packages/sim-data/tests/test_coupons.py` | 4.1/4.2 | B (see F4) |
 | ACC-044 | `OrderCommit` valid shapes | 05 C.2; ADR 0001 | `packages/shared-python/tests/test_schemas.py` | 4.1 | U |
 | ACC-045 | `OrderCommit` rejects price/shipping/postal fields | 05 C.2/F.1; 09 §3.1 | `packages/shared-python/tests/test_schemas.py` | 4.1 | D currently ignored |
@@ -166,6 +166,12 @@ Later changes only via explicit review.
   adds a below-150 fixture product, and its mara standard shipping amount is
   frozen in this section at the 4.1/4.2 boundary **before oracle coding starts**.
   Until then ACC-062 is a named pending item, not executable.
+  **Amount frozen early (explicit human review, 2026-12-10, Plan 16 gate):
+  20.00 BRL flat below 150.00** (both methods; ≥150.00 remains free). The 4.2
+  fixture product still gates ACC-062's BDD binding, but the oracle leg is
+  executable in 4.1. Recorded future direction (same review): synthetic data
+  (stores/catalog/coupons/distances) should move to JSON files in a data
+  folder as the single source — see Plan 16 §2 addendum; not part of 4.1.
 - **F4 Coupon category marker. DECIDED (2026-12-10): add fixture in 4.2.** ACC-043
   stays `@pending-fixture` until subphase 4.2 adds the category field plus a
   fixture coupon/product.

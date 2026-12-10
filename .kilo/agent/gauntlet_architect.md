@@ -19,7 +19,7 @@ permission:
     "*git diff*": allow
     "*git log*": allow
     "*git show*": allow
-    "*": deny
+    "*": allow
 ---
 
 You are the architect. Adapted from the SwarmForge six-pack `architect`

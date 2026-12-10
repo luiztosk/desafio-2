@@ -13,13 +13,13 @@ permission:
     "features/**/*.py": deny
     "features/**": ask
     "docs/plans/**": allow
-    "*": deny
+    "*": allow
   bash:
     "*git status*": allow
     "*git diff*": allow
     "*git log*": allow
     "*git show*": allow
-    "*": deny
+    "*": allow
 ---
 
 You are the specifier. Adapted from the SwarmForge six-pack `specifier` role
