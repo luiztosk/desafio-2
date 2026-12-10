@@ -20,10 +20,13 @@ Mapa dos documentos coletados nesta fase. Conteúdo não alterado, apenas reorga
 | `08-implementacao-restante.md` | Módulos faltantes para bater com os specs: DynamoLedger, app FastAPI do buyer, ferramentas pagas x402, web UI real, infra CDK, scripts, lock files | Plano de implementação |
 | `09-plano-de-testes.md` | Testes isolados por módulo (unit + contract), mocks de AWS/seller/KMS/Cognito, critérios de passagem | Plano de testes |
 | `10-plano-session-task-result-flow.md` | Fluxo Session → Preflight → Task → `commit_result()`; side menu, chat panel, result widget, trace | Rascunho |
+| `11-diretivas-por-modelo.md` | Diretivas Uncle Bob por modelo (Nemotron 3.5 Super, Qwen 3.6 35B local, Muse Ember 1.1, MiniMax M3.1 Flash): matriz manter/apertar/relaxar, armadilhas de nomenclatura, protocolo A/B local | Levantamento (2026-12-10) |
+| `12-remodelagem-diretivas.md` | Remodelagem do repo sob a ADR 0005: fases gateadas (portões pinados → aceite congelado → papéis → remodel por implantável → A/B local) | Ativo — fase 0 feita |
 
 ## 3. Referências (`docs/references/`)
 
 - `oraculos-teste.md` — base bibliográfica do conceito de test oracle (Turing, Howden, Weyuker) e guias de avaliação de agentes de IA.
+- `uncle-bob-diretivas-agentes-ia.md` — o que Robert C. Martin ("Uncle Bob") diz sobre diretivas de código/arquitetura para agentes de IA: constituição curta + portões determinísticos, values-not-disciplines, separação autor/revisor; tabela de evidência com fontes primárias 2026.
 
 ## Convenção sugerida
 
