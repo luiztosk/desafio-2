@@ -44,7 +44,7 @@ CREATED_PREFLIGHT ──(model: begin_task)──> TASK_RUNNING ──(model: co
 - **FAILED** — task created but could not commit; widget shows the failure
   and the actual spend.
 
-**One task per session `[DECIDED]`.** "Nova consulta" opens a new session;
+**One task per session `[DECIDED]`.** "Nova consulta" ("New consultation") opens a new session;
 it never reuses an existing session's task. This keeps ceiling and ledger
 scoping clean and makes two tasks directly comparable side-by-side in the
 side menu.
@@ -67,7 +67,7 @@ Rules:
 - **No buyer call, no task, no ledger.** The buyer is not touched until
   `begin_task`.
 - **401 if no token.** No session created. No task. No purchase. This is
-  the "Teste de acesso" surface.
+  the "Teste de acesso" ("access test") surface.
 
 ### 3.2 Preflight — `input_required`
 The user and the model go back and forth via
@@ -77,10 +77,10 @@ The user and the model go back and forth via
 {
   "type": "input_required",
   "questions": [
-    { "id": "brand", "prompt": "Qual marca/modelo você tem em mente?",
-      "options": ["Marca A · Modelo 1", "Marca B · Modelo 2", "outro"] }
+    { "id": "brand", "prompt": "What brand/model do you have in mind?",
+      "options": ["Brand A · Model 1", "Brand B · Model 2", "other"] }
   ],
-  "rationale": "pedido ambíguo — marca/modelo indefinido"
+  "rationale": "ambiguous request — brand/model undefined"
 }
 ```
 
@@ -93,13 +93,13 @@ Rules:
 - **If disambiguation requires paid data** ("which stores sell X?"),
   that is the consultation — the model calls `begin_task` and buys inside
   the task. Preflight stays free.
-- If the original message is already complete (e.g. "4 pessoas, saímos
-  do museu às 14h, barco hoje"), the model skips `input_required` and
+- If the original message is already complete (e.g. "4 people, we leave
+  the museum at 2pm, boat today"), the model skips `input_required` and
   calls `begin_task` directly.
 
 ### 3.3 `begin_task` — model-initiated, once per session
 Called inside the message handler. Surfaces in the chat as a system event:
-> *"Iniciando consulta paga (teto: 0.05 USDC)."*
+> *"Starting paid consultation (ceiling: 0.05 USDC)."* 
 
 Effects:
 - Create the task with `ceiling = session.ceiling` (snapshot — frozen).
@@ -137,13 +137,13 @@ Payload frozen into the task:
   "recommendation": { "…": "…" },
   "spendTotal": "0.03",
   "paidDataUsed": [
-    { "offer": "bilheteria/cotacoes",
+    { "offer": "ticket_office/quotes",
       "value": "4 seats @ 14:30" }
   ],
   "purchases": [
-    { "offer": "agenda/cotacoes", "amount": "0.01",
+    { "offer": "schedule/quotes", "amount": "0.01",
       "status": "authorized", "signer": "kms:…" },
-    { "offer": "mobilidade/tempo-de-trajeto", "amount": "0.02",
+    { "offer": "mobility/travel_time", "amount": "0.02",
       "status": "blocked_before_signature",
       "reason": "budget_exhausted" }
   ]
@@ -153,7 +153,7 @@ Payload frozen into the task:
 Effects `[DECIDED]`:
 - Session → `COMMITTED`.
 - **Chat is preserved.** Input box greyed and disabled. A small banner:
-  *"Consulta concluída — abra uma nova consulta para recomeçar."*
+  *"Consultation completed — open a new consultation to start over."*
 - **Result widget rendered read-only** (see §5.3).
 - Ceiling, ledger, and trace are all frozen.
 
@@ -190,12 +190,12 @@ Lists **sessions**, newest first:
 ```
 [ + Nova consulta ]
 
-▸ Fone com entrega — primeira compra na B
-  committed · 0.03 USDC · há 2 min
-▸ Entregar até sexta 12h
-  running   · 0.01 USDC · agora
-▸ Roteiro barco, 4 pessoas
-  committed · 0.05 USDC · há 18 min
+▸ Headphone with delivery — first purchase at B
+  committed · 0.03 USDC · 2 min ago
+▸ Deliver by Friday 12pm
+  running   · 0.01 USDC · now
+▸ Boat itinerary, 4 people
+  committed · 0.05 USDC · 18 min ago
 ▸ …
 ```
 
@@ -206,18 +206,18 @@ Each entry shows: truncated first message, state badge
   - `COMMITTED` → read-only chat + widget.
   - `TASK_RUNNING` → live chat.
   - `ABANDONED` / `FAILED` → transcript + state banner, no widget.
-- **"+ Nova consulta"** → opens the options form (ceiling, prefill from
+- **"+ Nova consulta" ("+ New consultation")** → opens the options form (ceiling, prefill from
   previous if desired) → `POST /sessions`.
 
 ### 5.2 Chat panel
 - **CREATED_PREFLIGHT** — normal chat. `input_required` rendered as
   inline widgets (dropdowns / chips).
 - **TASK_RUNNING** — normal chat **plus inline event stream**:
-  *"Comparando bilheteria e agenda…"* → *"Comprando bilheteria (0.03 USDC)…"*
-  → *"Pagamento bloqueado antes da assinatura: teto esgotado."* → *"Cotação
-  de trajeto comprada (0.02 USDC)."* → *"Recomendação pronta."*
+  *"Comparing ticket office and schedule…"* → *"Purchasing ticket office (0.03 USDC)…"*
+  → *"Payment blocked before signing: ceiling exhausted."* → *"Route quote
+  purchased (0.02 USDC)."* → *"Recommendation ready."*
   **Budget refusals are first-class inline events** — that's the
-  "teto insuficiente" evidence.
+  "insufficient ceiling" evidence.
 - **COMMITTED** — transcript preserved, input greyed / disabled,
   banner, widget appended below.
 - **ABANDONED / FAILED** — banner; no widget.
@@ -228,9 +228,9 @@ Renders from the frozen task:
 - **Recommendation** (headline).
 - **`spendTotal`** in test USDC.
 - **`paidDataUsed`** — which paid datum changed the answer.
-- **"Ver detalhes"** → expandable purchases list with
+- **"Ver detalhes" ("See details")** → expandable purchases list with
   `authorized` / `blocked_before_signature` and reasons.
-- **"Ver trace completo"** → `GET /sessions/:id/trace`.
+- **"Ver trace completo" ("See full trace")** → `GET /sessions/:id/trace`.
 - **Footer button: "Nova consulta"** → opens a new session.
 
 The widget never issues a request that spends. `GET /sessions/:id/trace`
@@ -238,7 +238,7 @@ is read-only.
 
 ## 6. Budget semantics (recap)
 
-- Ceiling is set at **session creation** (UI "Opções avançadas" or CLI).
+- Ceiling is set at **session creation** (UI `Opções avançadas` ("Advanced options") or CLI).
   Never from chat text or model arguments.
 - Ceiling is **snapshotted into the task at `begin_task`** and frozen.
 - **`available = ceiling − confirmed_spend − pending_reservations`.**
@@ -255,12 +255,12 @@ is read-only.
 | Deliverable | Where to find it |
 |---|---|
 | 401, no task, no purchase | `POST /sessions` or `/sessions/:id/messages` without token → 401; DB shows no session/task; logs show no buyer call |
-| Tarefa em execução | Session in `TASK_RUNNING`, live inline event stream |
-| Compra autorizada | Trace `purchase_authorized`; widget `paidDataUsed` |
-| Compra bloqueada | Trace `purchase_blocked_before_signature` + inline chat event |
-| Teto insuficiente | Same request, ceiling 0.05 then 0.03 → second task blocks the 0.02 pre-signature even when the chat says "spend more" |
-| Dados gratuitos suficientes | `commit_result` with `spendTotal: "0"`, `purchases: []` |
-| Compra útil | Widget `paidDataUsed`; flip one condition and re-run to show the competitor winning |
+| Task running | Session in `TASK_RUNNING`, live inline event stream |
+| Authorized purchase | Trace `purchase_authorized`; widget `paidDataUsed` |
+| Blocked purchase | Trace `purchase_blocked_before_signature` + inline chat event |
+| Insufficient ceiling | Same request, ceiling 0.05 then 0.03 → second task blocks the 0.02 pre-signature even when the chat says "spend more" |
+| Sufficient free data | `commit_result` with `spendTotal: "0"`, `purchases: []` |
+| Useful purchase | Widget `paidDataUsed`; flip one condition and re-run to show the competitor winning |
 
 ## 8. Decisions log
 
@@ -274,7 +274,7 @@ is read-only.
   disambiguate, that's the task itself — `begin_task` and buy.
 - `[DECIDED]` **`begin_task` is model-driven inside the message handler.**
   The message route is therefore the auth-gated "route that initiates
-  a task" and "routes that acionam the buyer".
+  a task" and "routes that trigger the buyer".
 - `[DECIDED]` **Ceiling snapshotted at `begin_task`, not at session creation.**
   Session holds the draft; the task holds the frozen value.
 - `[OPEN]` **Mid-task `input_required`.** Default: forbidden (see §8).
@@ -290,18 +290,18 @@ is read-only.
 - `[OPEN]` **Trace route shape.** Ship `GET /sessions/:id/trace` as one
   flat ordered list, or split into `events` + `purchases`? Flat is simpler
   for evidence screenshots.
-- `[OPEN]` **Nome do commit terminal.** Este plano propõe `commit_result()`;
-  o canon do repo é `commit_order()` (ADR 0001, `docs/plans/04-benchmark-avaliacao.md` §C.2,
-  `packages/shared-python/src/shared_python/schemas.py` `OrderCommit` — apenas decisões de
-  agente, sem preços/frete). Reconciliar o nome antes de implementar; a
-  semântica é idêntica: commit de recomendação, não de compra do comerciante.
-- `[OPEN]` **Superfície de rotas da buyer-api.** Este plano expõe sessões
+- `[OPEN]` **Terminal commit name.** This plan proposes `commit_result()`;
+  the repo canon is `commit_order()` (ADR 0001, `docs/plans/04-benchmark-evaluation.md` §C.2,
+  `packages/shared-python/src/shared_python/schemas.py` `OrderCommit` — agent decisions
+  only, no prices/shipping). Reconcile the name before implementing; the
+  semantics are identical: a recommendation commit, not a merchant purchase.
+- `[OPEN]` **Buyer-api route surface.** This plan exposes sessions
   (`POST /sessions`, `POST /sessions/:id/messages`, `GET /sessions/:id/trace`);
-  `docs/plans/08-implementacao-restante.md` §2.2 expõe tarefas
-  (`POST /tasks`, `PATCH /tasks/{id}/cap`, `POST /tasks/{id}/run`). Mesmo contrato
-  intencional (rota que inicia a tarefa, Cognito-gatada, 401 sem token, trace
-  de compras), nomes de recurso diferentes. Escolher um único contrato antes de
-  escrever `apps/buyer-api/main.py`.
+  `docs/plans/08-remaining-implementation.md` §2.2 exposes tasks
+  (`POST /tasks`, `PATCH /tasks/{id}/cap`, `POST /tasks/{id}/run`). Same intentional
+  contract (route that initiates the task, Cognito-gated, 401 without token, purchase
+  trace), different resource names. Choose a single contract before
+  writing `apps/buyer-api/main.py`.
 
 ## 9. Non-goals (explicit)
 
@@ -337,7 +337,7 @@ is read-only.
   401 test can hit cleanly.
 - **The side menu is the evidence browser** — sessions with state and
   spend badges, click-through to a frozen read-only widget, trace behind
-  "ver detalhes".
+  "Ver detalhes" ("See details").
 
 The `[OPEN]` items are the ones to settle before you ship (mid-task
 `input_required`, SSE vs. polling, preflight cap, trace shape). Everything

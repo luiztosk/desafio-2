@@ -1,6 +1,6 @@
 """Agent-facing tools for the buyer agent.
 
-- get_checkout_context: read-only access to user-owned config (CEP, shipping).
+- get_checkout_context: read-only access to user-owned config (postal code, shipping).
 - commit_order: commits the agent's final decision (store, product_id, coupon).
 - clear_product_lock: clears the product lock so the user can compare again.
 """
@@ -13,22 +13,22 @@ from shared_python.schemas import OrderCommit
 def get_checkout_context(tool_context: Any) -> dict[str, Any]:
     """Return the user's delivery context from invocation_state. Read-only.
 
-    The agent reads CEP, shipping_method, and customer_profile here; it never
-    writes them. CEP and shipping live in DynamoDB and are injected fresh per
+    The agent reads postal_code, shipping_method, and customer_profile here; it never
+    writes them. Postal code and shipping live in DynamoDB and are injected fresh per
     request via invocation_state — never in agent.state, never in the prompt.
     """
     inv = tool_context.invocation_state
-    cep = inv.get("user_cep")
+    postal_code = inv.get("user_postal_code")
     shipping = inv.get("shipping_method")
     profile = inv.get("customer_profile", {})
-    if not cep:
+    if not postal_code:
         return {
-            "cep": None,
+            "postal_code": None,
             "shipping_method": shipping,
-            "error": "User has not configured a CEP yet.",
+            "error": "User has not configured a postal code yet.",
         }
     return {
-        "cep": cep,
+        "postal_code": postal_code,
         "shipping_method": shipping,
         "customer_profile": profile,
     }

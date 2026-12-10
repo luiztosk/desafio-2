@@ -12,9 +12,9 @@ The report flagged five internal contradictions. Each is resolved below with a o
 
 **Rule:** there is one `run_case`, defined in §C.7. It returns `{output, trajectory, invocation_state, agent_state, commits, spend_usdc, blocked_calls}`. The versions in plans 02 and 04 are superseded. The `invocation_state` and `agent_state` keys are mandatory because the checkout oracle needs both (shipping input lives in `invocation_state`, product lock lives in `agent_state`).
 
-### A.2 — CEP source of truth (report §3.2)
+### A.2 — Postal code source of truth (report §3.2)
 
-**Rule:** CEP has exactly **one source of truth — DynamoDB `user-settings`**. The user enters CEP in the UI form; the backend writes it to DynamoDB in the same request that handles the form submission. Every subsequent chat message re-reads DynamoDB and injects `user_cep` into `invocation_state`. `customer_profile` (e.g. `{"first_purchase": ["tienda_libre"]}`) follows the same path: stored in `user-settings`, read fresh on each chat call, injected into `invocation_state.customer_profile` — never written to `agent.state`. The form and the side-menu checkboxes are *input paths*, not *storage locations*. CEP is **never** written to `agent.state` (otherwise it becomes part of the session snapshot and can drift from DynamoDB).
+**Rule:** Postal code (CEP) has exactly **one source of truth — DynamoDB `user-settings`**. The user enters the postal code in the UI form; the backend writes it to DynamoDB in the same request that handles the form submission. Every subsequent chat message re-reads DynamoDB and injects `user_postal_code` into `invocation_state`. `customer_profile` (e.g. `{"first_purchase": ["libre_store"]}`) follows the same path: stored in `user-settings`, read fresh on each chat call, injected into `invocation_state.customer_profile` — never written to `agent.state`. The form and the side-menu checkboxes are *input paths*, not *storage locations*. The postal code is **never** written to `agent.state` (otherwise it becomes part of the session snapshot and can drift from DynamoDB).
 
 ### A.3 — Quota source tension (report §3.3)
 
@@ -26,7 +26,7 @@ The report flagged five internal contradictions. Each is resolved below with a o
 | Task spend cap (USDC) | DynamoDB `task-ledger` record, written by backend **before** run | `BeforeToolCallEvent` hook, **fetched by key `task_id`** | `invocation_state` (deliberately — see §C.6) |
 | 402 terms (amount, asset, network, recipient) | The seller's live HTTP 402 response | x402 signer, **after** the 402 response, **before** `kms:Sign` | — |
 
-`invocation_state` carries identity and configuration (`user_id`, `task_id`, `user_cep`, `usage_limits`). It never carries the spend cap. The cap is loaded by the hook from DynamoDB using `task_id`. This is the single structural guarantee that satisfies the challenge's "só o backend controla o teto".
+`invocation_state` carries identity and configuration (`user_id`, `task_id`, `user_postal_code`, `usage_limits`). It never carries the spend cap. The cap is loaded by the hook from DynamoDB using `task_id`. This is the single structural guarantee that satisfies the challenge's "only the backend controls the cap".
 
 ### A.4 — `show_result` vs `commit_order` (report §3.4)
 
@@ -36,7 +36,7 @@ The report flagged five internal contradictions. Each is resolved below with a o
 
 **Rule:** the two operate in sequence, and this is intentional.
 
-1. **`TOOL_PRICES_USDC`** is the *published* price from the seller's free `GET /ofertas` endpoint. It is the number the `BudgetGuard` reserves **before** the call.
+1. **`TOOL_PRICES_USDC`** is the *published* price from the seller's free `GET /offers` (`list_offers`) endpoint. It is the number the `BudgetGuard` reserves **before** the call.
 2. **The 402 `accepts` payload** is the *live* price the seller is demanding **right now**. The x402 signer compares it field-by-field with the reserved amount and the seller's known configuration:
    - `amount == TOOL_PRICES_USDC[tool_name]` (or the call is aborted; log `price_mismatch`)
    - `asset == USDC`, `network == Base Sepolia`, `recipient == SELLER_ADDRESS` (from config)
@@ -60,11 +60,11 @@ Resolved by §A.1. Implementation in **§C.7**.
 
 ### B.3 — Benchmark runner doesn't wire the ledger or hooks (critical)
 
-The benchmark `Agent` **must** be constructed with the same `BudgetGuard(ledger)` hook used in production. The runner constructs a fresh `InMemoryLedger` per profile (same interface as `DynamoLedger`, see §C.6) with `cap` from `case.metadata.task_cap`. A `task_id` is generated per `(case, profile)` and stored in `case.metadata` for the run. Without this, the "Teto insuficiente" scenario cannot be produced in the benchmark, and the KPI `spend_usdc` is fiction. Implementation in **§C.8**.
+The benchmark `Agent` **must** be constructed with the same `BudgetGuard(ledger)` hook used in production. The runner constructs a fresh `InMemoryLedger` per profile (same interface as `DynamoLedger`, see §C.6) with `cap` from `case.metadata.task_cap`. A `task_id` is generated per `(case, profile)` and stored in `case.metadata` for the run. Without this, the "Insufficient cap" scenario cannot be produced in the benchmark, and the KPI `spend_usdc` is fiction. Implementation in **§C.8**.
 
 ### B.4 — `invocation_state` seeding is incomplete (critical)
 
-`invocation_state` in both production and benchmark includes `task_id`. The plan-02 example that omits it is superseded. Every call site that builds `invocation_state` **must** include: `user_id`, `task_id`, `user_cep`, `shipping_method`, `customer_profile`, `usage_limits`. A `pydantic` model `InvocationState` (§C.3) makes the contract enforceable at runtime.
+`invocation_state` in both production and benchmark includes `task_id`. The plan-02 example that omits it is superseded. Every call site that builds `invocation_state` **must** include: `user_id`, `task_id`, `user_postal_code`, `shipping_method`, `customer_profile`, `usage_limits`. A `pydantic` model `InvocationState` (§C.3) makes the contract enforceable at runtime.
 
 ### B.5 — `PROFILES` and `SYSTEM_PROMPT` undefined (critical)
 
@@ -72,7 +72,7 @@ Defined in **§C.9** (profiles) and **§C.10** (system prompt). Both are single-
 
 ### B.6 — No benchmark cases mapped to plan-01 stores (important)
 
-Resolved by **§C.11**. Each `Case.metadata["store_scenario"]` names one of the three real store profiles (`china_tienda_mara`, `tienda_libre`, `lojas_mara`) from plan 01. Generic "Loja A/B" cases are retained only as smoke tests, not as benchmark cases.
+Resolved by **§C.11**. Each `Case.metadata["store_scenario"]` names one of the three real store profiles (`china_libre_mara`, `libre_store`, `mara_stores`) from plan 01. Generic "Store A/B" cases are retained only as smoke tests, not as benchmark cases.
 
 ### B.7 — `Case.metadata` schema not enumerated (important)
 
@@ -82,13 +82,13 @@ Defined in **§C.11**. `metadata` is a typed `CaseMetadata` model with a closed 
 
 Resolved by **§C.8**. `avg_final_price` is computed as `mean(compute_final_price(c.last_commit, c.invocation_state) for c in results)`. The ground-truth price is a *separate* column (`avg_expected_price`), used only for the diff. The KPI is the agent's committed order cost, not the optimum.
 
-### B.9 — CEP-to-shipping formula missing (important)
+### B.9 — Postal-code-to-shipping formula missing (important)
 
-Defined in **§C.5**. Shipping is `cost(store, method, cep, cart_weight_kg)`. A small lookup table covers the three plan-01 stores; distance is derived from a precomputed CEP-origin table (no live API in the benchmark). This is a **simulated** cost model, which is permitted by the challenge ("dados de negócio podem ser fictícios").
+Defined in **§C.5**. Shipping is `cost(store, method, postal_code, cart_weight_kg)`. A small lookup table covers the three plan-01 stores; distance is derived from a precomputed postal-code-origin table (no live API in the benchmark). This is a **simulated** cost model, which is permitted by the challenge ("business data may be fictional").
 
 ### B.10 — Seller side not planned (critical)
 
-Planned in **§C.12**. The seller API is a first-class deployable (`apps/seller-api`) with three x402 routes and one free `/ofertas` route. It is implemented and tested against Base Sepolia **before** the buyer agent is written (see §G).
+Planned in **§C.12**. The seller API is a first-class deployable (`apps/seller-api`) with three x402 routes and one free `/offers` route. It is implemented and tested against Base Sepolia **before** the buyer agent is written (see §G).
 
 ### B.11 — No repo/AWS setup plan (critical)
 
@@ -96,7 +96,7 @@ Planned in **§C.12**. The seller API is a first-class deployable (`apps/seller-
 
 ### B.12 — Plan 01 fork section cut off (important)
 
-Completed in **§C.13**. The fork is: "user names a specific store → skip `agregador/cupons` (0.01) and go straight to `loja/cupons/aplicaveis` + `entregas/cotacoes` for that store; if the user says 'pickup', skip `entregas/cotacoes` entirely (0.02 saved)." This is the branch the benchmark uses to demonstrate the "Dados gratuitos suficientes" scenario.
+Completed in **§C.13**. The fork is: "user names a specific store → skip `agregador/cupons` (0.01) and go straight to `loja/cupons/aplicaveis` + `entregas/cotacoes` for that store; if the user says 'pickup', skip `entregas/cotacoes` entirely (0.02 saved)." This is the branch the benchmark uses to demonstrate the "Sufficient free data" scenario.
 
 ### B.13 — No pinned dependency versions (important)
 
@@ -104,7 +104,7 @@ Completed in **§C.13**. The fork is: "user names a specific store → skip `agr
 
 ### B.14 — Oracle → evaluator link not explicit (nice-to-have)
 
-One sentence, added to **§C.5**: "`FinalPriceEvaluator` is the operational instance of the test-oracle concept in `docs/references/oraculos-teste.md`: the oracle is `compute_final_price(commit, invocation_state)`, and the evaluator compares the observed and expected outputs produced by that oracle."
+One sentence, added to **§C.5**: "`FinalPriceEvaluator` is the operational instance of the test-oracle concept in `docs/references/test-oracles.md`: the oracle is `compute_final_price(commit, invocation_state)`, and the evaluator compares the observed and expected outputs produced by that oracle."
 
 ### B.15 — ADRs directory (nice-to-have)
 
@@ -121,25 +121,25 @@ These are the **single sources of truth**. Any code that contradicts a spec here
 ```
 repo/
 ├── apps/
-│   ├── seller-api/            # FastAPI: 3 x402 routes + free /ofertas
+│   ├── seller-api/            # FastAPI: 3 x402 routes + free /offers
 │   ├── buyer-api/             # FastAPI: Cognito-protected task API + agent + x402 client
 │   └── web/                   # Vite + React: chat UI, Cognito login, advanced options
 ├── packages/
 │   ├── shared-python/         # OrderCommit, InvocationState, CaseMetadata, oracle, ledger iface
-│   └── sim-data/              # store profiles, product catalog, coupon DB, CEP→distance table
+│   └── sim-data/              # store profiles, product catalog, coupon DB, postal-code→distance table
 ├── infra/                     # AWS CDK (TypeScript), deployed manually
 ├── benchmarks/                # profiles.py, cases/, run.py, evaluator.py
 ├── tests/                     # cross-app e2e (Cognito 401, x402 happy path)
 ├── docs/
 │   ├── plans/                 # this file + 01–04
 │   ├── adr/                   # ADRs
-│   └── references/            # oraculos-teste.md
+│   └── references/            # test-oracles.md
 ├── README.md                  # clone → test → deploy
 ├── pyproject.toml             # pinned Python deps (root workspace)
 └── package.json               # pinned Node deps (workspace root)
 ```
 
-A single `README.md`, a single `pyproject.toml` at the root using a workspace, and a single `package.json` with workspaces. Two lock files, both committed. This satisfies the challenge's "um repositório" requirement and closes gap #11.
+A single `README.md`, a single `pyproject.toml` at the root using a workspace, and a single `package.json` with workspaces. Two lock files, both committed. This satisfies the challenge's "single repository" requirement and closes gap #11.
 
 ### C.2 — `OrderCommit` (canonical)
 
@@ -156,7 +156,7 @@ class OrderCommit(BaseModel):
     )
     # Deliberately absent:
     #   shipping_method  -> user-owned, in invocation_state
-    #   cep              -> user-owned, in invocation_state
+    #   postal_code      -> user-owned, in invocation_state
     #   price fields     -> system-owned, computed by the checkout oracle
 ```
 
@@ -168,14 +168,14 @@ The `@tool commit_order(commit: OrderCommit)` wrapper is the only agent-facing w
 class InvocationState(BaseModel):
     user_id: str
     task_id: str
-    user_cep: str | None
+    user_postal_code: str | None
     shipping_method: Literal["pickup", "standard", "express"] | None
-    customer_profile: dict   # {"first_purchase": ["tienda_libre"]}
+    customer_profile: dict   # {"first_purchase": ["libre_store"]}
     usage_limits: dict[str, int]   # {"remaining_credits": int}
 
 class CaseMetadata(BaseModel):
-    store_scenario: Literal["china_tienda_mara", "tienda_libre", "lojas_mara"]
-    cep: str | None
+    store_scenario: Literal["china_libre_mara", "libre_store", "mara_stores"]
+    postal_code: str | None
     shipping_method: Literal["pickup", "standard", "express"]
     customer_profile: dict         # {"first_purchase": ["TiendaLibre"]}
     task_cap_usdc: float           # cap for this case (usually 0.05 or 0.03)
@@ -189,10 +189,10 @@ class CaseMetadata(BaseModel):
 
 All three follow the same shape: `@tool(context=True)` with `ToolContext` injection, prices read from `TOOL_PRICES_USDC`, x402 signer called after the 402 response.
 
-#### C.4.1 — `agregador_cupons` (0.01 USDC, `GET /agregador/cupons`)
+#### C.4.1 — `aggregator_coupons` (0.01 USDC, `GET /agregador/cupons`)
 
 ```python
-class AgregadorCuponsInput(BaseModel):
+class AggregatorCouponsInput(BaseModel):
     product_id: str
     limit: int = 20
 
@@ -203,25 +203,25 @@ class PublicCoupon(BaseModel):
     valid_until: str          # ISO date
     first_purchase_only: bool
 
-class AgregadorCuponsOutput(BaseModel):
+class AggregatorCouponsOutput(BaseModel):
     coupons: list[PublicCoupon]
 ```
 
 Purpose: compare across stores before choosing. Public rules only.
 
-#### C.4.2 — `loja_cupons_aplicaveis` (0.03 USDC, `POST /loja/cupons/aplicaveis`)
+#### C.4.2 — `store_applicable_coupons` (0.03 USDC, `POST /loja/cupons/aplicaveis`)
 
 ```python
 class CartItem(BaseModel):
     product_id: str
     qty: int
 
-class AplicaveisInput(BaseModel):
+class ApplicableCouponsInput(BaseModel):
     store: str
     cart: list[CartItem]
     customer_profile: dict
 
-class AplicaveisOutput(BaseModel):
+class ApplicableCouponsOutput(BaseModel):
     best_coupon: str | None
     subtotal_after_discount: float   # BRL
     rules_applied: list[str]
@@ -229,12 +229,12 @@ class AplicaveisOutput(BaseModel):
 
 Purpose: confirm which coupon *actually* applies given cart + customer profile.
 
-#### C.4.3 — `entregas_cotacoes` (0.02 USDC, `POST /entregas/cotacoes`)
+#### C.4.3 — `shipping_quotes` (0.02 USDC, `POST /entregas/cotacoes`)
 
 ```python
 class ShippingQuoteInput(BaseModel):
     store: str
-    cep: str
+    postal_code: str
     cart: list[CartItem]
 
 class ShippingOption(BaseModel):
@@ -246,7 +246,7 @@ class ShippingQuoteOutput(BaseModel):
     options: list[ShippingOption]
 ```
 
-Purpose: per-store shipping cost for the user's CEP. Only meaningfully called when `shipping_method != "pickup"`.
+Purpose: per-store shipping cost for the user's postal code. Only meaningfully called when `shipping_method != "pickup"`.
 
 ### C.5 — Checkout oracle (closes gaps #8, #9, #14)
 
@@ -264,13 +264,13 @@ def compute_final_price(commit: OrderCommit, inv: InvocationState) -> float:
         shipping = 0.0
     else:
         shipping = SHIPPING[commit.store][inv.shipping_method](
-            cep=inv.user_cep,
+            postal_code=inv.user_postal_code,
             weight_kg=cart_weight(commit),
         )
     return round(subtotal + shipping, 2)
 ```
 
-The shipping function is a **simulated** table per store, derived from the CEP-distance table in `packages/sim-data/`, not a live API:
+The shipping function is a **simulated** table per store, derived from the postal-code-distance table in `packages/sim-data/`, not a live API:
 
 | Store | Base | Per km | Methods | Pickup |
 |---|---:|---:|---|---|
@@ -280,7 +280,7 @@ The shipping function is a **simulated** table per store, derived from the CEP-d
 
 The oracle is called by the **same** function name in three places: the evaluator (§C.8), the benchmark runner, and (optionally) the buyer API for user-facing confirmation. One implementation, three call sites.
 
-> **Oracle/evaluator link.** `FinalPriceEvaluator` is the operational instance of the test-oracle concept in `docs/references/oraculos-teste.md`: the oracle is `compute_final_price(commit, invocation_state)`, and the evaluator compares the observed and expected values produced by that oracle.
+> **Oracle/evaluator link.** `FinalPriceEvaluator` is the operational instance of the test-oracle concept in `docs/references/test-oracles.md`: the oracle is `compute_final_price(commit, invocation_state)`, and the evaluator compares the observed and expected values produced by that oracle.
 
 ### C.6 — Budget ledger (closes gaps #3, #4)
 
@@ -306,7 +306,7 @@ def run_case(case: Case, profile: str, ledger: Ledger) -> RunResult:
     inv = InvocationState(
         user_id=f"bench-{case.name}",
         task_id=f"bench-{case.name}-{profile}",
-        user_cep=case.metadata.cep,
+        user_postal_code=case.metadata.postal_code,
         shipping_method=case.metadata.shipping_method,
         usage_limits={"remaining_credits": 1_000},
     )
@@ -386,10 +386,10 @@ The KPI `avg_final_price` is now the **agent's** committed order cost, not the g
 ```python
 PROFILES = {
     "public_only": [],
-    "plus_aggregator": [agregador_cupons],
-    "plus_applicable": [loja_cupons_aplicaveis],
-    "plus_shipping": [entregas_cotacoes],
-    "all": [agregador_cupons, loja_cupons_aplicaveis, entregas_cotacoes],
+    "plus_aggregator": [aggregator_coupons],
+    "plus_applicable": [store_applicable_coupons],
+    "plus_shipping": [shipping_quotes],
+    "all": [aggregator_coupons, store_applicable_coupons, shipping_quotes],
 }
 ```
 
@@ -405,7 +405,7 @@ You are a shopping assistant. The user is choosing a product to buy.
 Rules:
 - Use only the tools available in this session. Paid tools cost USDC and are
   budget-limited; if a tool returns a budget error, adapt and commit with what you have.
-- The user owns shipping_method and CEP. Read them via get_checkout_context.
+- The user owns shipping_method and postal code. Read them via get_checkout_context.
 - Do NOT report prices to the user. The order system computes the final price at checkout.
 - Commit your final decision by calling commit_order once, last. Include store,
   product_id, and coupon_code (or null). Never include shipping or prices.
@@ -420,13 +420,13 @@ Every benchmark case is mapped to a plan-01 store scenario. A minimum set:
 
 | Case | Scenario | Shipping | Decision driver |
 |---|---|---|---|
-| `china-vs-tienda-standard-01310` | china_tienda_mara | standard | price |
-| `china-vs-tienda-pickup-01310` | china_tienda_mara | pickup | free_sufficient |
-| `tienda-first-purchase-coupon` | tienda_libre | standard | coupon |
-| `lojas-mara-free-over-150` | lojas_mara | standard | price |
-| `cap-0.05-completes` | tienda_libre | standard | shipping |
-| `cap-0.03-blocks-shipping` | tienda_libre | standard | shipping |
-| `pickup-skips-shipping-quote` | china_tienda_mara | pickup | free_sufficient |
+| `china-vs-libre-standard-01310` | china_libre_mara | standard | price |
+| `china-vs-libre-pickup-01310` | china_libre_mara | pickup | free_sufficient |
+| `libre-first-purchase-coupon` | libre_store | standard | coupon |
+| `mara-stores-free-over-150` | mara_stores | standard | price |
+| `cap-0.05-completes` | libre_store | standard | shipping |
+| `cap-0.03-blocks-shipping` | libre_store | standard | shipping |
+| `pickup-skips-shipping-quote` | china_libre_mara | pickup | free_sufficient |
 
 `Case.metadata` is a validated `CaseMetadata`; unknown keys fail at load. `decision_driver` has a closed set of five values, and the report groups results by it.
 
@@ -434,7 +434,7 @@ Every benchmark case is mapped to a plan-01 store scenario. A minimum set:
 
 `apps/seller-api/` — FastAPI, deployed to ECS Fargate (or Lambda behind API Gateway).
 
-- **Free:** `GET /ofertas` → `[{route, price_usdc, coverage, refresh}]` for all three paid routes. **No auth.** Used by the buyer's `BudgetGuard` to build `TOOL_PRICES_USDC` from a live source at startup, with the static table as a fallback if the seller is unreachable.
+- **Free:** `GET /offers` (`list_offers`) → `[{route, price_usdc, coverage, refresh}]` for all three paid routes. **No auth.** Used by the buyer's `BudgetGuard` to build `TOOL_PRICES_USDC` from a live source at startup, with the static table as a fallback if the seller is unreachable.
 - **Paid (x402 v2, Base Sepolia):**
   - `GET /agregador/cupons` — 0.01
   - `POST /loja/cupons/aplicaveis` — 0.03
@@ -448,12 +448,12 @@ The paid routes are deliberately dumb: they return deterministic data from `pack
 
 When the user names a specific store in the conversation:
 
-1. Skip `agregador_cupons` (0.01) — cross-store comparison is moot.
-2. Call `loja_cupons_aplicaveis(store=...)` (0.03) directly.
-3. Call `entregas_cotacoes(store=...)` (0.02) **only if** `shipping_method != "pickup"`.
+1. Skip `aggregator_coupons` (0.01) — cross-store comparison is moot.
+2. Call `store_applicable_coupons(store=...)` (0.03) directly.
+3. Call `shipping_quotes(store=...)` (0.02) **only if** `shipping_method != "pickup"`.
 4. Call `commit_order(store=..., product_id=..., coupon_code=...)`.
 
-Net savings vs. the generic path: 0.01 (aggregator) plus 0.02 (shipping, when pickup) = up to 0.03. This branch is the "Dados gratuitos suficientes" scenario in the benchmark: the agent should answer correctly with zero paid calls when the user gives enough context.
+Net savings vs. the generic path: 0.01 (aggregator) plus 0.02 (shipping, when pickup) = up to 0.03. This branch is the "Sufficient free data" scenario in the benchmark: the agent should answer correctly with zero paid calls when the user gives enough context.
 
 ---
 
@@ -475,7 +475,7 @@ Net savings vs. the generic path: 0.01 (aggregator) plus 0.02 (shipping, when pi
 ### D.2 — Deploy process
 
 - **CDK only, deployed manually from the terminal** (`cd infra && npx cdk deploy --all`).
-- GitHub Actions **may** run: `lint`, `test`, `build`, `cdk synth`. It **must not** run `cdk deploy`. This satisfies the challenge's "proibido fazer deploy via CI/CD".
+- GitHub Actions **may** run: `lint`, `test`, `build`, `cdk synth`. It **must not** run `cdk deploy`. This satisfies the challenge's "deploy via CI/CD is prohibited".
 - `README.md` documents: `git clone`, `cd infra`, `npm install`, `npx cdk bootstrap`, `npx cdk deploy --all`, then the manual Cognito invite command.
 
 ### D.3 — Test from a clean clone
@@ -487,7 +487,7 @@ The README must include a section that a grader can follow:
 3. `cp .env.example .env` — no secrets, only table names and region.
 4. `cd infra && npx cdk deploy --all`
 5. `python scripts/bootstrap_cognito.py --email grader@example.com` — prints an invite.
-6. `python scripts/smoke_test.py` — asserts (a) unauthenticated `POST /tasks` returns 401, (b) authenticated `POST /tasks` returns 202, (c) `GET /ofertas` returns three routes.
+6. `python scripts/smoke_test.py` — asserts (a) unauthenticated `POST /tasks` returns 401, (b) authenticated `POST /tasks` returns 202, (c) `GET /offers` returns three routes.
 
 ---
 
@@ -507,14 +507,14 @@ The README must include a section that a grader can follow:
 The order below is dependency-ordered. Each step's exit criterion is stated so "done" is unambiguous.
 
 1. **Canonical schemas + shared package** (§C.1–C.6, C.9–C.11). Exit: `pytest packages/shared-python` passes; `CaseMetadata` rejects unknown keys; `OrderCommit` rejects `shipping_method` and price fields.
-2. **`apps/seller-api` + Base Sepolia smoke test.** Exit: three routes return `402` with correct `accepts`; a Node or Python x402 client pays and receives the resource; `GET /ofertas` returns three routes with prices.
+2. **`apps/seller-api` + Base Sepolia smoke test.** Exit: three routes return `402` with correct `accepts`; a Node or Python x402 client pays and receives the resource; `GET /offers` returns three routes with prices.
 3. **`DynamoLedger` + `InMemoryLedger`** with the same interface (§C.6). Exit: concurrent `reserve` calls are serialized by the `ConditionExpression`; `settle` is idempotent.
 4. **`BudgetGuard` hook + `commit_order` + `get_checkout_context`** (§A.3, §C.2). Exit: `BeforeToolCallEvent` blocks a paid tool when the cap is exhausted, and `BeforeInvocationEvent` blocks when credits are zero.
-5. **`apps/buyer-api`** — Cognito authorizer, `InvocationState` validation, KMS-backed signer with 402 field comparison (§A.5). Exit: the challenge's "Teste de acesso" scenario passes (401 without token, 202 with invite, task runs).
+5. **`apps/buyer-api`** — Cognito authorizer, `InvocationState` validation, KMS-backed signer with 402 field comparison (§A.5). Exit: the challenge's "Access test" scenario passes (401 without token, 202 with invite, task runs).
 6. **`benchmarks/`** — profiles, cases, runner, evaluator (§C.7–C.11). Exit: `python -m benchmarks.run` produces the 5 × N table and writes `benchmarks/results.json`.
-7. **`apps/web`** — Cognito Hosted UI login, chat, `Opções avançadas` for cap. Exit: a logged-in user can start a task and see the committed order and the spend.
+7. **`apps/web`** — Cognito Hosted UI login, chat, `Opções avançadas` ("Advanced options") for cap. Exit: a logged-in user can start a task and see the committed order and the spend.
 8. **`infra/`** — CDK for all services in §D.1. Exit: `npx cdk deploy --all` from a clean clone reaches a working stack; the smoke test from §D.3 passes.
-9. **`README.md`** — the challenge's "Entrega técnica" checklist (environment, x402 integration, access test, wallet & budget, economic viability). Exit: a reviewer who has never seen the repo can reproduce the five required evidence items.
+9. **`README.md`** — the challenge's "Technical delivery" checklist (environment, x402 integration, access test, wallet & budget, economic viability). Exit: a reviewer who has never seen the repo can reproduce the five required evidence items.
 
 ### F.1 — ADRs to write (closes gap #15)
 
@@ -529,7 +529,7 @@ Each ADR is one page, `Status / Context / Decision / Consequences`. They close t
 
 ## G. What this plan does not solve
 
-- **The economic viability simulation** is a separate document (`docs/plans/06-viabilidade-economica.md`) with the challenge's required table (two monthly volumes, seller and buyer costs, break-even price). It is a numerical exercise, not an architecture decision, and belongs outside this plan.
+- **The economic viability simulation** is a separate document (`docs/plans/06-economic-viability.md`) with the challenge's required table (two monthly volumes, seller and buyer costs, break-even price). It is a numerical exercise, not an architecture decision, and belongs outside this plan.
 - **The multi-tenant seller** (multiple sellers, each with its own x402 address) is out of scope for the challenge and is deferred. The current design assumes one seller address configured in Secrets Manager.
 - **The KMS key rotation policy** is an operational decision, to be documented alongside the CDK stacks (`infra/`), not here. Rotation cadence is not a schema decision.
 

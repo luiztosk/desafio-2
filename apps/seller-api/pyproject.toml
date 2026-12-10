@@ -1,7 +1,7 @@
 [project]
 name = "seller-api"
 version = "0.1.0"
-description = "x402 seller API for desafio-2 (Compras trilha)"
+description = "x402 seller API for desafio-2 (Shopping track)"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.165,<1",

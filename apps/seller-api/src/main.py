@@ -1,7 +1,7 @@
-"""apps/seller-api — x402 seller API (Compras trilha).
+"""apps/seller-api — x402 seller API (Shopping track).
 
 Routes:
-  GET  /ofertas                    free, lists the 3 paid routes + prices
+  GET  /offers                     free, lists the 3 paid routes + prices
   GET  /agregador/cupons           x402 0.01 USDC
   POST /loja/cupons/aplicaveis     x402 0.03 USDC
   POST /entregas/cotacoes          x402 0.02 USDC
@@ -39,12 +39,12 @@ def amount_smallest_unit(usdc: Decimal) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Published prices (from /ofertas). Same values the buyer's BudgetGuard uses.
+# Published prices (from /offers). Same values the buyer's BudgetGuard uses.
 # ---------------------------------------------------------------------------
 ROUTE_PRICES = {
-    "agregador_cupons": Decimal("0.01"),
-    "loja_cupons_aplicaveis": Decimal("0.03"),
-    "entregas_cotacoes": Decimal("0.02"),
+    "aggregator_coupons": Decimal("0.01"),
+    "store_applicable_coupons": Decimal("0.03"),
+    "shipping_quotes": Decimal("0.02"),
 }
 
 
@@ -65,16 +65,16 @@ def payment_requirements_for(route_name: str) -> list[PaymentRequirements]:
 # ---------------------------------------------------------------------------
 # Deterministic "resource" data returned after payment (sim_data mirror)
 # ---------------------------------------------------------------------------
-AGREGADOR_COUPONS = [
+AGGREGATOR_COUPONS = [
     {
-        "store": "tienda_libre",
+        "store": "libre_store",
         "code": "PRIMEIRA30",
         "discount_pct": 10.0,
         "valid_until": "2027-12-31",
         "first_purchase_only": True,
     },
     {
-        "store": "lojas_mara",
+        "store": "mara_stores",
         "code": "DESCONTO20",
         "discount_pct": 15.0,
         "valid_until": "2027-12-31",
@@ -87,11 +87,11 @@ SHIPPING_OPTIONS = {
         {"method": "standard", "cost": 5.00, "eta_days": 15},
         {"method": "express", "cost": 12.00, "eta_days": 3},
     ],
-    "tienda_libre": [
+    "libre_store": [
         {"method": "standard", "cost": 8.00, "eta_days": 7},
         {"method": "express", "cost": 15.00, "eta_days": 2},
     ],
-    "lojas_mara": [
+    "mara_stores": [
         {"method": "standard", "cost": 0.00, "eta_days": 5},
         {"method": "express", "cost": 6.00, "eta_days": 2},
     ],
@@ -136,8 +136,8 @@ def x402_response(route_name: str) -> JSONResponse:
     )
 
 
-@app.get("/ofertas", tags=["free"])
-def ofertas() -> dict[str, Any]:
+@app.get("/offers", tags=["free"])
+def list_offers() -> dict[str, Any]:
     return {
         "routes": [
             {"route": "/agregador/cupons", "price_usdc": 0.01},
@@ -151,25 +151,25 @@ def ofertas() -> dict[str, Any]:
 
 
 @app.get("/agregador/cupons", tags=["paid"])
-async def agregador_cupons(x_payment: str | None = Header(default=None)):
+async def aggregator_coupons(x_payment: str | None = Header(default=None)):
     if not verifier.verify(x_payment):
-        return x402_response("agregador_cupons")
-    return {"coupons": AGREGADOR_COUPONS}
+        return x402_response("aggregator_coupons")
+    return {"coupons": AGGREGATOR_COUPONS}
 
 
 @app.post("/loja/cupons/aplicaveis", tags=["paid"])
-async def loja_cupons_aplicaveis(
+async def store_applicable_coupons(
     request: Request, x_payment: str | None = Header(default=None)
 ):
     if not verifier.verify(x_payment):
-        return x402_response("loja_cupons_aplicaveis")
+        return x402_response("store_applicable_coupons")
     body = await request.json()
     store = body.get("store", "")
     cart = body.get("cart", [])
     customer_profile = body.get("customer_profile", {})
     best_coupon = None
     subtotal = 200.0  # fone-xyz reference price
-    for coupon in AGREGADOR_COUPONS:
+    for coupon in AGGREGATOR_COUPONS:
         if coupon["store"] != store:
             continue
         if coupon["first_purchase_only"] and store not in customer_profile.get(
@@ -187,14 +187,14 @@ async def loja_cupons_aplicaveis(
 
 
 @app.post("/entregas/cotacoes", tags=["paid"])
-async def entregas_cotacoes(
+async def shipping_quotes(
     request: Request, x_payment: str | None = Header(default=None)
 ):
     if not verifier.verify(x_payment):
-        return x402_response("entregas_cotacoes")
+        return x402_response("shipping_quotes")
     body = await request.json()
     store = body.get("store", "")
-    cep = body.get("cep", "")
+    postal_code = body.get("postal_code", "")
     cart = body.get("cart", [])
     options = SHIPPING_OPTIONS.get(store, [])
-    return {"store": store, "cep": cep, "options": options}
+    return {"store": store, "postal_code": postal_code, "options": options}

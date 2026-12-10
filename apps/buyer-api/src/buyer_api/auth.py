@@ -69,20 +69,20 @@ def require_auth(claims: dict[str, Any] = Depends(CognitoAuthorizer("", "", ""))
 def build_invocation_state(
     claims: dict[str, Any],
     task_id: str,
-    cep: str | None,
+    postal_code: str | None,
     shipping_method: str | None,
     customer_profile: dict | None,
     remaining_credits: int,
 ) -> InvocationState:
     """Construct a validated InvocationState from Cognito claims + request data.
 
-    The `sub` claim maps to `user_id`. CEP/shipping come from the request
+    The `sub` claim maps to `user_id`. Postal code/shipping come from the request
     (or DynamoDB user-settings), never from the token.
     """
     return InvocationState(
         user_id=claims.get("sub", "anonymous"),
         task_id=task_id,
-        user_cep=cep,
+        user_postal_code=postal_code,
         shipping_method=shipping_method,
         customer_profile=customer_profile or {},
         usage_limits={"remaining_credits": remaining_credits},

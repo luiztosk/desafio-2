@@ -1,16 +1,16 @@
-# ADR 0004 — Monorepo único com três implantáveis
+# ADR 0004 — Single monorepo with three deployables
 
-**Status:** Aceito
-**Contexto:** O desafio exige "um repositório" com vendedor e comprador, mais
-publicação na AWS. Várias opções: repo único (monorepo), repos separados, ou
-um único deployável monolítico.
-**Decisão:** Monorepo único (`docs/plans/05-repo-improvement-plan.md`, §C.1)
-com três implantáveis em pastas separadas: `apps/seller-api`,
-`apps/buyer-api`, `apps/web`, e infra em `infra/`. Schemas compartilhados em
-`packages/shared-python` e dados simulados em `packages/sim-data`.
-**Consequências:**
-- Satisfaça "um repositório" e permite compartilhar `OrderCommit`,
-  `InvocationState`, oracle e perfis entre buyer e benchmarks.
-- Cada implantável pode ser versionado/deployado independentemente no futuro.
-- Deploy é sempre manual via CDK (`npx cdk deploy --all`); CI/CD roda apenas
-  `lint`/`test`/`build`/`cdk synth`, nunca deploy (§D.2).
+**Status:** Accepted
+**Context:** The challenge requires "one repository" with seller and buyer, plus
+publication on AWS. Several options: single repo (monorepo), separate repos, or
+a single monolithic deployable.
+**Decision:** Single monorepo (`docs/plans/05-repo-improvement-plan.md`, §C.1)
+with three deployables in separate folders: `apps/seller-api`,
+`apps/buyer-api`, `apps/web`, and infra in `infra/`. Shared schemas in
+`packages/shared-python` and simulated data in `packages/sim-data`.
+**Consequences:**
+- Satisfies "one repository" and allows sharing `OrderCommit`,
+  `InvocationState`, oracle and profiles between buyer and benchmarks.
+- Each deployable can be versioned/deployed independently in the future.
+- Deploy is always manual via CDK (`npx cdk deploy --all`); CI/CD runs only
+  `lint`/`test`/`build`/`cdk synth`, never deploy (§D.2).

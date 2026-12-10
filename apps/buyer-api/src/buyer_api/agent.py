@@ -38,7 +38,7 @@ def build_agent(
 def invocation_state_for(
     user_id: str,
     task_id: str,
-    user_cep: str | None = None,
+    user_postal_code: str | None = None,
     shipping_method: str | None = None,
     customer_profile: dict | None = None,
     remaining_credits: int = 1_000,
@@ -46,7 +46,7 @@ def invocation_state_for(
     return InvocationState(
         user_id=user_id,
         task_id=task_id,
-        user_cep=user_cep,
+        user_postal_code=user_postal_code,
         shipping_method=shipping_method,
         customer_profile=customer_profile or {},
         usage_limits={"remaining_credits": remaining_credits},

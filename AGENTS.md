@@ -1,44 +1,76 @@
 # desafio-2
 
-Projeto de agente com pagamentos x402 (fase 2 — desafio-2).
+Agent project with x402 payments (phase 2 — desafio-2).
 
-## Diretivas travadas — ADR 0005 (ler antes de codar)
+## Language rule — English for everything internal (read before writing anything)
 
-Constituição curta em `docs/adr/0005-diretivas-agentes-travadas.md`; matriz por
-modelo em `docs/plans/11-diretivas-por-modelo.md`; fundamentos (Uncle Bob) em
-`docs/references/uncle-bob-diretivas-agentes-ia.md`. Resumo operacional:
+- **Every `.md` file** in this repo must be written in **English**, except
+  `DONT-MODIFY-desafio-agentic-payments-x402.md`, which is verbatim and must
+  never be edited or translated.
+- **All internal text must be in English**: file/module/function/class/
+  variable/constant names, comments, docstrings, log/error/internal messages,
+  and configuration descriptions (e.g. package `description` fields).
+- **Exceptions — keep verbatim, do not translate mechanically:**
+  1. `DONT-MODIFY-desafio-agentic-payments-x402.md` (challenge statement).
+  2. **User-facing strings**: UI copy shown to end users, simulated user
+     utterances (e.g. Portuguese benchmark case inputs), and displayed
+     catalog data such as brand/product names and coupon codes
+     (e.g. `TiendaLibre`, `LojasMara`, `PRIMEIRA30`).
+  3. **Challenge-mandated external contracts**: the x402 route paths imposed
+     by the challenge (`/agregador/cupons`, `/loja/cupons/aplicaveis`,
+     `/entregas/cotacoes`) and verbatim challenge quotes. Internal
+     identifiers behind those routes are English.
+  4. **Proper nouns**: project name `desafio-2`, model/product names, and
+     glossed domain acronyms (e.g. CEP = Brazilian postal code).
+- Rule of thumb: if only developers/agents/tooling see it, it is English; if
+  an end user sees it or an external spec mandates it verbatim, it falls
+  under an exception above. When renaming a file/module to English, update
+  every link/reference to it in the same change.
 
-- **Values, não disciplinas:** outcomes travados; cerimônia de processo em prosa, não.
-- **Portões determinísticos pinados são a única verdade:** comportamento + mutation
-  + coverage + CRAP < 10 (teto, não 12) + dependências. Falha = volta em loop;
-  resumo do modelo nunca substitui saída de portão.
-- **Aceite humano congelado antes de codar** (Gherkin/QA); teste do modelo é
-  suplemento que precisa matar mutantes, nunca aceite único.
-- **Autor ≠ revisor, contexto limpo:** revisor recebe saída de portão, não resumo
-  do autor; coder não se autocertifica. Ember free = principal+workers na janela
-  gratuita, mas autor≠revisor (invocação limpa) continua valendo.
-- **Contexto/budgets:** tarefas fatiadas, resumo explícito entre sessões, caps de
-  loop/tempo/steps (Qwen local ~32–64K efetivos; Nemotron adesão ≤256K efetiva).
-- **Roteamento/modelos:** janela gratuita → Muse Ember 1.1 principal+workers
-  (TPS da oferta free > Nemotron, premissa do usuário) · pós-janela principal
-  Nemotron 3.5 Super VL, backup local Qwen3.6-35B-A3B, tier pago do plano 11 §10.4
-  (DeepSeek V4.1 Flash-1017 → GLM-5.3-Flash → Haiku 5.5 high → MiniMax M3.1 Flash
-  só sob portões+aceite). Relaxar limiar só com A/B local verde + nova ADR.
-- **Remodelagem:** fases gateadas do plano 12; fase não avança com portão vermelho.
+## Locked directives — ADR 0005 (read before coding)
 
-## Documentação
+Short constitution in `docs/adr/0005-locked-agent-directives.md`; per-model
+matrix in `docs/plans/11-directives-by-model.md`; foundations (Uncle Bob) in
+`docs/references/uncle-bob-ai-agent-directives.md`. Operational summary:
 
-Todos os documentos coletados ficam em `docs/`. Veja `docs/README.md` para o mapa completo.
+- **Values, not disciplines:** locked outcomes; no process ceremony in prose.
+- **Pinned deterministic gates are the only truth:** behavior + mutation
+  + coverage + CRAP < 10 (ceiling, not 12) + dependencies. Failure = loop
+  back; a model summary never replaces gate output.
+- **Frozen human acceptance before coding** (Gherkin/QA); model-written tests
+  are a supplement that must kill mutants, never the sole acceptance.
+- **Author ≠ reviewer, clean context:** the reviewer receives gate output,
+  not the author's summary; the coder does not self-certify. Ember free =
+  principal+workers during the free window, but author≠reviewer (clean
+  invocation) still applies.
+- **Context/budgets:** sliced tasks, explicit summary between sessions,
+  loop/time/step caps (local Qwen ~32–64K effective; Nemotron adherence
+  ≤256K effective).
+- **Routing/models:** free window → Muse Ember 1.1 as principal+workers
+  (free-offer TPS > Nemotron, user premise) · post-window principal
+  Nemotron 3.5 Super VL, local backup Qwen3.6-35B-A3B, paid tier of plan 11
+  §10.4 (DeepSeek V4.1 Flash-1017 → GLM-5.3-Flash → Haiku 5.5 high → MiniMax
+  M3.1 Flash only under gates+acceptance). Relax a threshold only with a
+  green local A/B + new ADR.
+- **Remodeling:** gated phases of plan 12; a phase never advances with a
+  failing gate.
 
-- `DONT-MODIFY-desafio-agentic-payments-x402.md` — enunciado do desafio (não editar)
-- `docs/plans/` — planos de implementação (fluxo, estado, hooks/gasto, benchmark, diretivas por modelo, remodelagem)
-- `docs/references/` — referências bibliográficas (test oracle; Uncle Bob e agentes de IA)
-- `docs/adr/` — decisões travadas (0001–0005)
+## Documentation
 
-## Regras
+All collected documents live in `docs/`. See `docs/README.md` for the full map.
 
-- Não modificar `DONT-MODIFY-desafio-agentic-payments-x402.md`.
-- Fora das fases do plano 12, alterações só em arquivos `.md` (planejamento).
-  Dentro de uma fase do plano 12, código só com os portões da ADR 0005 verdes.
-- Nenhum commit sem solicitação explícita.
-- Portões verdes ou volta — aceite humano congelado antes de codar.
+- `DONT-MODIFY-desafio-agentic-payments-x402.md` — challenge statement (do not edit)
+- `docs/plans/` — implementation plans (flow, state, hooks/spend cap, benchmark,
+  per-model directives, remodeling)
+- `docs/references/` — bibliographic references (test oracles; Uncle Bob and AI agents)
+- `docs/adr/` — locked decisions (0001–0005)
+
+## Rules
+
+- Do not modify `DONT-MODIFY-desafio-agentic-payments-x402.md`.
+- Outside the phases of plan 12, changes only in `.md` files (planning).
+  Inside a plan 12 phase, code only with the ADR 0005 gates green.
+  (The English-translation branch requested by the user is the explicit
+  exception to this rule for identifier/text renames.)
+- No commit without an explicit request.
+- Green gates or loop back — frozen human acceptance before coding.

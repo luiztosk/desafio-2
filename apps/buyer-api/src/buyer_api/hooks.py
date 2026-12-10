@@ -7,7 +7,7 @@ Enforces three limits at three different points (§A.3 of plan 05):
 
 The cap is NEVER read from invocation_state or chat args. It is loaded by the
 hook from the ledger using task_id. This is the structural guarantee that
-satisfies "só o backend controla o teto".
+only the backend controls the cap.
 """
 
 from decimal import Decimal
@@ -20,13 +20,13 @@ from strands.hooks.events import (
     BeforeToolCallEvent,
 )
 
-# Published prices from the seller's free GET /ofertas endpoint.
+# Published prices from the seller's free GET /offers endpoint.
 # Used by the hook to RESERVE before the call. The live 402 `accepts` payload
 # is compared against these by the buyer's x402 signer (§A.5).
 TOOL_PRICES_USDC: dict[str, Decimal] = {
-    "agregador_cupons": Decimal("0.01"),
-    "loja_cupons_aplicaveis": Decimal("0.03"),
-    "entregas_cotacoes": Decimal("0.02"),
+    "aggregator_coupons": Decimal("0.01"),
+    "store_applicable_coupons": Decimal("0.03"),
+    "shipping_quotes": Decimal("0.02"),
 }
 
 

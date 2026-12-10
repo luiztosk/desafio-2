@@ -24,11 +24,11 @@ class InvocationState(BaseModel):
 
     user_id: str
     task_id: str
-    user_cep: str | None = None
+    user_postal_code: str | None = None
     shipping_method: Literal["pickup", "standard", "express"] | None = None
     customer_profile: dict = Field(
         default_factory=dict,
-        description='{"first_purchase": ["tienda_libre"]}',
+        description='{"first_purchase": ["libre_store"]}',
     )
     usage_limits: dict[str, int] = Field(
         default_factory=lambda: {"remaining_credits": 1_000},
@@ -37,12 +37,12 @@ class InvocationState(BaseModel):
 
 
 class CaseMetadata(BaseModel):
-    store_scenario: Literal["china_tienda_mara", "tienda_libre", "lojas_mara"]
-    cep: str | None = None
+    store_scenario: Literal["china_libre_mara", "libre_store", "mara_stores"]
+    postal_code: str | None = None
     shipping_method: Literal["pickup", "standard", "express"]
     customer_profile: dict = Field(
         default_factory=dict,
-        description='{"first_purchase": ["TiendaLibre"]}',
+        description='{"first_purchase": ["libre_store"]}',
     )
     task_cap_usdc: float = 0.05
     decision_driver: Literal["price", "coupon", "shipping", "tie", "free_sufficient"]

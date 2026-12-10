@@ -8,14 +8,14 @@ from .schemas import OrderCommit, InvocationState
 
 # Simulated catalog (BRL). Keys match product_id used by commit_order.
 CATALOG: dict[str, dict] = {
-    "fone-xyz": {"name": "Fone XYZ", "price": 200.00, "weight_kg": 0.3, "category": "eletronicos"},
-    "fone-abc": {"name": "Fone ABC", "price": 150.00, "weight_kg": 0.25, "category": "eletronicos"},
+    "fone-xyz": {"name": "Fone XYZ", "price": 200.00, "weight_kg": 0.3, "category": "electronics"},
+    "fone-abc": {"name": "Fone ABC", "price": 150.00, "weight_kg": 0.25, "category": "electronics"},
 }
 
 # Simulated coupon DB: code -> {store, discount_pct, first_purchase_only, min_total}
 COUPON_DB: dict[str, dict] = {
-    "PRIMEIRA30": {"store": "tienda_libre", "discount_pct": 10.0, "first_purchase_only": True, "min_total": 100.0},
-    "DESCONTO20": {"store": "lojas_mara", "discount_pct": 15.0, "first_purchase_only": False, "min_total": 200.0},
+    "PRIMEIRA30": {"store": "libre_store", "discount_pct": 10.0, "first_purchase_only": True, "min_total": 100.0},
+    "DESCONTO20": {"store": "mara_stores", "discount_pct": 15.0, "first_purchase_only": False, "min_total": 200.0},
 }
 
 
@@ -46,11 +46,11 @@ def cart_weight(commit: OrderCommit) -> float:
 
 
 # Simulated shipping cost table per store (BRL).
-# SHIPPING[store][method](cep=..., weight_kg=...) -> cost
+# SHIPPING[store][method](postal_code=..., weight_kg=...) -> cost
 SHIPPING_TABLE: dict[str, dict[str, float]] = {
     "china_store": {"standard": 5.00, "express": 12.00},
-    "tienda_libre": {"standard": 8.00, "express": 15.00},
-    "lojas_mara": {"standard": 0.00, "express": 6.00},
+    "libre_store": {"standard": 8.00, "express": 15.00},
+    "mara_stores": {"standard": 0.00, "express": 6.00},
 }
 PICKUP_COST = 0.0
 

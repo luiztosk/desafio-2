@@ -1,7 +1,7 @@
 [project]
 name = "sim-data"
 version = "0.1.0"
-description = "Simulated store profiles, product catalog, coupon DB, CEP→distance table"
+description = "Simulated store profiles, product catalog, coupon DB, postal-code→distance table"
 requires-python = ">=3.13"
 dependencies = [
     "pydantic>=2.10,<3",

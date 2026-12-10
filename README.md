@@ -1,132 +1,132 @@
-# desafio-2 — Agente com pagamentos x402 (fase 2)
+# desafio-2 — Agent with x402 payments (phase 2)
 
-Agente que decide se vale a pena comprar informação/serviço (x402) dentro de um
-teto de consultas, e responde ao usuário com a melhor oferta. Duas partes:
-**seller** (API que vende o recurso) e **buyer** (agente com carteira de teste).
+Agent that decides whether it is worth buying information/a service (x402)
+within a query cap, and answers the user with the best offer. Two parts:
+**seller** (API that sells the resource) and **buyer** (agent with a test wallet).
 
-Documentação: `docs/README.md` (mapa), `docs/plans/` (planos), `docs/references/`.
-
----
-
-## Diretivas de agentes de IA adotadas
-
-> Trabalhamos com agentes sob **constituição curta + portões automáticos que o
-> agente não contorna**: testes que precisam provar que pegam defeitos
-> (*mutation testing*), aceite aprovado por humano **antes** de codar, e revisão
-> por quem não escreveu o código, olhando a saída dos portões — não o resumo
-> de quem codou. Valores transferem para o agente; cerimônia de processo, não.
-
-Pontos exatos adotados do Uncle Bob, com fontes e o que deliberadamente não
-adotamos nos nossos modelos: [`docs/diretivas-adotadas-uncle-bob.md`](docs/diretivas-adotadas-uncle-bob.md)
-· decisão travada: [`docs/adr/0005-diretivas-agentes-travadas.md`](docs/adr/0005-diretivas-agentes-travadas.md)
-· matriz por modelo: [`docs/plans/11-diretivas-por-modelo.md`](docs/plans/11-diretivas-por-modelo.md).
+Documentation: `docs/README.md` (map), `docs/plans/` (plans), `docs/references/`.
 
 ---
 
-## Estrutura do repositório (monorepo)
+## Adopted AI-agent directives
+
+> We work with agents under a **short constitution + automatic gates that the
+> agent does not bypass**: tests that must prove they catch defects
+> (*mutation testing*), acceptance approved by a human **before** coding, and
+> review by whoever did not write the code, looking at gate output — not at the
+> summary of whoever coded. Values transfer to the agent; process ceremony, no.
+
+Exact points adopted from Uncle Bob, with sources and what we deliberately do not
+adopt in our models: [`docs/uncle-bob-adopted-directives.md`](docs/uncle-bob-adopted-directives.md)
+· locked decision: [`docs/adr/0005-locked-agent-directives.md`](docs/adr/0005-locked-agent-directives.md)
+· per-model matrix: [`docs/plans/11-directives-by-model.md`](docs/plans/11-directives-by-model.md).
+
+---
+
+## Repository structure (monorepo)
 
 ```
 apps/
-  seller-api/   # FastAPI: 3 rotas x402 pagas + GET /ofertas (grátis)
-  buyer-api/    # FastAPI: Cognito, agente Strands, BudgetGuard, signer KMS
-  web/          # Vite + React: chat, login Cognito, Opções avançadas
-infra/          # AWS CDK (TypeScript) — deploy manual apenas
-benchmarks/     # run_case unificado, runner de perfis, avaliador determinístico
+  seller-api/   # FastAPI: 3 paid x402 routes + GET /offers (free)
+  buyer-api/    # FastAPI: Cognito, Strands agent, BudgetGuard, KMS signer
+  web/          # Vite + React: chat, Cognito login, Advanced options
+infra/          # AWS CDK (TypeScript) — manual deploy only
+benchmarks/     # unified run_case, profile runner, deterministic evaluator
 packages/
-  shared-python/# OrderCommit, InvocationState, oracle, ledger, perfis, casos
-  sim-data/     # lojas, catálogo, cupons, CEP→distância (fictício)
-tests/          # e2e (401 sem token, 202 com invite, fluxo x402)
+  shared-python/# OrderCommit, InvocationState, oracle, ledger, profiles, cases
+  sim-data/     # stores, catalog, coupons, postal code (CEP)→distance (fictitious)
+tests/          # e2e (401 without token, 202 with invite, x402 flow)
 docs/           # plans, adr, references
-scripts/lock.sh # regenera lock files (Python + Node)
+scripts/lock.sh # regenerates lock files (Python + Node)
 ```
 
 ---
 
-## Primeira clonagem e teste (grader pode seguir este fluxo)
+## First clone and test (grader may follow this flow)
 
 ```bash
 git clone <repo>
 cd desafio-2
 
-# 1. Ambiente Python
+# 1. Python environment
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
 
-# 2. Variáveis de ambiente (sem segredos)
+# 2. Environment variables (no secrets)
 cp .env.example .env
-# edite .env com região, user pool, etc.
+# edit .env with region, user pool, etc.
 
-# 3. Infra (CDK, deploy manual — CI/CD não faz deploy)
+# 3. Infra (CDK, manual deploy — CI/CD does not deploy)
 cd infra
 npm install
-npx cdk bootstrap        # uma vez por conta/região
-npx cdk deploy --all     # manual, do terminal
+npx cdk bootstrap        # once per account/region
+npx cdk deploy --all     # manual, from the terminal
 cd ..
 
-# 4. Cognito: convite para o grader (sem signup público)
+# 4. Cognito: invite for the grader (no public signup)
 python scripts/bootstrap_cognito.py --email grader@example.com
-# imprime um link/token de convite
+# prints an invite link/token
 
 # 5. Smoke test
 python scripts/smoke_test.py
-# (a) POST /tasks sem token -> 401
-# (b) POST /tasks com token  -> 202
-# (c) GET /ofertas           -> 3 rotas com preços
+# (a) POST /tasks without token -> 401
+# (b) POST /tasks with token  -> 202
+# (c) GET /offers           -> 3 routes with prices
 
-# 6. Benchmarks (exige credenciais AWS + modelo Strands)
+# 6. Benchmarks (requires AWS credentials + Strands model)
 python -m benchmarks.run
 ```
 
-> **Não deploy via CI/CD.** GitHub Actions pode rodar `lint`, `test`, `build`, `cdk synth`, mas **não** `cdk deploy`. O deploy é sempre manual do terminal (§D.2 do plano 05).
+> **Do not deploy via CI/CD.** GitHub Actions may run `lint`, `test`, `build`, `cdk synth`, but **not** `cdk deploy`. Deployment is always manual from the terminal (§D.2 of plan 05).
 
 ---
 
 ## x402 (Base Sepolia)
 
-A seller expõe 3 rotas pagas na trilha **Compras**:
+The seller exposes 3 paid routes on the **Purchases** track:
 
-| Rota | Preço | Informação vendida |
+| Route | Price | Information sold |
 |---|---:|---|
-| `GET /agregador/cupons` | 0.01 USDC | Cupons públicos por loja |
-| `POST /loja/cupons/aplicaveis` | 0.03 USDC | Melhor cupom para carrinho + perfil |
-| `POST /entregas/cotacoes` | 0.02 USDC | Frete/prazo para um CEP |
+| `GET /agregador/cupons` | 0.01 USDC | Public coupons per store |
+| `POST /loja/cupons/aplicaveis` | 0.03 USDC | Best coupon for cart + profile |
+| `POST /entregas/cotacoes` | 0.02 USDC | Shipping/deadline for a postal code (CEP) |
 
-O buyer:
-1. Reserva o preço publicado (`TOOL_PRICES_USDC`) via `BudgetGuard` (`BeforeToolCallEvent`).
-2. Recebe o `accepts` do vendedor na resposta 402.
-3. O **signer KMS** compara `amount/asset/network/recipient` do `accepts` com o reservado e a config do vendedor; só assina se tudo bater.
-4. Paga pelo facilitador (CDP, Base Sepolia) e envia `X-PAYMENT`.
+The buyer:
+1. Reserves the published price (`TOOL_PRICES_USDC`) via `BudgetGuard` (`BeforeToolCallEvent`).
+2. Receives the seller's `accepts` in the 402 response.
+3. The **KMS signer** compares `amount/asset/network/recipient` of the `accepts` with the reserved value and the seller config; it only signs if everything matches.
+4. Pays via the facilitator (CDP, Base Sepolia) and sends `X-PAYMENT`.
 
-O teto de gasto vem do DynamoDB (`task-ledger`, por `task_id`) — nunca de `invocation_state` nem do chat.
-
----
-
-## Entrega técnica (evidências exigidas pelo desafio)
-
-1. **Ambiente:** repositório clonável, `.env.example`, instruções de `cdk deploy --all` manual.
-2. **Integração x402:** 3 rotas pagas retornando 402 com `accepts`; buyer paga em Base Sepolia.
-3. **Teste de acesso:** `POST /tasks` sem token → 401; com convite Cognito → 202.
-4. **Carteira e orçamento:** `BudgetGuard` bloqueia chamadas pagas quando o teto se esgota; ledger é atômico (`ConditionExpression`).
-5. **Viabilidade econômica:** `docs/plans/06-viabilidade-economica.md` (tabela de custos seller/buyer em dois volumes mensais).
+The spend cap comes from DynamoDB (`task-ledger`, by `task_id`) — never from `invocation_state` nor from the chat.
 
 ---
 
-## Testes
+## Technical delivery (evidence required by the challenge)
+
+1. **Environment:** clonable repository, `.env.example`, manual `cdk deploy --all` instructions.
+2. **x402 integration:** 3 paid routes returning 402 with `accepts`; buyer pays on Base Sepolia.
+3. **Access test:** `POST /tasks` without token → 401; with Cognito invite → 202.
+4. **Wallet and budget:** `BudgetGuard` blocks paid calls when the cap runs out; ledger is atomic (`ConditionExpression`).
+5. **Economic viability:** `docs/plans/06-economic-viability.md` (seller/buyer cost table at two monthly volumes).
+
+---
+
+## Tests
 
 ```bash
-# Pacotes compartilhados (schemas, oracle, ledger)
+# Shared packages (schemas, oracle, ledger)
 cd packages/shared-python && pytest
 
-# Benchmark (exige modelo Strands credenciado)
-python -m benchmarks.run   # escreve benchmarks/results.json
+# Benchmark (requires credentialed Strands model)
+python -m benchmarks.run   # writes benchmarks/results.json
 
-# Smoke test contra a stack deployada
+# Smoke test against the deployed stack
 python scripts/smoke_test.py
 ```
 
 ---
 
-## Licença
+## License
 
-Privado — desafio de estágio.
+Private — internship challenge.

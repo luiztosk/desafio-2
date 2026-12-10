@@ -1,36 +1,36 @@
-# Documentação — desafio-2
+# Documentation — desafio-2
 
-Mapa dos documentos coletados nesta fase. Conteúdo não alterado, apenas reorganizado.
+Map of the documents collected in this phase. Content unchanged, only reorganized.
 
-## 1. Especificação do desafio (não modificar)
+## 1. Challenge specification (do not modify)
 
-- `DONT-MODIFY-desafio-agentic-payments-x402.md` — enunciado original, trilhas e endpoints pagos (x402). Mantido fora desta pasta por não ser reorganizável.
+- `DONT-MODIFY-desafio-agentic-payments-x402.md` — original statement, tracks and paid endpoints (x402). Kept outside this folder because it cannot be reorganized.
 
-## 2. Planos de implementação (`docs/plans/`)
+## 2. Implementation plans (`docs/plans/`)
 
-| Arquivo | Conteúdo | Status |
+| File | Content | Status |
 |---|---|---|
-| `01-fluxo-premissas.md` | Lojas, premissas de cupom/frete/CEP e fluxo do agente (formulario → consulta → oferta → fork loja específica) | Rascunho |
-| `02-estado-cep-agente.md` | Separação de camadas: CEP via DynamoDB → `invocation_state`; `product_id` lock via `agent.state`; novo sessão vs. `clear_product_lock` | Rascunho |
-| `03-hooks-limite-gasto.md` | `BudgetGuard` HookProvider: quota por invocação, teto de gasto por tarefa via ledger DynamoDB, `BeforeToolCallEvent`/`AfterToolCallEvent`, x402 signer como gate criptográfico | Rascunho |
-| `04-benchmark-avaliacao.md` | `show_result` tool, `FinalPriceEvaluator` determinístico, casos `Case`, `Experiment` por perfis de ferramentas, runner de benchmark | Rascunho |
-| `05-repo-improvement-plan.md` | Resolução consolidada de conflitos e gaps; especificações canônicas (C.1–C.13), implantação AWS, ordem de implementação, ADRs | Canônico |
-| `06-viabilidade-economica.md` | Simulação de custos/receita na Base Mainnet (dois volumes mensais, equilíbrio) | Ausente — a criar |
-| `07-webui-perfil-cliente.md` | Web UI: chat, Cognito login, Opções avançadas, menu lateral com checkboxes de `first_purchase` por loja gravados no DynamoDB e injetados em `invocation_state` | Rascunho |
-| `08-implementacao-restante.md` | Módulos faltantes para bater com os specs: DynamoLedger, app FastAPI do buyer, ferramentas pagas x402, web UI real, infra CDK, scripts, lock files | Plano de implementação |
-| `09-plano-de-testes.md` | Testes isolados por módulo (unit + contract), mocks de AWS/seller/KMS/Cognito, critérios de passagem | Plano de testes |
-| `10-plano-session-task-result-flow.md` | Fluxo Session → Preflight → Task → `commit_result()`; side menu, chat panel, result widget, trace | Rascunho |
-| `11-diretivas-por-modelo.md` | Diretivas Uncle Bob por modelo (Nemotron 3.5 Super, Qwen 3.6 35B local, Muse Ember 1.1, MiniMax M3.1 Flash): matriz manter/apertar/relaxar, armadilhas de nomenclatura, protocolo A/B local | Levantamento (2026-12-10) |
-| `12-remodelagem-diretivas.md` | Remodelagem do repo sob a ADR 0005: fases gateadas (portões pinados → aceite congelado → papéis → remodel por implantável → A/B local) | Ativo — fase 0 feita |
+| `01-flow-and-assumptions.md` | Stores, coupon/shipping/postal code (CEP) assumptions and agent flow (form → query → offer → specific-store fork) | Draft |
+| `02-postal-code-state-and-agent.md` | Layer separation: postal code (CEP) via DynamoDB → `invocation_state`; `product_id` lock via `agent.state`; new session vs. `clear_product_lock` | Draft |
+| `03-hooks-spend-limit.md` | `BudgetGuard` HookProvider: per-invocation quota, per-task spend cap via DynamoDB ledger, `BeforeToolCallEvent`/`AfterToolCallEvent`, x402 signer as cryptographic gate | Draft |
+| `04-benchmark-evaluation.md` | `show_result` tool, deterministic `FinalPriceEvaluator`, `Case` cases, `Experiment` per tool profiles, benchmark runner | Draft |
+| `05-repo-improvement-plan.md` | Consolidated resolution of conflicts and gaps; canonical specifications (C.1–C.13), AWS implementation, implementation order, ADRs | Canonical |
+| `06-economic-viability.md` | Cost/revenue simulation on Base Mainnet (two monthly volumes, break-even) | Missing — to be created |
+| `07-web-ui-customer-profile.md` | Web UI: chat, Cognito login, Advanced options, side menu with `first_purchase` checkboxes per store recorded in DynamoDB and injected into `invocation_state` | Draft |
+| `08-remaining-implementation.md` | Missing modules to match the specs: DynamoLedger, buyer FastAPI app, paid x402 tools, real web UI, CDK infra, scripts, lock files | Implementation plan |
+| `09-test-plan.md` | Isolated tests per module (unit + contract), mocks for AWS/seller/KMS/Cognito, pass criteria | Test plan |
+| `10-session-task-result-flow-plan.md` | Session → Preflight → Task → `commit_result()` flow; side menu, chat panel, result widget, trace | Draft |
+| `11-directives-by-model.md` | Uncle Bob directives per model (Nemotron 3.5 Super, Qwen 3.6 35B local, Muse Ember 1.1, MiniMax M3.1 Flash): keep/tighten/relax matrix, naming traps, local A/B protocol | Survey (2026-12-10) |
+| `12-directives-remodeling.md` | Repository remodeling under ADR 0005: gated phases (pinned gates → frozen acceptance → roles → remodeling per deployable → local A/B) | Active — phase 0 done |
 
-## 3. Referências (`docs/references/`)
+## 3. References (`docs/references/`)
 
-- `oraculos-teste.md` — base bibliográfica do conceito de test oracle (Turing, Howden, Weyuker) e guias de avaliação de agentes de IA.
-- `uncle-bob-diretivas-agentes-ia.md` — o que Robert C. Martin ("Uncle Bob") diz sobre diretivas de código/arquitetura para agentes de IA: constituição curta + portões determinísticos, values-not-disciplines, separação autor/revisor; tabela de evidência com fontes primárias 2026.
-- `diretivas-adotadas-uncle-bob.md` (em `docs/`) — versão legível dos pontos exatos adotados a partir dele, com links; é o documento citado/linkado no `README.md` principal.
+- `test-oracles.md` — bibliographic basis of the test oracle concept (Turing, Howden, Weyuker) and AI-agent evaluation guides.
+- `uncle-bob-ai-agent-directives.md` — what Robert C. Martin ("Uncle Bob") says about code/architecture directives for AI agents: short constitution + deterministic gates, values-not-disciplines, author/reviewer separation; evidence table with primary sources from 2026.
+- `uncle-bob-adopted-directives.md` (in `docs/`) — readable version of the exact points adopted from him, with links; it is the document cited/linked in the main `README.md`.
 
-## Convenção sugerida
+## Suggested convention
 
-- Novos planos entram em `docs/plans/` com prefixo numérico (`05-...`) para manter a ordem de leitura.
-- Decisões tomadas com base nestes planos podem ser registradas como ADRs curtos em `docs/adr/` (criar quando houver a primeira decisão formal).
-- Não editar `DONT-MODIFY-desafio-agentic-payments-x402.md`.
+- New plans go into `docs/plans/` with a numeric prefix (`05-...`) to maintain the reading order.
+- Decisions made based on these plans may be recorded as short ADRs in `docs/adr/` (create when there is the first formal decision).
+- Do not edit `DONT-MODIFY-desafio-agentic-payments-x402.md`.

@@ -1,26 +1,26 @@
 STORE_PROFILES: dict[str, dict] = {
     "china_store": {
         "name": "ChinaStore",
-        "shipping_profile": "lento_gratis",
-        "price_tier": "baixo_mais_icms",
-        "coupons": "maiores",
+        "shipping_profile": "slow_free",
+        "price_tier": "low_plus_tax",
+        "coupons": "larger",
     },
-    "tienda_libre": {
+    "libre_store": {
         "name": "TiendaLibre",
-        "shipping_profile": "rapido_pago",
-        "price_tier": "mais_alto",
-        "coupons": "normais",
+        "shipping_profile": "fast_paid",
+        "price_tier": "highest",
+        "coupons": "normal",
     },
-    "lojas_mara": {
+    "mara_stores": {
         "name": "LojasMara",
-        "shipping_profile": "pago_lento",
-        "price_tier": "alto",
-        "coupons": "maiores",
+        "shipping_profile": "paid_slow",
+        "price_tier": "high",
+        "coupons": "larger",
     },
 }
 
 SHIPPING_TABLE: dict[str, dict[str, float]] = {
     "china_store": {"standard": 5.00, "express": 12.00},
-    "tienda_libre": {"standard": 8.00, "express": 15.00},
-    "lojas_mara": {"standard": 0.00, "express": 6.00},
+    "libre_store": {"standard": 8.00, "express": 15.00},
+    "mara_stores": {"standard": 0.00, "express": 6.00},
 }

@@ -10,11 +10,11 @@ Yes — hooks are the right layer, and your instinct is correct: **do not make t
 
 The hook can only answer *"is this tool allowed given the remaining budget?"*. It cannot answer *"is the seller asking for the amount we expect on the right chain to the right address?"* — that check happens inside the paid tool after the 402 response, before signing. Keep both: the hook is the policy gate, the signer is the cryptographic gate.
 
-The challenge's wording — *"valide rede, ativo, destinatário e valor contra o saldo disponível (teto menos gastos confirmados e reservas pendentes)"* — is actually two checks: the **value vs. balance** part is the hook's job; the **network/asset/recipient** part is the signer's job.
+The challenge's wording — *"valide rede, ativo, destinatário e valor contra o saldo disponível (teto menos gastos confirmados e reservas pendentes)"* [validate network, asset, recipient, and amount against the available balance (cap minus confirmed spends and pending reservations)] — is actually two checks: the **value vs. balance** part is the hook's job; the **network/asset/recipient** part is the signer's job.
 
 ## Why `BeforeToolCallEvent` is the correct event
 
-It fires **after tool lookup but before execution**, and it exposes `tool_use`, `selected_tool`, `invocation_state`, and a writable `cancel_tool`. Setting `cancel_tool` to a string places that string into a **tool result with an error status** — the model sees it and can adapt, which is exactly the behavior you want for the "Teto insuficiente" scenario: the agent learns the shipping call was blocked and commits with what it has.
+It fires **after tool lookup but before execution**, and it exposes `tool_use`, `selected_tool`, `invocation_state`, and a writable `cancel_tool`. Setting `cancel_tool` to a string places that string into a **tool result with an error status** — the model sees it and can adapt, which is exactly the behavior you want for the "Insufficient cap" scenario: the agent learns the shipping call was blocked and commits with what it has.
 
 Do **not** use `BeforeToolsEvent.cancel` for policy. It cancels the whole batch and **skips the per-tool hooks** entirely, which would prevent your budget hook from ever running. Per-tool cancellation is the policy primitive; batch cancellation is a coarse escape hatch.
 
@@ -30,12 +30,12 @@ from strands.hooks.events import (
     AfterToolCallEvent,
 )
 
-# Static prices from the seller's FREE offer catalog (/ofertas).
+# Static prices from the seller's FREE offer catalog (/offers).
 # Never from invocation_state — the model must not be able to spoof them.
 TOOL_PRICES_USDC = {
-    "agregador_cupons": 0.01,
-    "loja_cupons_aplicaveis": 0.03,
-    "entregas_cotacoes": 0.02,
+    "aggregator_coupons": 0.01,
+    "store_applicable_coupons": 0.03,
+    "shipping_quotes": 0.02,
 }
 
 
@@ -128,9 +128,9 @@ def reserve(self, task_id: str, tool_use_id: str, amount: float) -> tuple[bool, 
 
 Key properties:
 
-- **The cap is read from the task record** (`pk=TASK#<id>`), which the backend wrote before the run. Nothing in `invocation_state` can raise it, and the challenge's "só o backend controla o teto" is satisfied structurally.
+- **The cap is read from the task record** (`pk=TASK#<id>`), which the backend wrote before the run. Nothing in `invocation_state` can raise it, and the challenge's "only the backend controls the cap" is satisfied structurally.
 - **`tool_use_id` is the idempotency key.** Retries (`AfterToolCallEvent.retry`) and duplicate hook fires cannot double-reserve.
-- **`spent + reserved + amount <= cap`** is the single expression that implements "teto menos gastos confirmados e reservas pendentes".
+- **`spent + reserved + amount <= cap`** is the single expression that implements "cap minus confirmed spends and pending reservations".
 - **`ConditionExpression` is what makes it atomic**, so two parallel shipping calls cannot both pass a 0.03 cap.
 
 `settle` moves `reserved` → `spent` on success, and decrements `reserved` on cancellation or failure. Both are idempotent on `tool_use_id`.
@@ -151,7 +151,7 @@ agent(
     invocation_state={
         "user_id": user_id,
         "task_id": task_id,               # ledger key
-        "user_cep": user_config["cep"],
+        "user_postal_code": user_config["postal_code"],
         "usage_limits": user_config["usage_limits"],
         # no "cap" here — the hook reads it from the task record
     },
@@ -165,10 +165,10 @@ Note the distinction from the previous design: **the cap is not in `invocation_s
 The `cancel_tool` string becomes the tool's error result. Make it structured so the agent can recover:
 
 ```
-{"blocked":"budget","tool":"entregas_cotacoes","required":0.02,"remaining":0.0}
+{"blocked":"budget","tool":"shipping_quotes","required":0.02,"remaining":0.0}
 ```
 
-This is the evidence the "Teto insuficiente" scenario asks for: the trajectory shows the tool call was attempted, the hook blocked it, and **no signature happened**. The evaluator reads `spend_usdc` from the trajectory (only successful paid calls) and `blocked_calls` from the cancelled entries, so the benchmark table can report *"agent tried to exceed the cap and was stopped pre-signature"* without any extra instrumentation.
+This is the evidence the "Insufficient cap" scenario asks for: the trajectory shows the tool call was attempted, the hook blocked it, and **no signature happened**. The evaluator reads `spend_usdc` from the trajectory (only successful paid calls) and `blocked_calls` from the cancelled entries, so the benchmark table can report *"agent tried to exceed the cap and was stopped pre-signature"* without any extra instrumentation.
 
 ## Pitfalls worth designing around
 
@@ -178,12 +178,12 @@ This is the evidence the "Teto insuficiente" scenario asks for: the trajectory s
 - **Ordering.** If you later add other hooks (logging, approval), use the `order` option or the `HookOrder` presets to place the budget check before anything that could incur side effects.
 - **Latency.** One DynamoDB conditional write per paid tool call is acceptable (single-digit ms in-region). Do not cache the ledger per invocation across a multi-instance deployment — the conditional write *is* the correctness mechanism.
 
-## Canonical ledger interface (fonte da verdade)
+## Canonical ledger interface (source of truth)
 
-A interface do ledger agora é especificada como código em `packages/shared-python/src/shared_python/ledger.py` (protocolo `Ledger`):
-- `set_cap(task_id, cap_usdc)` — escreve o teto antes do run (backend).
-- `reserve(task_id, tool_use_id, amount)` → `(ok, remaining)` — condicional, idempotente por `tool_use_id`.
-- `settle(task_id, tool_use_id, success, was_cancelled)` — move reserved → spent ou libera.
+The ledger interface is now specified as code in `packages/shared-python/src/shared_python/ledger.py` (`Ledger` protocol):
+- `set_cap(task_id, cap_usdc)` — writes the cap before the run (backend).
+- `reserve(task_id, tool_use_id, amount)` → `(ok, remaining)` — conditional, idempotent by `tool_use_id`.
+- `settle(task_id, tool_use_id, success, was_cancelled)` — moves reserved → spent or releases.
 - `remaining(task_id)` — cap − spent − reserved.
 
-Duas implementações satisfazem o protocolo: `DynamoLedger` (produção, `update_item` com `ConditionExpression`) e `InMemoryLedger` (benchmark, `threading.Lock`). O cap **nunca** vem de `invocation_state`; é lido do registro `task-ledger` por `task_id` (ver regra em A.3 do plano 05).
+Two implementations satisfy the protocol: `DynamoLedger` (production, `update_item` with `ConditionExpression`) and `InMemoryLedger` (benchmark, `threading.Lock`). The cap **never** comes from `invocation_state`; it is read from the `task-ledger` record by `task_id` (see rule in A.3 of plan 05).

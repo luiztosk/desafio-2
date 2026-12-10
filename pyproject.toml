@@ -1,7 +1,7 @@
 [project]
 name = "desafio-2"
 version = "0.1.0"
-description = "Agente com pagamentos x402 (fase 2 — desafio-2)"
+description = "Agent with x402 payments (phase 2 — desafio-2)"
 requires-python = ">=3.13"
 
 [dependency-groups]

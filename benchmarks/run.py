@@ -76,7 +76,7 @@ def run_case(case: Case, profile: str, ledger: InMemoryLedger) -> RunResult:
     inv = InvocationState(
         user_id=f"bench-{case.name}",
         task_id=f"bench-{case.name}-{profile}",
-        user_cep=meta.cep,
+        user_postal_code=meta.postal_code,
         shipping_method=meta.shipping_method,
         customer_profile=meta.customer_profile,
         usage_limits={"remaining_credits": 1_000},
