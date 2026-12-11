@@ -6,7 +6,8 @@ cd "$(dirname "$0")/../.." || exit 2
 mkdir -p scripts/gates/artifacts
 
 npx --yes jscpd@4.0.5 apps packages benchmarks \
-  --min-tokens 50 --threshold 0.8 --reporters console
+  --min-tokens 50 --threshold 0.8 --reporters console \
+  --ignore "**/node_modules/**" --ignore "**/dist/**"
 status=$?
 [ "$status" -eq 0 ] && echo "duplication gate: PASS" || echo "duplication gate: FAIL (jscpd exit $status)"
 exit "$status"
