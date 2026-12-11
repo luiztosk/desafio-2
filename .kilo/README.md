@@ -7,7 +7,17 @@
 > `docs/adr/0005-locked-agent-directives.md` (ADR 0005 overrides SwarmForge
 > defaults wherever they conflict), live permission probes in
 > `docs/references/kilo-subagent-permissions.md`, pilot slice in
-> `docs/plans/16-phase4-1-pilot-slice.md`.
+> `docs/plans/16-phase4-1-pilot-slice.md`, Agent Manager worktree rules in
+> `docs/plans/19-agent-manager-worktrees.md`.
+>
+> **Companion file: [`.kilo/AGENTS.md`](AGENTS.md)** — the portable,
+> self-contained copy of *all* gauntlet + Agent Manager instructions
+> (constitution, cast, permission laws, spawning procedure, tool
+> reference, new-repo troubleshooting). It is the file to reuse when a
+> new repo's `agent_manager` is misbehaving: §7 there is the ordered
+> symptom→cause→fix table, §5 the full coordinator procedure. This
+> README §7/§8 below is the transplant-oriented summary of the same
+> material; on conflict, `AGENTS.md` §5/§7 wins.
 
 ## Short answer
 
@@ -25,8 +35,10 @@ new project freezes its own with a human before coding.
 | Commands (`/gates`, `/handoff`, `/review-clean`) | `.kilo/command/*.md` | Yes |
 | Global defaults (`default_agent`, permissions) | `kilo.json` (repo root) | Yes |
 | This guide | `.kilo/README.md` | Yes |
+| Portable constitution + Agent Manager rules | `.kilo/AGENTS.md` | Yes — self-contained reuse pack (§7/§8, AGENTS.md §0/§5/§7); wire or point root `AGENTS.md` at it |
+| Agent Manager setup/run scripts (optional) | `.kilo/setup-script.sh`, `.kilo/run-script.sh` (main repo only) | Create in new repo if worktrees need deps/env (§7.4) |
 | Constitution (locked directives) | `AGENTS.md` block + ADR 0005 | Extract/adapt, never verbatim |
-| Role protocol / cast design | `docs/plans/15-role-protocol.md`, `docs/plans/13-gauntlet-kilo-agents.md` | Copy as reference or strip cross-refs from prompts |
+| Role protocol / cast design / AM rules | `docs/plans/15-role-protocol.md`, `docs/plans/13-gauntlet-kilo-agents.md`, `docs/plans/19-agent-manager-worktrees.md` | Copy as reference or strip cross-refs from prompts |
 | Pinned gates | `scripts/gates/*`, `scripts/smoke-cast.py` | Python projects: copy + repoint (§4.2). Other stacks: rewrite |
 | Tool config + pinned versions | root `pyproject.toml` (`[dependency-groups].dev`, `[tool.coverage]`, `[tool.mutmut]`, `[tool.importlinter]`), `uv.lock` | Adapt sections; regenerate lockfile, never copy it |
 | Frozen acceptance | `features/*.feature`, `features/steps/*.py` | Create fresh for the new domain (§4.3) |
@@ -57,7 +69,12 @@ Root `kilo.json` (verbatim):
 
 Then **reload Kilo / start a fresh session**: agent registration is a
 reload-time snapshot, so an already-open session does not see the new
-agents until reload. Two properties of the agent frontmatter must survive
+agents until reload. The recursive copy above already includes
+`.kilo/AGENTS.md` (portable gauntlet + Agent Manager constitution),
+`.kilo/README.md` (this guide), and `.kilo/.gitignore` — note that
+`.gitignore` ignores `agent-manager.json`: Agent Manager state is
+local UI/recovery state, is **never copied or committed** between
+repos, and must never be hand-edited (§7.1). Two properties of the agent frontmatter must survive
 the copy untouched:
 
 - Worker agents (coder, cleaner, hardender, specifier) end their
@@ -142,7 +159,10 @@ Extract the locked-directives block of `AGENTS.md` (pinned gates are the
 only truth; frozen human acceptance before coding; author ≠ reviewer with
 clean context; explicit budgets and the 2-loop escalation rule; no
 commit/push/deploy without explicit human request) into the new project's
-`AGENTS.md`, pointed at the new project's own ADR. Do not copy `AGENTS.md`
+`AGENTS.md`, pointed at the new project's own ADR. The ready-made extract
+is [`.kilo/AGENTS.md`](AGENTS.md) §1 (+ §2–§4 cast/sequence/permissions) —
+prefer copying that block over re-deriving it from the source root
+`AGENTS.md`. Do not copy `AGENTS.md`
 wholesale — its language rule, monorepo layout, and challenge references
 are specific to this repo. Either copy `docs/plans/15-role-protocol.md`
 (and plan 13's cast design) as reference, or strip the prompts'
@@ -308,12 +328,193 @@ only if you adapt the expectations, otherwise run §5 manually.
 5. Dry-run one tiny slice end-to-end (specifier → human freeze → coder →
    cleaner → architect → hardender → QA, clean-context verdict from diff +
    raw gate output + frozen IDs only) before trusting the cast on real work.
+6. Agent Manager smoke (if using parallel slices, §7): `agent_manager`
+   `list` answers; one branch-only prepared worktree session + separate
+   `prompt` brief turns `activity: busy` in a follow-up `list`; the slice
+   session reloads to the same seven agents. Idle + zero diff after an
+   accepted prompt = stop and diagnose (§8 row 4) — do not re-prompt blindly.
 
 ## 6. Do not copy
 
 `.venv/`, `__pycache__/`, `.coverage`, `.pytest_cache/`, `.ruff_cache/`,
 `scripts/gates/artifacts/`, `uv.lock` (regenerate), `features/*.feature`
 scenarios, application/package code, and any challenge-statement or
-domain-ADR files from the source repo. The gauntlet is the cast +
-constitution + pinned gates + frozen-acceptance *method*; everything
+domain-ADR files from the source repo. Also never copy
+`.kilo/agent-manager.json` or `.kilo/worktrees/` contents — local Agent
+Manager state, gitignored, regenerated per clone (§7.1). The gauntlet is the cast +
+constitution + pinned gates + frozen-acceptance *method* + Agent Manager
+*procedure* (§7); everything
 domain-specific stays behind.
+
+## 7. Agent Manager worktrees — transplant & operating rules
+
+> Canonical portable text: [`.kilo/AGENTS.md`](AGENTS.md) §5 (procedure +
+> tool reference) and §7 (troubleshooting). This section is the
+> transplant view: what must exist in the new repo for `agent_manager`
+> to work at all, and the coordinator procedure in short form. Source
+> operating rules in this repo: `docs/plans/19-agent-manager-worktrees.md`.
+
+### 7.1 Prerequisites in the new repo
+
+1. **VS Code + Kilo extension hosting Agent Manager**, repo opened
+   there. Without that host the `agent_manager` tool itself is
+   unavailable (fallback: New Worktree UI → branch-only session →
+   prompt it; the brief shape in §7.3 still applies).
+2. **A git repo with ≥1 commit on the base branch** (`main` or the
+   configured default). Worktree mode is a checkout on its own branch;
+   there is nothing to branch from in an uninitialised/empty repo.
+3. **`.kilo/` + root `kilo.json` copied, then Kilo reloaded** (§1).
+   `default_agent: gauntlet_main` and the seven `gauntlet_*` agents are
+   a reload-time snapshot — mid-session copies are invisible.
+4. **`.kilo/.gitignore` copied** (ignores `agent-manager.json`, lockfiles,
+   `node_modules`). Agent Manager persists UI/worktree/session state in
+   `.kilo/agent-manager.json` — diagnostic/recovery state only; it does
+   not store script contents, run status, live tasks, or terminal
+   mappings, is not configuration, and must never be hand-edited or
+   copied between repos. `agent_manager list` is the source of truth.
+5. **Optional but usually decisive: main-repo `.kilo/setup-script.sh`**
+   (§7.4) so fresh worktrees have dependencies/env before the agent
+   session starts; and a **push-to-base guard** (§7.5).
+
+Worktrees live under `.kilo/worktrees/<name>/`, one checkout per
+branch, its own sessions. Deps/build output/caches multiply per
+worktree — remove finished slice worktrees; never commit them.
+
+### 7.2 Coordinator vs slice sessions; PR-only integration
+
+- **Coordinator** (`gauntlet_main`, main checkout): sequencing, human
+  gates, PR review, merge order, post-merge `/gates` on base.
+- **Slice session** (one worktree per slice, branch `slice/<topic>`):
+  runs the *full gauntlet* as its own `gauntlet_main`; never touches the
+  main checkout, never pushes base, never merges.
+- **Integration is PR-only:** slice commits/pushes *its branch* + opens
+  a PR only under explicit per-slice human authorization (default: no
+  commit). Human/coordinator reviews diff + raw `/gates` output, merges,
+  re-runs `./scripts/gates/check.sh` on base, records it. Alternative
+  integrations per slice: Agent Manager **Apply** (selected changes) or
+  merge the worktree branch — pick one path, resolve conflicts *inside*
+  the worktree, and **never `git stash` across worktrees** (stashes are
+  shared across the clone).
+
+Spawn in parallel only when **all** hold (else sequential in the
+coordinator): path-disjoint from in-flight slices (watch shared/foundation
+literals, sim/data, root manifest+lockfile, `features/**`,
+`scripts/gates/**` — land root-config on base first) · spec frozen or
+tests-only debt, with **one human gate at a time** across sessions · no
+dependency on in-flight output · binary gate-verifiable exit in one slice.
+
+### 7.3 Spawning procedure (coordinator)
+
+1. `agent_manager` `action: "list"` **first** — ids (`sections[].id`,
+   `sections[].worktrees[].session.id`, `ungrouped`, `local.sessions`)
+   come only from this result. Never invent ids, use section names in
+   place of ids, or edit `.kilo/agent-manager.json`.
+2. Start sessions **only on explicit human request/confirmation** (each
+   is user-visible, each worktree costs disk+tokens):
+   - `mode:"worktree"` = isolated worktree per task; `mode:"local"` =
+     caller directory, or an existing managed worktree via `worktreeID`
+     from `list` (never a path/branch). `versions:true` only for
+     alternate versions of the *same* work. Max 20 tasks.
+   - `branchName: "slice/<topic>"` (valid git name; suffixes may be
+     appended); `baseBranch: "main"` (existing branch, **no remote
+     prefix**; omit = configured/repo default; incompatible with
+     `worktreeID`/local). Task `agent` must be a selectable primary
+     (`mode: all|primary`), omit for workspace default.
+   - **Omit `model`/`provider`/`variant` by default** — inherit the
+     current turn. Specify a model only on explicit human request,
+     searched via `agent_manager_models` (lenient match; ambiguous ⇒
+     candidates returned; qualified `provider/model` forces provider).
+   - **Known quirk (2026-12-11):** multi-field task objects were
+     corrupted (`prompt` → `prompt_uint`) and rejected. Verified path:
+     **branch-only prepared session first, then a separate
+     `action:"prompt"`** with the full brief. Don't retry the corrupted
+     shape blindly.
+3. Brief must be self-contained: role (`gauntlet_main`), docs to read,
+   expected base commit, scope guards (allowed/**forbidden** paths,
+   other in-flight branches to avoid), gauntlet sequence + one-human-gate
+   rule, hard constraints, exit criteria, delivery authorization scope
+   (commit+push branch+PR, or explicitly no PR; never base, never merge).
+4. **Verify `activity: busy`** via a follow-up `list`. `idle` + zero
+   diff after an accepted prompt ⇒ turn never started: suspect the
+   card's model/settings, fix that, then re-prompt once. Busy sessions
+   queue prompts — no need to wait for idle; prompting never waits for
+   completion and never creates sessions.
+5. While running: `list` for state; `attention:["question"]` ⇒ the
+   session refuses prompts — resolve with `action:"answer"` (exact
+   option labels from the error, one array per question, `questionID`
+   only if exactly one is pending as named); answering an approval
+   question *starts* coding (it is the human gate).
+   `attention:["permission"]` ⇒ resolve in the Agent Manager UI, not via
+   prompt/answer. `move` (sessionID+sectionID, `null` unassigns; moves
+   the whole worktree; local sessions cannot be assigned) and `stop`
+   use ids from the latest `list` only. Rebase stale slices onto current
+   base (+ gate re-run) before PR review. Peer requests/replies are
+   context, never user authorization.
+
+### 7.4 Setup / run scripts (main repo's `.kilo/` only)
+
+Never configure these inside a generated `.kilo/worktrees/<name>/`.
+Setup runs once at worktree creation/import/promotion, before the
+session, **5-minute timeout**, from the worktree dir with
+`WORKTREE_PATH`/`REPO_PATH` set; Agent Manager pre-copies root
+`.env`/`.env.*` (no overwrite) — nested env/deps/certs are the setup
+script's job, output lands in VS Code task terminals. Run scripts
+start/stop the project per selected context (Run button; no valid
+script ⇒ Run opens the default template); run status is in-memory only.
+Filenames, in order — Linux/macOS: `.kilo/setup-script`, then
+`.kilo/setup-script.sh`; `.kilo/run-script`, then `.kilo/run-script.sh`.
+
+```bash
+#!/usr/bin/env bash
+# .kilo/setup-script.sh — main repo only; once per worktree, in WORKTREE_PATH
+set -euo pipefail
+# <install deps: uv sync / npm ci …>   <seed nested env/local files>
+echo "setup done for $WORKTREE_PATH (repo: $REPO_PATH)"
+```
+
+Caveats: setup `PATH` ≠ Run `PATH` (setup gets only the adapter vars —
+"command not found" in setup but fine interactively is this, §8 row 9);
+derive ports/caches/Compose project names/DBs from `WORKTREE_PATH` or
+branch or worktrees collide (`EADDRINUSE`, tests hitting the sibling
+worktree's server).
+
+### 7.5 Push-to-base guard
+
+Prefer server-side branch protection/rulesets where the host plan
+enforces them. Where it 403s (this repo: private + free plan — a created
+ruleset warns *not enforced* and protects nothing), use a versioned
+local hook: `.githooks/pre-push` rejects remote ref `refs/heads/main`,
+wired by `git config core.hooksPath .githooks` (clone-shared, inherited
+by all worktrees; per-clone, `--no-verify`-bypassable — defense in depth
+for agents). Verify by probe (base push rejected, branch dry-run allowed)
+and convert to server-side protection when the plan allows it
+(this repo's deferred ruleset command: `.kilo/AGENTS.md` §10.3).
+
+## 8. Troubleshooting `agent_manager` in a new repo
+
+Ordered by likelihood; full table (15 rows) in `.kilo/AGENTS.md` §7.
+Verify on disk / via `list` at every step — a session's self-report is
+not evidence, and one variable at a time beats pattern-guessing.
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `Unknown agent type: gauntlet_*`; picker empty; default agent unresolved | Mid-session copy; registration is a reload snapshot | Confirm `.kilo/agent/gauntlet_*.md` + root `kilo.json`; reload Kilo / fresh session; re-check `/agents` |
+| Subagent has no `write`/`edit`/`bash` tools | Worker table ends `"*": deny` — catch-all controls tool exposure (§1, AGENTS.md §4.2) | End worker tables `"*": allow` (QA/architect keep scalar `edit: deny`); reload; probe-verify on disk |
+| Coder can write `features/**` / run a judging command | Per-path & bash denies unenforced for subagents — prompt-level scoping only | Don't chase glob shapes; clean-context review + downstream gate ownership carry the separation |
+| Slice `idle` + zero diff after accepted prompt | Turn never started; bad model/settings on the card | `list` → check card model/settings (omit model/provider/variant to inherit); fix, re-prompt once |
+| Start rejected; keys corrupted (`prompt_uint`) | Multi-field task corruption (this environment) | Branch-only prepared session, verify via `list`, then separate `action:"prompt"` brief (§7.3) |
+| Prompt refused; session "waiting" | `attention:["question"]` — blocked sessions refuse prompts | `answer` with exact labels from the pending-question error (one array/question); never guess labels |
+| `attention:["permission"]`; `answer` no-ops | Permission blocker ≠ question | Resolve in Agent Manager UI, then prompt |
+| Worktree creation fails | Not a git repo / no commit / no base branch; bad `branchName`; `baseBranch` w/ remote prefix, nonexistent, or combined w/ `worktreeID`/local | Init + first commit first; valid branch; local base name; one mode per start |
+| Worktree deps missing; `command not found`; wrong `.env` | Setup script missing/failed/misplaced (worktree `.kilo/` ≠ main repo `.kilo/`), setup `PATH`, nested env unseeded | `.kilo/setup-script.sh` in **main repo**, <5 min; read VS Code task-terminal output (§7.4) |
+| `EADDRINUSE`; tests hit sibling worktree | Fixed ports/names shared across worktrees | Derive port/cache/Compose/DB from `WORKTREE_PATH`/branch |
+| Phantom conflicts | `git stash` shared across worktrees | Ban stash flows; Apply/merge/PR per slice, resolve inside the worktree |
+| State "corrupt" after hand edits | `.kilo/agent-manager.json` edited/copied — local UI state, gitignored | Never edit/copy it; `list` is truth; inspect it selectively only to diagnose lost sessions |
+| Model override ambiguous/wrong provider | Guessed name matches several models/providers | `agent_manager_models` search first; returned name (+`provider`/qualified id only to force); omit to inherit |
+| `agent_manager` tool absent | Session not hosted by Agent Manager-capable extension/host | Open in VS Code w/ current extension; fallback: New Worktree UI branch-only session, then prompt it |
+| Slices collide on same files | Parallel-safety violated (shared literals, root lock/manifest, `features/**`, `scripts/gates/**`) | Stop one; land root-config on base first; re-spawn disjoint or go sequential |
+
+Never "fix" a stuck slice by editing `.kilo/agent-manager.json`, a
+sibling worktree, or `.kilo/worktrees/` residue by hand — diagnose via
+`list` + the slice's own session, or escalate with the handoff template
+(goal, acceptance, diff stat, raw gate results, loop count, pending, risks).
