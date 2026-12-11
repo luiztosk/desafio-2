@@ -20,6 +20,39 @@ from .hooks import create_budget_guard
 from .tools import clear_product_lock, commit_order, get_checkout_context
 
 
+def _resolve_profile_tools(profile: str, paid_tools: Any) -> list:
+    """Resolve shared PROFILES entries to callables via the paid inventory.
+
+    String entries resolve by ``__name__`` (first inventory entry per name
+    wins; entries without a string ``__name__`` — including raw strings,
+    which have none — are never indexed). Non-string entries pass through
+    unchanged in profile position. Inventory entries not named by the
+    profile are dropped. Any unresolved name raises one ValueError listing
+    every missing name in profile order, before any Agent is constructed.
+    An unknown profile raises KeyError from the PROFILES lookup.
+    """
+    entries = PROFILES[profile]
+    index: dict[str, Any] = {}
+    for tool in paid_tools or []:
+        name = getattr(tool, "__name__", None)
+        if isinstance(name, str) and name not in index:
+            index[name] = tool
+    resolved: list = []
+    missing: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, str):
+            resolved.append(entry)
+        elif entry in index:
+            resolved.append(index[entry])
+        else:
+            missing.append(entry)
+    if missing:
+        raise ValueError(
+            f"unresolved profile tools for profile '{profile}': {', '.join(missing)}"
+        )
+    return resolved
+
+
 def build_agent(
     ledger,
     model: str = "anthropic.claude-haiku-4-5",
@@ -29,9 +62,16 @@ def build_agent(
 ) -> Any:
     """Build the strands Agent (strands imported lazily, here only).
 
-    `paid_tools` are extra (paid) callables injected by the composition
-    root in 4.4b; the shared PROFILES lists stay empty by design.
+    `paid_tools` is the inventory of paid callables injected by the
+    composition root; the profile in shared PROFILES governs which of
+    them are used, resolving each string entry by ``__name__`` in profile
+    order after the free trio. Inventory entries not named by the profile
+    are dropped, non-string profile entries pass through unchanged, and a
+    profile name with no matching inventory entry raises ValueError
+    before any Agent is constructed.
     """
+    resolved = _resolve_profile_tools(profile, paid_tools)
+
     from strands import Agent  # lazy: LLM framework only in the agent path
 
     return Agent(
@@ -40,8 +80,7 @@ def build_agent(
             get_checkout_context,
             commit_order,
             clear_product_lock,
-            *PROFILES[profile],
-            *(paid_tools or []),
+            *resolved,
         ],
         system_prompt=SYSTEM_PROMPT,
         hooks=[create_budget_guard(ledger)],
