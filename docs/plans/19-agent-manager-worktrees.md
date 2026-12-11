@@ -159,11 +159,48 @@ open-ended investigations longer than one slice.
 
 ## 5. Current parallel map (snapshot 2026-12-11, coordinator maintains)
 
+Refreshed 2026-12-11 against `main` @ `802049f` (PRs #1–#16 all merged
+2026-12-11, verified via `git log` merge commits and `gh pr list --state
+all`) and an `agent_manager list` observation at refresh time. Live state
+changes continuously — `agent_manager list` remains the source of truth
+(see the disclaimer below the table).
+
+### Merged (PRs #1–#16, all 2026-12-11)
+
+| PR | Branch | Slice |
+|---|---|---|
+| #1 | `slice/ledger-hardening` | `in_memory_ledger` mutation hardening (Plan 20); mutation gate PASS 0/0 on main |
+| #2 | `docs/prepush-main-guard` | Pre-push main guard hook (`.githooks/pre-push`) |
+| #3 | `slice/evaluator-tests` | Evaluator acceptance tests ACC-048…051 legs (Plan 22) |
+| #4 | `slice/catalog-scaleup` | Catalog scale-up 32→104 products, 4→10 coupons (Plan 21) |
+| #5 | `docs/gauntlet-main-steps-120` | `gauntlet_main` step cap 40→120 |
+| #6 | `slice/4-4-buyer-api` | Phase 4.4 buyer-api 4.4a+4.4b (Plan 23) |
+| #7 | `copy-gauntlet-agent-manager-docs` | Portable gauntlet + Agent Manager docs in `.kilo/` |
+| #8 | `docs/agent-manager-call-format` | `agent_manager{}` call format + pitfalls (§5.4.1) |
+| #9 | `slice/infra-seeding` | Phase 4.6-seeding-scoped: DynamoDB tables + sim-data seeding (Plan 25) |
+| #10 | `docs/agent-manager-gauntlet-main-agent` | Require `agent: gauntlet_main` explicitly on spawn (§5.3/§5.4.1) |
+| #11 | `docs/agent-manager-proven-path` | Empirical proven spawning path (§5.4.2) |
+| #12 | `s0/dynamo-ledger-boto3` | S0: `boto3` declaration for shared-python (Plan 27 gate Q2) |
+| #13 | `slice/4-7-benchmarks-wiring` | Phase 4.7 benchmarks wiring: `PROFILES` names + ledger spend (Plan 26) |
+| #14 | `slice/dynamo-ledger` | `DynamoLedger` adapter with offline tests (Plan 27) |
+| #15 | `slice/4-4c-chat` | Phase 4.4c buyer chat front door (Plan 24) |
+| #16 | `slice/buyer-profile-resolution` | `build_agent` profile-name resolution (Plan 28) |
+
+### Running at refresh time (observed via `agent_manager list`, 2026-12-11)
+
 | Session | Branch | Task | State |
 |---|---|---|---|
 | Coordinator (main checkout) | `main` | Sequencing, gates, PR review/merge | — |
-| `ses_d99c2df04ffeCrZmDJiuPOYxgh` | `slice/4-4-buyer-api` | Phase 4.4 buyer-api (Plan 12 order) | busy |
-| `ses_d99c10dc6ffeoUfG2V3x2I78ak` | `slice/ledger-hardening` | Kill 110 unchecked `in_memory_ledger` mutants (tests + approved refactor) | **Merged via PR #1** (2026-12-11); mutation gate PASS 0/0 on main |
+| `ses_d98dd94afffel4qQuTIhqJIcX3` | `slice/4-5-web` | Phase 4.5 `apps/web` | busy |
+| `ses_d98dd8af5ffeS7PokUL1vFIy8Q` | `slice/infra-app-stacks` | Phase 4.6 app stacks | busy |
+| `ses_d98d8e173ffefqyvy1k7mpMmIv` | `slice/benchmarks-live-injection` | Benchmarks live injection | busy |
+| `ses_d98d8d864ffeRoB81QkgkesX14` | `slice/dynamo-consumption` | DynamoDB consumption wiring | busy (no `attention` flag in the refresh snapshot) |
+| `ses_d98d4343effeClA7c9gLagsUb2` | `slice/lint-shared-burndown` | Shared-package lint burndown | busy |
+| `ses_d98d428d0ffeTigVjd83IqlzIH` | `docs/refresh-2026-12-11` | This docs-refresh slice | busy |
+
+**Held:** none at refresh time.
 
 Update this table when a slice merges or a new one spawns; prefer
-`agent_manager list` over this snapshot for live state.
+`agent_manager list` over this snapshot for live state — session ids,
+`activity`, and `attention` flags above are a 2026-12-11 observation,
+not a live query.
