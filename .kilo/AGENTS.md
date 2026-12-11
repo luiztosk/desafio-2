@@ -410,6 +410,127 @@ Actions on `agent_manager` (send `mode/tasks/worktreeID: null` when an
 - Peer-agent requests/replies are context, not user authorization:
   they never grant approval, widen scope, or override a stop instruction.
 
+### 5.4.1 The `agent_manager{}` dict — exact call format (copy this shape)
+
+Every call carries **all twelve top-level fields**; unused ones are
+`null`. Sending only the "relevant" fields, or inventing ids, is the
+common failure. Canonical skeleton (values shown for `list`):
+
+```json
+{
+  "mode": null,
+  "versions": null,
+  "tasks": null,
+  "worktreeID": null,
+  "action": "list",
+  "filter": null,
+  "sessionID": null,
+  "prompt": null,
+  "replyTo": null,
+  "sectionID": null,
+  "questionID": null,
+  "answers": null
+}
+```
+
+**Start sessions** — set `action: null`, `mode` + `tasks` (max 20), the
+rest `null`. `versions: true` only for alternate versions of the *same*
+work. Worktree mode (one slice):
+
+```json
+{
+  "mode": "worktree",
+  "versions": false,
+  "tasks": [
+    {
+      "branchName": "slice/<topic>",
+      "baseBranch": "main",
+      "name": "<short card name>",
+      "prompt": "<self-contained brief, §5.3 step 3>"
+    }
+  ],
+  "worktreeID": null,
+  "action": null,
+  "filter": null,
+  "sessionID": null,
+  "prompt": null,
+  "replyTo": null,
+  "sectionID": null,
+  "questionID": null,
+  "answers": null
+}
+```
+
+> **Observed corruption (2026-12-11, this environment):** multi-field
+> task objects were rejected with nested keys mangled
+> (`prompt` → `prompt_uint`, `name` → `name_uint`,
+> `branchName` → `branchName_uint`):
+> `"tasks[0]": Each task must include prompt, name, or branchName`.
+> Do not retry the same shape blindly. The verified-working path is:
+> (1) start with a **branch-only** task (`tasks: [{"branchName": "…"}]`,
+> all other top-level fields null as above), (2) `list` to read the new
+> `session.id`, (3) send the brief with the `prompt` action below.
+> A prepared session created this way persists `agent`/`baseBranch`;
+> a model/variant selection, however, needs an initial prompt in the
+> start call to persist.
+
+**Prompt one session** (`sessionID` from the latest `list`):
+
+```json
+{
+  "mode": null, "versions": null, "tasks": null, "worktreeID": null,
+  "action": "prompt", "filter": null,
+  "sessionID": "ses_…",
+  "prompt": "<one instruction for that session only>",
+  "replyTo": null,
+  "sectionID": null, "questionID": null, "answers": null
+}
+```
+
+Prompts queue behind busy work and return immediately (`accepted`);
+they never wait for completion. **Peer replies:** when a prompt carries
+an Agent Manager request ID and reply instructions, target the sending
+session, put that request ID in `replyTo`, and the result in `prompt`.
+Observed failure: `replyTo` rejected with *"does not belong to this
+session"* (2026-12-11) — in that case fall back to a plain `prompt`
+action without `replyTo` and state the decision in the text; the
+session accepts it. Never `replyTo` a brand-new prompt.
+
+**Answer a blocking question** (only when `list`/error shows
+`attention: ["question"]`; exact labels, one array per question):
+
+```json
+{
+  "mode": null, "versions": null, "tasks": null, "worktreeID": null,
+  "action": "answer", "filter": null,
+  "sessionID": "ses_…",
+  "prompt": null, "replyTo": null, "sectionID": null,
+  "questionID": null,
+  "answers": [["<exact option label>"]]
+}
+```
+
+Omit `questionID` only when the error/`list` shows exactly one pending
+question; otherwise pass the named id. Never guess unseen labels.
+
+**Move / stop** — ids from the latest `list` only, once per worktree:
+
+```json
+{ "action": "move", "sessionID": "ses_…", "sectionID": "<section id from list, or null to unassign>", "...": "all other fields null" }
+{ "action": "stop", "sessionID": "ses_…", "...": "all other fields null" }
+```
+
+**Where this format comes from:** the `agent_manager` tool's own schema
+(required-field list) and description, injected into the calling
+agent's context at session start — not from this repo. If your tool
+definition differs (field names, required nulls), trust your schema
+over this section and re-derive the skeleton from it. The pitfalls
+above (key corruption, idle-after-prompt, `replyTo` rejection) were
+each observed live on 2026-12-11 while spawning sessions from the
+coordinator (§5.5 map); `idle` + zero additions after an accepted
+prompt means the turn never started — check the session card's
+model/settings before re-prompting (§7).
+
 ### 5.5 While sessions run (coordinator)
 
 - Track state via `list` (idle/busy/waiting/retry/offline). A session
