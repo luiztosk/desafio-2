@@ -74,3 +74,30 @@ All collected documents live in `docs/`. See `docs/README.md` for the full map.
   exception to this rule for identifier/text renames.)
 - No commit without an explicit request.
 - Green gates or loop back — frozen human acceptance before coding.
+
+## Agent Manager worktrees (parallel slice sessions)
+
+Full operating rules: `docs/plans/19-agent-manager-worktrees.md`. Summary:
+
+- The coordinator session in the main checkout spawns one worktree
+  session per slice (own branch `slice/<topic>`); each runs the full
+  gauntlet independently. Integration is PR-only: a slice session may
+  commit/push its branch and open a PR only under explicit per-slice
+  human authorization, never pushes `main`, never merges.
+- Spawn in parallel only when **all** hold: path-disjoint from in-flight
+  slices (no shared files — watch oracle/sim-data literals, root
+  `pyproject.toml`/`uv.lock`, `features/`); spec already frozen or
+  tests-only debt with a binary gate exit; no dependency on in-flight
+  output; verifiable in one gauntlet slice. One human approval gate at
+  a time across sessions (coordinator marshals).
+- Coordinator procedure: `agent_manager list` first (source of truth for
+  ids; never hand-edit `.kilo/agent-manager.json`); create branch-only
+  prepared worktree session then prompt it with a self-contained brief
+  (multi-field task objects were corrupted in this environment — see
+  plan 19 §3); verify `activity: busy` in `list` (idle + zero diff after
+  an accepted prompt = suspect model/settings, check the card); omit
+  model/provider/variant unless the human explicitly asks otherwise.
+- Good candidates are recorded in plan 19 §2 (e.g. ledger mutation
+  hardening, catalog scale-up when no oracle slice runs, scoped infra
+  seeding); sequential foundation slices sharing files, and web UI
+  before the buyer API is frozen, are not parallel-safe.

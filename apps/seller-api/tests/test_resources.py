@@ -61,13 +61,19 @@ def test_aggregator_filter_by_product_stores():
     all_stores = _get_aggregator(client, {"product_id": "fone-xyz"})
 
     assert libre_only.status_code == 200
-    assert _codes(libre_only) == ["PRIMEIRA30", "ELETRO10"]
-    assert _codes(mara_only) == ["DESCONTO20"]
+    assert _codes(libre_only) == ["PRIMEIRA30", "ELETRO10", "GAMER10", "SOFT10"]
+    assert _codes(mara_only) == ["DESCONTO20", "CASA20", "JOGO20"]
     assert _codes(all_stores) == [
         "PRIMEIRA30",
         "DESCONTO20",
         "BLACK20",
         "ELETRO10",
+        "GAMER10",
+        "SOFT10",
+        "CASA20",
+        "JOGO20",
+        "TECH25",
+        "SETUP25",
     ]
 
 
@@ -84,11 +90,11 @@ def test_aggregator_unknown_product_returns_empty_list_after_payment():
 @pytest.mark.parametrize(
     ("limit", "expected"),
     [
-        (None, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"]),
+        (None, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
         (1, ["PRIMEIRA30"]),
         (2, ["PRIMEIRA30", "DESCONTO20"]),
         (0, []),
-        (100, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"]),
+        (100, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
     ],
 )
 def test_aggregator_limit_caps_list(limit, expected):

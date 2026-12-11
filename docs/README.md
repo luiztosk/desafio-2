@@ -25,6 +25,11 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 | `13-gauntlet-kilo-agents.md` | Gauntlet (SwarmForge six-pack) implemented in Kilo Code: `.kilo/agent/*` cast + permissions, `.kilo/command/*`, `kilo.json`, gate scripts; sequenced against plan 12 phases 1–5 | Planning (2026-12-10) |
 | `14-frozen-acceptance.md` | Plan 12 Phase 2 (frozen 2026-12-10): 66 Gherkin scenarios in `features/` (ACC-001…066, task = one `/chat` turn), feature→test map to Phase 4 homes, freeze decisions D2/F1–F8 | Frozen (2026-12-10) |
 | `15-role-protocol.md` | Plan 12 Phase 3 procedure: gauntlet sequence, exclusive checks per role, permission mechanics (first-match), budgets/escalation (2 loops → human), handoff template, done-vs-pending exit evidence | Landed (2026-12-10) — live §7.1–7.3 pending sign-off |
+| `16-phase4-1-pilot-slice.md` | Phase 4.1 pilot slice (shared-python oracle + OrderCommit): scope, literal-copy rules, exit criteria | Landed (2026-12-11) |
+| `17-phase4-2-sim-data-catalog.md` | Phase 4.2 sim-data catalog expansion (32 products, `prod_` ids, store arrays, coupons) + 4.2b oracle sync exit records | Landed (2026-12-11) |
+| `18-phase4-3-seller-api.md` | Phase 4.3 seller-api spec (x402 quickstarts/PoC, D1–D8) + 4.3a/4.3b exit records | Landed (2026-12-11) |
+| `19-agent-manager-worktrees.md` | Parallel-principal operating rules: when to spawn Agent Manager worktree sessions, task-selection criteria, spawn/track/integrate procedure, live parallel map | Active guidance (2026-12-11) |
+| `20-ledger-hardening.md` | Ledger mutation hardening: 75 tests + behavior-identical refactor of redundant defaults (human decision (a) after QA bounce on 5 equivalent mutants); mutation gate 0/0 | Landed via PR #1 (2026-12-11) |
 
 ## 3. References (`docs/references/`)
 

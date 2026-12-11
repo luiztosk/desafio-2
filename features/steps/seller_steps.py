@@ -202,6 +202,48 @@ def response_is_200_with_resource(seller_ctx, resource):
                     "valid_until": "2027-12-31",
                     "first_purchase_only": False,
                 },
+                {
+                    "store": "libre_store",
+                    "code": "GAMER10",
+                    "discount_pct": 10.0,
+                    "valid_until": "2027-12-31",
+                    "first_purchase_only": False,
+                },
+                {
+                    "store": "libre_store",
+                    "code": "SOFT10",
+                    "discount_pct": 10.0,
+                    "valid_until": "2027-12-31",
+                    "first_purchase_only": False,
+                },
+                {
+                    "store": "mara_stores",
+                    "code": "CASA20",
+                    "discount_pct": 20.0,
+                    "valid_until": "2027-12-31",
+                    "first_purchase_only": False,
+                },
+                {
+                    "store": "mara_stores",
+                    "code": "JOGO20",
+                    "discount_pct": 20.0,
+                    "valid_until": "2027-12-31",
+                    "first_purchase_only": False,
+                },
+                {
+                    "store": "china_store",
+                    "code": "TECH25",
+                    "discount_pct": 25.0,
+                    "valid_until": "2027-12-31",
+                    "first_purchase_only": False,
+                },
+                {
+                    "store": "china_store",
+                    "code": "SETUP25",
+                    "discount_pct": 25.0,
+                    "valid_until": "2027-12-31",
+                    "first_purchase_only": False,
+                },
             ]
         }
     elif resource.startswith("best_coupon"):
