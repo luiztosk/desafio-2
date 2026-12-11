@@ -92,6 +92,48 @@ def test_acc027_aggregator_returns_exact_coupon_items_after_payment():
                 "valid_until": "2027-12-31",
                 "first_purchase_only": False,
             },
+            {
+                "store": "libre_store",
+                "code": "GAMER10",
+                "discount_pct": 10.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "libre_store",
+                "code": "SOFT10",
+                "discount_pct": 10.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "mara_stores",
+                "code": "CASA20",
+                "discount_pct": 20.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "mara_stores",
+                "code": "JOGO20",
+                "discount_pct": 20.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "china_store",
+                "code": "TECH25",
+                "discount_pct": 25.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "china_store",
+                "code": "SETUP25",
+                "discount_pct": 25.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
         ]
     }
     assert len(fake.verify_calls) == 1

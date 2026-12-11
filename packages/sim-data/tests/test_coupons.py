@@ -5,6 +5,8 @@ Pins the exact coupon code set, the frozen legacy entries (now carrying a
 leg (ELETRO10 plus the electronics/hardware products it discriminates).
 """
 
+from collections import Counter
+
 from sim_data.catalog import CATALOG
 from sim_data.coupons import COUPON_DB
 
@@ -22,7 +24,18 @@ EXPECTED_FIELD_SET = {
 
 
 def test_exact_coupon_code_set():
-    assert set(COUPON_DB) == {"PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"}
+    assert set(COUPON_DB) == {
+        "PRIMEIRA30",
+        "DESCONTO20",
+        "BLACK20",
+        "ELETRO10",
+        "GAMER10",
+        "SOFT10",
+        "CASA20",
+        "JOGO20",
+        "TECH25",
+        "SETUP25",
+    }
 
 
 def test_legacy_coupons_exact_with_category_none():
@@ -100,3 +113,53 @@ def test_acc043_data_leg_products_exist_with_category_relationship():
     assert negative["price_brl"] >= eletro10["min_total_brl"]
     assert positive["price_brl"] == 200.00
     assert negative["price_brl"] == 1000.00
+
+
+def test_per_store_coupon_counts():
+    counts = Counter(coupon["store"] for coupon in COUPON_DB.values())
+    assert dict(counts) == {"libre_store": 4, "mara_stores": 3, "china_store": 3}
+
+
+def test_scaleup_coupon_pins_exact():
+    assert COUPON_DB["GAMER10"] == {
+        "store": "libre_store",
+        "discount_pct": 10.0,
+        "first_purchase_only": False,
+        "min_total_brl": 1500.0,
+        "category": "hardware",
+    }
+    assert COUPON_DB["SOFT10"] == {
+        "store": "libre_store",
+        "discount_pct": 10.0,
+        "first_purchase_only": False,
+        "min_total_brl": 200.0,
+        "category": "software",
+    }
+    assert COUPON_DB["CASA20"] == {
+        "store": "mara_stores",
+        "discount_pct": 20.0,
+        "first_purchase_only": False,
+        "min_total_brl": 500.0,
+        "category": "furniture",
+    }
+    assert COUPON_DB["JOGO20"] == {
+        "store": "mara_stores",
+        "discount_pct": 20.0,
+        "first_purchase_only": False,
+        "min_total_brl": 300.0,
+        "category": "software",
+    }
+    assert COUPON_DB["TECH25"] == {
+        "store": "china_store",
+        "discount_pct": 25.0,
+        "first_purchase_only": False,
+        "min_total_brl": 500.0,
+        "category": "electronics",
+    }
+    assert COUPON_DB["SETUP25"] == {
+        "store": "china_store",
+        "discount_pct": 25.0,
+        "first_purchase_only": False,
+        "min_total_brl": 800.0,
+        "category": "hardware",
+    }

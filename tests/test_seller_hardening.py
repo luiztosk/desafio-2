@@ -823,6 +823,48 @@ def test_aggregator_exact_items_after_payment_verify_settle_once():
                 "valid_until": "2027-12-31",
                 "first_purchase_only": False,
             },
+            {
+                "store": "libre_store",
+                "code": "GAMER10",
+                "discount_pct": 10.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "libre_store",
+                "code": "SOFT10",
+                "discount_pct": 10.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "mara_stores",
+                "code": "CASA20",
+                "discount_pct": 20.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "mara_stores",
+                "code": "JOGO20",
+                "discount_pct": 20.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "china_store",
+                "code": "TECH25",
+                "discount_pct": 25.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "china_store",
+                "code": "SETUP25",
+                "discount_pct": 25.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
         ]
     }
     assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
@@ -833,11 +875,11 @@ def test_aggregator_exact_items_after_payment_verify_settle_once():
 @pytest.mark.parametrize(
     ("params", "expected"),
     [
-        ({"product_id": "prod_1004el730"}, ["PRIMEIRA30", "ELETRO10"]),
-        ({"product_id": "prod_1007el395"}, ["DESCONTO20"]),
+        ({"product_id": "prod_1004el730"}, ["PRIMEIRA30", "ELETRO10", "GAMER10", "SOFT10"]),
+        ({"product_id": "prod_1007el395"}, ["DESCONTO20", "CASA20", "JOGO20"]),
         (
             {"product_id": "fone-xyz"},
-            ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"],
+            ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"],
         ),
         ({"product_id": "no-such-product"}, []),
         ({"product_id": "prod_1004el730", "limit": 1}, ["PRIMEIRA30"]),
@@ -856,13 +898,13 @@ def test_aggregator_product_filter_and_composition(params, expected):
 @pytest.mark.parametrize(
     ("limit", "expected"),
     [
-        (None, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"]),
+        (None, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
         (1, ["PRIMEIRA30"]),
         (2, ["PRIMEIRA30", "DESCONTO20"]),
         (0, []),
         (-1, []),
-        (100, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"]),
-        ("abc", ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"]),
+        (100, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
+        ("abc", ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
     ],
 )
 def test_aggregator_limit_rows(limit, expected):
@@ -896,7 +938,7 @@ def test_aggregator_cap_twenty_with_many_coupons(monkeypatch):
 
     assert len(codes(default)) == 20
     assert codes(default)[0] == "PRIMEIRA30"
-    assert codes(default)[-1] == "FAKE15"
+    assert codes(default)[-1] == "FAKE09"
     assert codes(capped) == codes(default)
     assert codes(three) == ["PRIMEIRA30", "DESCONTO20", "BLACK20"]
 

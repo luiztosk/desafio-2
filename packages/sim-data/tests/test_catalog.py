@@ -1,6 +1,6 @@
 """Unit tests for the sim-data catalog (Plan 17 Phase 4.2, section 6).
 
-Pins the 32-product catalog: exact id set, id-pattern/category agreement,
+Pins the 104-product catalog: exact id set, id-pattern/category agreement,
 field sets and types, category and per-store counts, store overlap classes,
 the ACC-062 data leg, and one exact-dict spot pin per category.
 """
@@ -49,6 +49,82 @@ EXPECTED_NEW_IDS = {
     "prod_4007so239",
     "prod_4008so586",
     "prod_4009so913",
+    # scale-up electronics (Plan 21 section 3)
+    "prod_1008el3x9",
+    "prod_1009el8m2",
+    "prod_1010el5q7",
+    "prod_1011el9w4",
+    "prod_1012el2n8",
+    "prod_1013el6r3",
+    "prod_1014el8t5",
+    "prod_1015el4v9",
+    "prod_1016el1z6",
+    "prod_1017el7b2",
+    "prod_1018el3d8",
+    "prod_1019el9f5",
+    "prod_1020el2h7",
+    "prod_1021el6j4",
+    "prod_1022el8s1",
+    "prod_1023el4a9",
+    "prod_1024el5c6",
+    "prod_1025el1e3",
+    # scale-up hardware (Plan 21 section 3)
+    "prod_2009hw6t8",
+    "prod_2010hw3n5",
+    "prod_2011hw9q2",
+    "prod_2012hw4r7",
+    "prod_2013hw8v3",
+    "prod_2014hw2x6",
+    "prod_2015hw7z4",
+    "prod_2016hw5b1",
+    "prod_2017hw1d9",
+    "prod_2018hw6f3",
+    "prod_2019hw3h8",
+    "prod_2020hw9j5",
+    "prod_2021hw4k2",
+    "prod_2022hw8m7",
+    "prod_2023hw2p4",
+    "prod_2024hw5s9",
+    "prod_2025hw1t6",
+    "prod_2026hw7w3",
+    # scale-up furniture (Plan 21 section 3)
+    "prod_3007fu8x4",
+    "prod_3008fu3n7",
+    "prod_3009fu9q5",
+    "prod_3010fu4r2",
+    "prod_3011fu8v6",
+    "prod_3012fu2x9",
+    "prod_3013fu7z3",
+    "prod_3014fu5b8",
+    "prod_3015fu1d4",
+    "prod_3016fu6f7",
+    "prod_3017fu3h2",
+    "prod_3018fu9j6",
+    "prod_3019fu4k8",
+    "prod_3020fu8m5",
+    "prod_3021fu2p1",
+    "prod_3022fu5s7",
+    "prod_3023fu1t3",
+    "prod_3024fu7w9",
+    # scale-up software (Plan 21 section 3)
+    "prod_4010so6x2",
+    "prod_4011so3n9",
+    "prod_4012so9q4",
+    "prod_4013so4r8",
+    "prod_4014so8v5",
+    "prod_4015so2x7",
+    "prod_4016so7z1",
+    "prod_4017so5b6",
+    "prod_4018so1d3",
+    "prod_4019so6f9",
+    "prod_4020so3h5",
+    "prod_4021so9j2",
+    "prod_4022so4k7",
+    "prod_4023so8m4",
+    "prod_4024so2p8",
+    "prod_4025so5s3",
+    "prod_4026so1t7",
+    "prod_4027so7w5",
 }
 
 NEW_ID_PATTERN = re.compile(r"^prod_(1|2|3|4)[0-9]{3}(el|hw|fu|so)[0-9a-z]{3}$")
@@ -65,8 +141,8 @@ EXPECTED_FIELD_SET = {"name", "brand", "price_brl", "weight_kg", "category", "st
 CATEGORIES = {"electronics", "hardware", "furniture", "software"}
 
 
-def test_catalog_loads_with_exactly_32_entries():
-    assert len(CATALOG) == 32
+def test_catalog_loads_with_exactly_104_entries():
+    assert len(CATALOG) == 104
 
 
 def test_new_id_set_exactly_matches_section_3():
@@ -128,10 +204,10 @@ def test_every_product_has_exact_field_set_and_types():
 def test_per_category_counts_including_legacy():
     counts = Counter(product["category"] for product in CATALOG.values())
     assert dict(counts) == {
-        "electronics": 9,
-        "hardware": 8,
-        "furniture": 6,
-        "software": 9,
+        "electronics": 27,
+        "hardware": 26,
+        "furniture": 24,
+        "software": 27,
     }
 
 
@@ -149,17 +225,17 @@ def test_per_store_counts():
         store for product in CATALOG.values() for store in product["stores"]
     )
     assert dict(counts) == {
-        "china_store": 20,
-        "libre_store": 24,
-        "mara_stores": 24,
+        "china_store": 68,
+        "libre_store": 72,
+        "mara_stores": 72,
     }
 
 
 def test_store_overlap_classes():
     overlap = Counter(len(product["stores"]) for product in CATALOG.values())
-    assert overlap[3] == 12
-    assert overlap[2] == 12
-    assert overlap[1] == 8
+    assert overlap[3] == 36
+    assert overlap[2] == 36
+    assert overlap[1] == 32
     assert set(overlap) == {1, 2, 3}
 
 
@@ -209,6 +285,50 @@ def test_spot_pin_software_exact_dict():
         "name": "Grand Theft Auto VI - PlayStation 5",
         "brand": "Rockstar Games",
         "price_brl": 450.00,
+        "weight_kg": 0.1,
+        "category": "software",
+        "stores": ["china_store", "libre_store", "mara_stores"],
+    }
+
+
+def test_scaleup_first_row_pin_electronics_exact_dict():
+    assert CATALOG["prod_1008el3x9"] == {
+        "name": "Samsung Galaxy S25 256GB",
+        "brand": "Samsung",
+        "price_brl": 3800.00,
+        "weight_kg": 0.2,
+        "category": "electronics",
+        "stores": ["china_store", "libre_store", "mara_stores"],
+    }
+
+
+def test_scaleup_first_row_pin_hardware_exact_dict():
+    assert CATALOG["prod_2009hw6t8"] == {
+        "name": "AMD Ryzen 7 5800X3D Processor",
+        "brand": "AMD",
+        "price_brl": 2400.00,
+        "weight_kg": 0.3,
+        "category": "hardware",
+        "stores": ["china_store", "libre_store", "mara_stores"],
+    }
+
+
+def test_scaleup_first_row_pin_furniture_exact_dict():
+    assert CATALOG["prod_3007fu8x4"] == {
+        "name": "DXRacer Formula Gaming Chair",
+        "brand": "DXRacer",
+        "price_brl": 1400.00,
+        "weight_kg": 17.0,
+        "category": "furniture",
+        "stores": ["china_store", "libre_store", "mara_stores"],
+    }
+
+
+def test_scaleup_first_row_pin_software_exact_dict():
+    assert CATALOG["prod_4010so6x2"] == {
+        "name": "Elden Ring: Shadow of the Erdtree - PlayStation 5",
+        "brand": "Bandai Namco",
+        "price_brl": 350.00,
         "weight_kg": 0.1,
         "category": "software",
         "stores": ["china_store", "libre_store", "mara_stores"],
