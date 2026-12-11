@@ -1,7 +1,7 @@
 # 24 — Phase 4.4c buyer chat front door (working spec)
 
-> **Status: Phase 0 (equivalent-mutant retirement) COMPLETE 2026-12-11;
-> Phase 1 chat spec pending — human approval gate not yet presented.**
+> **Status: Phase 0 + Phase 1 (4.4c-a + 4.4c-b) gauntlet COMPLETE
+> 2026-12-11 (§11); delivery by PR from `slice/4-4c-chat` to `main`.**
 > Authority: ADR 0005 (pinned gates; CRAP < 10; frozen human acceptance
 > before coding; author ≠ reviewer), Plan 12 Phase 4.4, Plan 14 frozen
 > map, Plan 15 role protocol (max 2 loop-backs per cause), Plan 10
@@ -563,3 +563,83 @@ Test gate at exit: PASS (1025 passed, 20 skipped, 1 xfailed). Deferred
 to 4.4c-b: ACC-008/012/013/058/059/060 frozen bindings, production
 `StrandsTurnRunner` construction conformance. Remaining skipped
 chat/state tags after 4.4c-b completes: ACC-015/017/018 (4.1 home).
+
+## 11. Sub-slice 4.4c-b exit + whole-slice record (2026-12-11)
+
+**4.4c-b gauntlet** (loops: coder 1/step-cap n/a; coder
+1/`4.4c-b-runner-buildagent-contract` — profile str `"all"` (never the
+customer dict), `model=None` omits the kwarg, `paid_tools=[]` default
+(free trio owned by `build_agent`); coder 1 FINAL
+(loop #2)/`explicit-default-kwarg-equivalent` — 4 redundant
+`TurnOutcome` kwargs dropped; cleaner 0 (initial + re-check, no
+edits); architect PASS; hardender PASS after loop-back; qa PASS):
+
+- **coder** — production `StrandsTurnRunner` in `turn_runner.py`
+  (lazy `build_agent` composition, benchmarks-grounded call/result
+  shape, commits read back from session agent state, `unsettled=[]`
+  documented residual) + `tests/test_turn_runner.py` fake-factory
+  construction conformance.
+- **hardender** — frozen bindings ACC-008/012/013/058/059/060
+  (`BOUND_ACC_TAGS` += those six only; 002/003 features already bound);
+  root-mirror StrandsTurnRunner/lifecycle section (+34 tests,
+  additions-only; 010/011 supplement-only probes). Mutation
+  clean-cache: 2032 mutants, `survived=4` (the 4 default-kwarg
+  equivalents, BOUNCE with proof) → loop-back #2 → **2023/2023,
+  `survived=0 unchecked=0` PASS**.
+- **qa** (`/review-clean`) — PASS: features 64 passed / 14 skipped
+  (6 new b-ids execute; mandated 14 still skip); public-HTTP probes
+  for 008/012/013/058/059/060 all green; no live LLM/network/KMS.
+
+**Whole-slice ACC coverage.** Bound by this slice (13): ACC-053, 054,
+055, 056, 057, 066 (007), ACC-058, 059, 060, 061 (002), ACC-008, 012,
+013 (003 full legs). Previously bound legs unchanged (001–007, 009,
+010, 011, 014, 016, 019–024, 031–034, 065 buyer; seller/oracle ids in
+conftest). Still skipped (14): ACC-015, 017, 018 (4.1 ledger/Dynamo
+home — chat uses the ledger without claiming these tags), 025, 026,
+028, 046, 048–052, 063, 064 (seller/oracle homes, untouched).
+
+**Principal post-merge aggregate gates** (branch merged `origin/main`
+@ `7022243` — PRs #9 infra-seeding, #10 docs, #12 S0 boto3 — zero path
+overlap, clean ort merge; clean mutants cache;
+`./scripts/gates/check.sh`):
+
+```
+1074 passed, 14 skipped, 1 xfailed        (test gate: PASS)
+Found 28 errors.                          (lint gate: FAIL — unchanged pre-existing count, all outside buyer scope)
+functions checked: 204; at/over CRAP 10: 4 (complexity gate: FAIL — same 4 benchmarks/ functions only; buyer max 9.0)
+Analyzed 41 files, 93 dependencies.       (deps gate: PASS)
+Contracts: 4 kept, 0 broken.
+26 (0.27%) duplicated lines, 3 clones     (duplication gate: PASS)
+2023/2023 killed                          (mutation gate: PASS)
+mutation gate: survived=0 unchecked=0 (detail: scripts/gates/artifacts/mutation.txt)
+===== gate summary =====
+PASS test
+FAIL lint (exit 1)
+FAIL complexity (exit 1)
+PASS deps
+PASS duplication
+PASS mutation
+```
+
+Baseline at `358a3a0` for comparison: test PASS 925 passed; lint FAIL
+28; complexity FAIL 164 checked/4 benchmarks; deps PASS (37 files/72
+deps); duplication PASS 0.32%; mutation FAIL `survived=2`. Slice delta:
++149 passing tests, mutation FAIL→PASS `survived=0 unchecked=0`
+(2023 mutants), deps contracts unchanged, lint/complexity FAILs
+unchanged in kind/count (pre-existing, outside buyer scope — aggregate
+exit therefore nonzero exactly as at baseline; no threshold renegotiated).
+
+Loop ledger (whole slice): Phase 0 — coder 0, cleaner 0, architect
+PASS, hardender 0. 4.4c-a — coder 1/step-cap (closed on principal
+re-run), coder 1/`explicit-default-kwarg-equivalent` (#1), cleaner 0,
+architect PASS, hardender PASS, qa PASS. 4.4c-b — coder
+1/`4.4c-b-runner-buildagent-contract`, coder 1 FINAL
+(#2)/`explicit-default-kwarg-equivalent`, cleaner 0, architect PASS,
+hardender PASS, qa PASS. No cause exceeded 2 loop-backs; no escalation
+was needed.
+
+Residual risks (documented, out of slice): live strands equivalence
+unverified offline (construction conformance only, §7 risk 1); production
+runner `unsettled=[]` mid-call window (§7 risk 2); in-memory stores
+process-local until 4.6 Dynamo (§7 risk 3); fail-closed production auth
+default (no JWKS verifier until 4.6, D6).
