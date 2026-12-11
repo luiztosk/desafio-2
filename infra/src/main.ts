@@ -8,6 +8,12 @@ import {
 import { Construct } from 'constructs';
 import { seedBundleSha256 } from './seed/mapping';
 import { SEED_COUPONS, SEED_PRODUCTS } from './seed/snapshot';
+import { SecretsManagerStack } from './stacks/secrets';
+import { CognitoStack } from './stacks/cognito';
+import { KmsStack } from './stacks/kms';
+import { SellerApiStack } from './stacks/seller-api';
+import { BuyerApiStack } from './stacks/buyer-api';
+import { WebStack } from './stacks/web';
 
 // Deploy is always manual: npx cdk deploy --all (CI/CD never deploys).
 class Challenge2Stack extends Stack {
@@ -62,4 +68,17 @@ class Challenge2Stack extends Stack {
 
 const app = new App({ outdir: 'cdk.out' });
 new Challenge2Stack(app, 'Challenge2Stack');
+const secretsStack = new SecretsManagerStack(app, 'SecretsManagerStack');
+const cognitoStack = new CognitoStack(app, 'CognitoStack');
+const kmsStack = new KmsStack(app, 'KmsStack');
+const sellerApiStack = new SellerApiStack(app, 'SellerApiStack', {
+  sellerAddressSecret: secretsStack.sellerAddressSecret,
+});
+new BuyerApiStack(app, 'BuyerApiStack', {
+  cognitoStack,
+  kmsStack,
+  sellerAddressSecret: secretsStack.sellerAddressSecret,
+  sellerApiUrl: sellerApiStack.apiUrl,
+});
+new WebStack(app, 'WebStack');
 app.synth();
