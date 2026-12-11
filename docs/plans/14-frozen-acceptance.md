@@ -66,6 +66,13 @@ a module does not author its acceptance assertions in the same session).
 from the frozen spec · `P` partial/stub · `M` missing module ·
 `B` blocked on a fixture decision (freeze question).
 
+**Status refresh (2026-12-11, docs-only, on `main` @ `802049f`):** only the
+rows named below were updated — those whose acceptance is now bound by
+execution on `main`, verified against plan exit records (`features/conftest.py`
+`BOUND_ACC_TAGS` for BDD-bound rows; unit-test evidence where noted). Every
+other row is unchanged, even where stale; skipped rows are listed in the
+refresh PR body.
+
 ## Feature → test map
 
 | ID | Scenario (short) | Source | Executable home (Phase 4) | Sub | Status |
@@ -77,12 +84,12 @@ from the frozen spec · `P` partial/stub · `M` missing module ·
 | ACC-005 | Free data sufficient, zero spend | Challenge; 04 §5 | `benchmarks/tests/test_run.py` (create), `apps/buyer-api/tests/test_agent.py` | 4.7/4.4 | P profiles stub |
 | ACC-006 | Blocked paid call still commits once | 03; 05 C.10 | `apps/buyer-api/tests/test_agent.py`, `test_hooks.py` | 4.4 | P paid tools missing |
 | ACC-007 | No commit before exact-model confirmation | 01 flow step 2 | `apps/buyer-api/tests/test_agent.py` | 4.4 | P |
-| ACC-008 | CEP/profile/shipping re-read fresh per task; postal code + profile never in agent state | 02; 05 A.2 | `apps/buyer-api/tests/test_tools.py`, `test_agent.py` | 4.4 | P settings reader missing |
+| ACC-008 | CEP/profile/shipping re-read fresh per task; postal code + profile never in agent state | 02; 05 A.2 | `apps/buyer-api/tests/test_tools.py`, `test_agent.py` | 4.4 | Executed green — full leg bound 2026-12-11 (Plan 24 §11; `BOUND_ACC_TAGS`) |
 | ACC-009 | Missing CEP error, read-only | 02 | `apps/buyer-api/tests/test_tools.py` | 4.4 | U |
 | ACC-010 | Commit locks product/store/coupon across turns | 02; 05 C.2 | `apps/buyer-api/tests/test_tools.py` | 4.4 | U |
 | ACC-011 | `clear_product_lock` keeps history and config | 02 | `apps/buyer-api/tests/test_tools.py` | 4.4 | U |
-| ACC-012 | New session loses lock, config re-injected | 02 | `apps/buyer-api/tests/test_agent.py` | 4.4 | P session wiring |
-| ACC-013 | InvocationState keys, never the cap | 02; 05 B.4/C.3; ADR 0002 | `apps/buyer-api/tests/test_agent.py` | 4.4 | P chat path missing |
+| ACC-012 | New session loses lock, config re-injected | 02 | `apps/buyer-api/tests/test_agent.py` | 4.4 | Executed green — full leg bound 2026-12-11 (Plan 24 §11; `BOUND_ACC_TAGS`) |
+| ACC-013 | InvocationState keys, never the cap | 02; 05 B.4/C.3; ADR 0002 | `apps/buyer-api/tests/test_agent.py` | 4.4 | Executed green — full leg bound 2026-12-11 (Plan 24 §11; `BOUND_ACC_TAGS`) |
 | ACC-014 | First purchase tracked per store | 01; 05 A.2 | `apps/buyer-api/tests/test_tools.py` | 4.4 | U |
 | ACC-015 | Reserve/settle within cap, settle idempotent | 03; 05 C.6 | `packages/shared-python/tests/test_ledger_inmemory.py` | 4.1 | U (+Dynamo M) |
 | ACC-016 | Insufficient cap blocks next call (0.03 spent, 0.02 asked) | Challenge; 03 | `test_ledger_inmemory.py`, `apps/buyer-api/tests/test_hooks.py` | 4.1/4.4 | U (+Dynamo M) |
@@ -100,13 +107,13 @@ from the frozen spec · `P` partial/stub · `M` missing module ·
 | ACC-028 | Empty `X-PAYMENT` treated as unpaid | 09 §3.3 | `apps/seller-api/tests/test_payment_verify.py` | 4.3 | U |
 | ACC-029 | Applicable coupons: PRIMEIRA30 → 180.00 for the cart | 05 C.4.2; 09 §3.3 | `apps/seller-api/tests/test_402_response.py` | 4.3 | P subtotal hardcoded 200 |
 | ACC-030 | Applicable coupons: no match → null, subtotal unchanged | 05 C.4.2 | `apps/seller-api/tests/test_402_response.py` | 4.3 | P subtotal hardcoded 200 |
-| ACC-031 | Signer signs once on matching live terms | 05 A.5; ADR 0003 | `apps/buyer-api/tests/test_signer.py` | 4.4 | U |
-| ACC-032 | Signer refuses amount/asset/network/recipient drift (outline) | 05 A.5; 09 §3.4 | `apps/buyer-api/tests/test_signer.py` | 4.4 | U |
-| ACC-033 | Signer refuses accepts with no exact scheme | 05 A.5 | `apps/buyer-api/tests/test_signer.py` | 4.4 | U |
-| ACC-034 | Mismatch: no charge, reservation released, recorded | 05 A.5 | `apps/buyer-api/tests/test_paid_tools.py` | 4.4 | M paid tools |
+| ACC-031 | Signer signs once on matching live terms | 05 A.5; ADR 0003 | `apps/buyer-api/tests/test_signer.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 23 §10; `BOUND_ACC_TAGS`) |
+| ACC-032 | Signer refuses amount/asset/network/recipient drift (outline) | 05 A.5; 09 §3.4 | `apps/buyer-api/tests/test_signer.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 23 §10; `BOUND_ACC_TAGS`) |
+| ACC-033 | Signer refuses accepts with no exact scheme | 05 A.5 | `apps/buyer-api/tests/test_signer.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 23 §10; `BOUND_ACC_TAGS`) |
+| ACC-034 | Mismatch: no charge, reservation released, recorded | 05 A.5 | `apps/buyer-api/tests/test_paid_tools.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 23 §10; `BOUND_ACC_TAGS`) |
 | ACC-063 | Forged/mismatched payment proofs rejected 402, no resource (outline) | 05 A.5; review fix | `apps/seller-api/tests/test_402_response.py`, `test_payment_verify.py` | 4.3 | M facilitator verification |
 | ACC-064 | Replayed payment proof rejected, no second resource | 05 A.5; review fix | `apps/seller-api/tests/test_402_response.py` | 4.3 | M facilitator verification |
-| ACC-065 | Signer refuses reserved ≠ published (accepts = published) | 05 A.5; ADR 0003; review fix | `apps/buyer-api/tests/test_signer.py` | 4.4 | D signer ignores reserved amount |
+| ACC-065 | Signer refuses reserved ≠ published (accepts = published) | 05 A.5; ADR 0003; review fix | `apps/buyer-api/tests/test_signer.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 23 §10; `BOUND_ACC_TAGS`) |
 | ACC-035 | Oracle pickup, no coupon → 200.00 | 09 §3.1 | `packages/shared-python/tests/test_oracle.py` | 4.1 | U |
 | ACC-036 | First-purchase coupon applies → 180.00 | 09 §3.1 | `packages/shared-python/tests/test_oracle.py` | 4.1 | U |
 | ACC-037 | First-purchase coupon ignored without profile → 200.00 | 09 §3.1 | `packages/shared-python/tests/test_oracle.py` | 4.1 | U |
@@ -121,21 +128,21 @@ from the frozen spec · `P` partial/stub · `M` missing module ·
 | ACC-045 | `OrderCommit` rejects price/shipping/postal fields | 05 C.2/F.1; 09 §3.1 | `packages/shared-python/tests/test_schemas.py` | 4.1 | D currently ignored |
 | ACC-046 | `CaseMetadata` closed keys/values | 05 C.3/C.11 | `test_schemas.py`, `test_cases.py` | 4.1 | U |
 | ACC-047 | `RunResult` requires all fields | 05 C.7 | `packages/shared-python/tests/test_schemas.py` | 4.1 | U |
-| ACC-048 | Evaluator passes on oracle match ≤ 0.01 | 04 §2; 05 C.8 | `benchmarks/tests/test_evaluator.py` (create) | 4.7 | U |
-| ACC-049 | Evaluator fails with no commit | 04 §2 | `benchmarks/tests/test_evaluator.py` (create) | 4.7 | U |
-| ACC-050 | Evaluator fails on price mismatch > 0.01 | 04 §2 | `benchmarks/tests/test_evaluator.py` (create) | 4.7 | U |
-| ACC-051 | 7 cases valid; 5 profiles, `all` = 3 paid tools | 05 C.9/C.11 | `test_cases.py`, `test_profiles.py` | 4.1 | D profiles all empty |
-| ACC-052 | `spend_usdc` from ledger (`cap − remaining`) | 05 C.7/C.8 | `benchmarks/tests/test_run.py` (create) | 4.7 | P wiring stub |
-| ACC-053 | `POST /chat` no token → 401, no run/spend | Challenge; 05 D.3 | `apps/buyer-api/tests/test_chat.py` (create) | 4.4 | M chat app |
-| ACC-054 | `POST /chat` invalid token → 401, no run/spend | Challenge; 09 §3.4 | `apps/buyer-api/tests/test_chat.py` | 4.4 | M chat app |
-| ACC-055 | Authenticated `/chat` turn; backend copies configured per-turn spending | Challenge; 05 D.1 | `apps/buyer-api/tests/test_chat.py` | 4.4 | M chat app |
-| ACC-056 | Panel save requires auth; settings stored per account only | Challenge; 09 §3.4 | `apps/buyer-api/tests/test_chat.py` | 4.4 | M chat app |
-| ACC-057 | `/chat` turn builds invocation state fresh from claims + panel settings | 05 D.1; 09 §3.4 | `apps/buyer-api/tests/test_chat.py` | 4.4 | M chat app |
-| ACC-058 | Many tasks/session, each a fresh per-turn cap | User amend. 2026-12-10 | `test_chat.py`, `test_agent.py` | 4.4 | M session/task lifecycle |
-| ACC-059 | Clarification-ending turn releases held reservations | User amend.; ACC-007 canonical | `apps/buyer-api/tests/test_agent.py` | 4.4 | M session/task lifecycle |
-| ACC-060 | Panel spending change applies from next task only (canonical) | User amend. 2026-12-10 | `test_chat.py`, `test_hooks.py` | 4.4 | M config panel/settings |
-| ACC-061 | Panel postal code + spending persist per account across sessions | User amend. 2026-12-10 | `test_chat.py`, `apps/buyer-api/tests/test_tools.py` | 4.4 | M settings store |
-| ACC-066 | Cross-account session/settings access denied (403, no reveal) | Challenge access; review fix | `apps/buyer-api/tests/test_chat.py` | 4.4 | M chat app |
+| ACC-048 | Evaluator passes on oracle match ≤ 0.01 | 04 §2; 05 C.8 | `benchmarks/tests/test_evaluator.py` (create) | 4.7 | Unit-bound — executed green (Plans 22/26 §10); BDD tag not in `BOUND_ACC_TAGS` yet |
+| ACC-049 | Evaluator fails with no commit | 04 §2 | `benchmarks/tests/test_evaluator.py` (create) | 4.7 | Unit-bound — executed green (Plans 22/26 §10); BDD tag not in `BOUND_ACC_TAGS` yet |
+| ACC-050 | Evaluator fails on price mismatch > 0.01 | 04 §2 | `benchmarks/tests/test_evaluator.py` (create) | 4.7 | Unit-bound — executed green (Plans 22/26 §10); BDD tag not in `BOUND_ACC_TAGS` yet |
+| ACC-051 | 7 cases valid; 5 profiles, `all` = 3 paid tools | 05 C.9/C.11 | `test_cases.py`, `test_profiles.py` | 4.1 | Unit-bound — exact 5-profile identity pinned, leg-5 xfail removed (Plan 26 §10); BDD tag not bound; Plan 14-home `test_cases.py`/`test_profiles.py` still pending |
+| ACC-052 | `spend_usdc` from ledger (`cap − remaining`) | 05 C.7/C.8 | `benchmarks/tests/test_run.py` (create) | 4.7 | Unit-bound — legs A–D executed green (Plan 26 §10); BDD tag not in `BOUND_ACC_TAGS` yet |
+| ACC-053 | `POST /chat` no token → 401, no run/spend | Challenge; 05 D.3 | `apps/buyer-api/tests/test_chat.py` (create) | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §10; `BOUND_ACC_TAGS`) |
+| ACC-054 | `POST /chat` invalid token → 401, no run/spend | Challenge; 09 §3.4 | `apps/buyer-api/tests/test_chat.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §10; `BOUND_ACC_TAGS`) |
+| ACC-055 | Authenticated `/chat` turn; backend copies configured per-turn spending | Challenge; 05 D.1 | `apps/buyer-api/tests/test_chat.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §10; `BOUND_ACC_TAGS`) |
+| ACC-056 | Panel save requires auth; settings stored per account only | Challenge; 09 §3.4 | `apps/buyer-api/tests/test_chat.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §10; `BOUND_ACC_TAGS`) |
+| ACC-057 | `/chat` turn builds invocation state fresh from claims + panel settings | 05 D.1; 09 §3.4 | `apps/buyer-api/tests/test_chat.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §10; `BOUND_ACC_TAGS`) |
+| ACC-058 | Many tasks/session, each a fresh per-turn cap | User amend. 2026-12-10 | `test_chat.py`, `test_agent.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §11; `BOUND_ACC_TAGS`) |
+| ACC-059 | Clarification-ending turn releases held reservations | User amend.; ACC-007 canonical | `apps/buyer-api/tests/test_agent.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §11; `BOUND_ACC_TAGS`) |
+| ACC-060 | Panel spending change applies from next task only (canonical) | User amend. 2026-12-10 | `test_chat.py`, `test_hooks.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §11; `BOUND_ACC_TAGS`) |
+| ACC-061 | Panel postal code + spending persist per account across sessions | User amend. 2026-12-10 | `test_chat.py`, `apps/buyer-api/tests/test_tools.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §10; `BOUND_ACC_TAGS`) |
+| ACC-066 | Cross-account session/settings access denied (403, no reveal) | Challenge access; review fix | `apps/buyer-api/tests/test_chat.py` | 4.4 | Executed green — bound 2026-12-11 (Plan 24 §10; `BOUND_ACC_TAGS`) |
 
 Missing-module legs behind the map: `DynamoLedger` (plan 08 §2.1, subphase 4.1;
 ACC-015…ACC-019 get a moto-backed leg in `test_ledger_dynamo.py`), the three

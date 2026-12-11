@@ -6,6 +6,7 @@ price/shipping/postal extras) and ACC-047 (RunResult requires all fields).
 
 import pytest
 from pydantic import ValidationError
+
 from shared_python.schemas import OrderCommit, RunResult
 
 # --- ACC-044: OrderCommit accepts only store/product_id/optional coupon ---
