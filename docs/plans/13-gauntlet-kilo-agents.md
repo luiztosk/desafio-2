@@ -55,7 +55,7 @@ inputs/outputs, forbidden actions, handoff format. Detail lives in gates.
 
 | File | Mode | Steps | Owns (exclusive) | May edit | May run (bash) | Must not |
 |---|---|---|---|---|---|---|
-| `.kilo/agent/gauntlet_main.md` (principal) | `primary` | 40 | sequencing, loop counting, handoffs, escalation | `docs/plans/**` (handoff notes only) | `git status/diff/log`, invoke `/gates` evidence | write feature code; review own diff; skip gates |
+| `.kilo/agent/gauntlet_main.md` (principal) | `primary` | 120 | sequencing, loop counting, handoffs, escalation | `docs/plans/**` (handoff notes only) | `git status/diff/log`, invoke `/gates` evidence | write feature code; review own diff; skip gates |
 | `.kilo/agent/gauntlet_specifier.md` | `all` | 15 | working spec from a human goal; proposes Gherkin deltas | `docs/plans/**`, proposed `features/**` marked draft | read-only (`git status/diff`) | code; edit frozen acceptance without human freeze (§4) |
 | `.kilo/agent/gauntlet_coder.md` | `subagent` | 25 | implementation + focused unit tests (test behavior) | `apps/**`, `packages/**`, `benchmarks/**` | package tests/lint for touched scope only | **mutation, CRAP, duplication, dependency checks** (denied) |
 | `.kilo/agent/gauntlet_cleaner.md` | `subagent` | 15 | duplication < threshold, dead code, size/complexity cleanup | same tree as coder, behavior-preserving only | duplication + lint tools | change behavior; touch tests' assertions; run mutation |
@@ -66,6 +66,7 @@ inputs/outputs, forbidden actions, handoff format. Detail lives in gates.
 Notes:
 
 - Name `gauntlet_hardender` keeps the SwarmForge spelling `hardender` verbatim.
+- `gauntlet_main` steps raised 40 -> 120 by human decision 2026-12-11 after repeated cap hits.
 
 ### 2.1 Source prompts to pull first (Phase 3 prerequisite)
 

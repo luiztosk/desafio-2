@@ -1,7 +1,7 @@
 ---
 description: Gauntlet principal — sequences the six-pack roles, counts loop-backs, collects handoffs, escalates to the human. Never writes feature code or reviews its own diff.
 mode: primary
-steps: 40
+steps: 120
 permission:
   edit:
     "apps/**": deny

@@ -130,7 +130,7 @@ check("kilo.json global defaults: bash=ask, edit *=ask (plan 13 §3)",
 
 # --- 2. agent cast parse + shape --------------------------------------------
 expected = {
-    "gauntlet_main": ("primary", 40), "gauntlet_specifier": ("all", 15),
+    "gauntlet_main": ("primary", 120), "gauntlet_specifier": ("all", 15),
     "gauntlet_coder": ("subagent", 25), "gauntlet_cleaner": ("subagent", 15),
     "gauntlet_architect": ("subagent", 10), "gauntlet_hardender": ("subagent", 60),
     "gauntlet_qa": ("subagent", 15),

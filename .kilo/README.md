@@ -100,7 +100,7 @@ permission:
 
 | Agent | Mode / steps | Owns exclusively | Edits |
 |---|---|---|---|
-| `gauntlet_main` | primary / 40 | sequencing, loop counting, handoffs, `/gates` evidence | `docs/plans/**` |
+| `gauntlet_main` | primary / 120 | sequencing, loop counting, handoffs, `/gates` evidence | `docs/plans/**` |
 | `gauntlet_specifier` | all / 15 | working specs, proposed Gherkin deltas for human freeze | `docs/plans/**`; `features/**` = ask (human gate) |
 | `gauntlet_coder` | subagent / 25 | implementation + focused unit tests (TDD) | code trees + `tests/**` |
 | `gauntlet_cleaner` | subagent / 15 | duplication, dead code, CRAP/size (behavior-preserving) | coder tree |
