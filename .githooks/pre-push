@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Block direct pushes to main (desafio-2). Integration is PR-only now that
+# multiple Agent Manager sessions work in parallel (docs/plans/19 §1).
+# GitHub branch protection/rulesets require GitHub Pro for private repos
+# (403 on 2026-12-11), so this local hook is the enforcement layer. It is
+# wired via `git config core.hooksPath .githooks` (shared by all worktrees
+# of this clone). Bypassable with --no-verify by a determined human — that
+# is acceptable for a solo repo; agents are instructed never to push main.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "pre-push: direct push to main is blocked (PR-only workflow, Plan 19)." >&2
+    echo "pre-push: push your branch and open a PR against main instead." >&2
+    exit 1
+  fi
+done
+exit 0

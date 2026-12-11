@@ -24,6 +24,17 @@
   or coordinator reviews diff + raw `/gates` output (author ≠ reviewer,
   clean context) and merges; the coordinator then re-runs
   `./scripts/gates/check.sh` on `main` and records the result.
+- **Push-to-main guard (2026-12-11):** GitHub branch
+  protection/rulesets return 403 on this private repo (free plan —
+  "Upgrade to GitHub Pro or make this repository public"), so
+  enforcement is a versioned local hook instead:
+  `.githooks/pre-push` rejects any push whose remote ref is
+  `refs/heads/main`, wired by `git config core.hooksPath .githooks`
+  (repo-shared config, so all worktrees of this clone inherit it).
+  Verified by probe: empty commit push to `main` rejected, branch
+  dry-run push allowed. Limits: per-clone and bypassable via
+  `--no-verify` — defense in depth for agents, not a server guarantee.
+  Revisit with real branch protection if the repo goes public or Pro.
 
 ## 2. Which tasks are appropriate to spawn in parallel
 
