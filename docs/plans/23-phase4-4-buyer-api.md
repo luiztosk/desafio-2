@@ -738,3 +738,23 @@ mutation FAIL `survived=2 unchecked=0` — the 25 pre-existing
 `in_memory_ledger` survivors are gone (ledger hardening merged), leaving
 exactly the 2 documented buyer equivalents (`httpx_13`, `normalize_42`),
 disposition unchanged.
+
+## 13. Equivalent-mutant acceptance (human decision 2026-12-11)
+
+The two remaining buyer mutation survivors are accepted as equivalent
+mutants (adjudicated by `gauntlet_hardender` rounds 1–3, §10; QA PASS
+both slices):
+
+- `buyer_api.paid.xǁHttpxSellerTransportǁrequest__mutmut_13` — the
+  `except`-branch `body = None` → `""` mutation collapses at the sole
+  downstream `isinstance(body, dict)` guard; no observable seam differs.
+- `buyer_api.paid.x__normalize_entry__mutmut_42` — the object-branch
+  `get` lambda's hardcoded `None` default is identical at every reachable
+  call site (all pass no explicit default); no observable seam differs.
+
+Explicit consequence: merging PR #6 moves main's mutation gate from
+PASS (`survived=0 unchecked=0`, Plan 20 §7) to FAIL scoped to exactly
+these 2 documented equivalents (`survived=2 unchecked=0`), until/unless
+a future behavior-identical refactor slice removes them (ledger Plan 20
+§7 precedent). The human accepted the merge as-is on 2026-12-11
+("document the matter and merge"); no gate threshold text was changed.
