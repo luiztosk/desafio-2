@@ -29,6 +29,7 @@ from pytest_bdd.scenario import _execute_scenario
 for _module_name, _fixture_name in (
     ("oracle_steps", "oracle_ctx"),
     ("seller_steps", "seller_ctx"),
+    ("buyer_steps", "buyer_ctx"),
 ):
     _STEPS_PATH = Path(__file__).parent / "steps" / f"{_module_name}.py"
     _spec = importlib.util.spec_from_file_location(_module_name, _STEPS_PATH)
@@ -44,9 +45,31 @@ del _module_name, _fixture_name
 
 # ACC ids bound by execution in this slice (Plan 16 section 5/7 scope).
 BOUND_ACC_TAGS = {
+    "ACC-001",
+    "ACC-002",
+    "ACC-003",
+    "ACC-004",
+    "ACC-005",
+    "ACC-006",
+    "ACC-007",
+    "ACC-009",
+    "ACC-010",
+    "ACC-011",
+    "ACC-014",
+    "ACC-016",
+    "ACC-019",
+    "ACC-020",
+    "ACC-021",
+    "ACC-022",
+    "ACC-023",
+    "ACC-024",
     "ACC-027",
     "ACC-029",
     "ACC-030",
+    "ACC-031",
+    "ACC-032",
+    "ACC-033",
+    "ACC-034",
     "ACC-035",
     "ACC-036",
     "ACC-037",
@@ -60,10 +83,20 @@ BOUND_ACC_TAGS = {
     "ACC-045",
     "ACC-047",
     "ACC-062",
+    "ACC-065",
 }
 ORACLE_FEATURE = "006-oracle_commit_and_evaluation.feature"
 SELLER_FEATURE = "005-x402_seller_and_signer.feature"
-BOUND_FEATURES = {ORACLE_FEATURE, SELLER_FEATURE}
+SPEND_CAP_FEATURE = "004-spend_cap.feature"
+CHECKOUT_FLOW_FEATURE = "001-checkout_flow.feature"
+STATE_CONTEXT_FEATURE = "003-state_and_context.feature"
+BOUND_FEATURES = {
+    ORACLE_FEATURE,
+    SELLER_FEATURE,
+    SPEND_CAP_FEATURE,
+    CHECKOUT_FLOW_FEATURE,
+    STATE_CONTEXT_FEATURE,
+}
 SKIP_REASON = (
     "Plan 16 pilot slice (sub-slice 4.1b) scope: {acc} is not bound in this "
     "slice; scenario kept and skipped until its slice lands its bindings "

@@ -5,17 +5,18 @@ JWKS are fetched from Cognito and cached; here the verifier is pluggable so
 the function can be unit-tested without AWS.
 """
 
-import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
-import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from shared_python.schemas import InvocationState
 
-
 bearer_scheme = HTTPBearer(auto_error=False)
+
+# Module-level singletons for FastAPI Depends defaults (ruff B008).
+_CREDENTIALS_DEPENDS = Depends(bearer_scheme)
 
 
 class CognitoAuthorizer:
@@ -43,7 +44,9 @@ class CognitoAuthorizer:
         # Requires network access to Cognito; kept out of the hot path here.
         raise NotImplementedError("Wire a real Cognito JWKS verifier for production.")
 
-    def __call__(self, credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)) -> dict[str, Any]:
+    def __call__(
+        self, credentials: HTTPAuthorizationCredentials = _CREDENTIALS_DEPENDS
+    ) -> dict[str, Any]:
         if credentials is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -52,7 +55,7 @@ class CognitoAuthorizer:
             )
         try:
             claims = self._verify(credentials.credentials)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=f"Invalid token: {exc}",
@@ -61,7 +64,10 @@ class CognitoAuthorizer:
         return claims
 
 
-def require_auth(claims: dict[str, Any] = Depends(CognitoAuthorizer("", "", ""))) -> dict[str, Any]:
+_AUTH_DEPENDS = Depends(CognitoAuthorizer("", "", ""))
+
+
+def require_auth(claims: dict[str, Any] = _AUTH_DEPENDS) -> dict[str, Any]:
     """FastAPI dependency: returns Cognito claims or raises 401."""
     return claims
 

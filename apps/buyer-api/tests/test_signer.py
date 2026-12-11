@@ -1,0 +1,191 @@
+"""Signer three-way check (ACC-031/032/033/065) — Plan 19 §2.1/§5.
+
+Every mismatch path asserts the KMS call count stayed at zero: a signer
+that verifies after (or instead of) refusing would be caught here.
+"""
+
+from decimal import Decimal
+
+import pytest
+from conftest import TEST_PAYER, TEST_SELLER
+from x402.http import decode_payment_signature_header
+
+from buyer_api.signer import PriceMismatchError, amount_smallest_unit
+
+
+def accepts(**overrides):
+    """One canonical exact entry for shipping_quotes (published 0.02)."""
+    entry = {
+        "scheme": "exact",
+        "amount": "20000",
+        "asset": "USDC",
+        "network": "eip155:84532",
+        "pay_to": TEST_SELLER,
+    }
+    entry.update(overrides)
+    return [entry]
+
+
+# ---------------------------------------------------------------------------
+# ACC-031: match -> verify passes, KMS called exactly once, proof decodes
+# ---------------------------------------------------------------------------
+def test_acc031_verify_passes_without_signing(signer, fake_kms):
+    matched = signer.verify_accepts("shipping_quotes", Decimal("0.02"), accepts())
+    assert matched["pay_to"] == TEST_SELLER
+    assert matched["amount"] == "20000"
+    assert fake_kms.calls == 0
+
+
+def test_acc031_signs_exactly_once_on_match(signer, fake_kms):
+    proof = signer.build_x402_header(
+        "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+    )
+    assert fake_kms.calls == 1
+    assert proof
+    decoded = decode_payment_signature_header(proof)
+    assert decoded.accepted.pay_to == TEST_SELLER
+    assert decoded.accepted.amount == "20000"
+    assert decoded.accepted.asset == "USDC"
+    assert decoded.accepted.network == "eip155:84532"
+    # The KMS signature travels as the payload signature (probe: round-trips).
+    assert len(decoded.payload["signature"]) == 64
+
+
+def test_reserved_float_is_converted_via_str(signer, fake_kms):
+    # Decimal(0.02) != Decimal("0.02") in binary; float input must still pass.
+    proof = signer.build_x402_header(
+        "shipping_quotes", 0.02, accepts(), payer=TEST_PAYER
+    )
+    assert proof
+    assert fake_kms.calls == 1
+
+
+# ---------------------------------------------------------------------------
+# ACC-032 x4: each drifted field refuses before signing
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("overrides", "needle"),
+    [
+        ({"amount": "99999"}, "amount"),
+        ({"asset": "DAI"}, "asset"),
+        ({"network": "eip155:1"}, "network"),
+        ({"pay_to": "0x" + "99" * 20}, "pay_to"),
+    ],
+)
+def test_acc032_refuses_field_drift(signer, fake_kms, overrides, needle):
+    with pytest.raises(PriceMismatchError) as excinfo:
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), accepts(**overrides), payer=TEST_PAYER
+        )
+    assert needle in str(excinfo.value).lower()
+    assert fake_kms.calls == 0
+
+
+def test_signer_is_strict_pay_to_camelcase_is_boundarys_job(signer, fake_kms):
+    # Canonical dicts use pay_to (paid.py normalization maps seller payTo).
+    # A payTo-only entry must NOT be accepted by the signer core itself.
+    entry = accepts()[0]
+    entry["payTo"] = entry.pop("pay_to")
+    with pytest.raises(PriceMismatchError):
+        signer.verify_accepts("shipping_quotes", Decimal("0.02"), [entry])
+    assert fake_kms.calls == 0
+
+
+# ---------------------------------------------------------------------------
+# ACC-033: no exact-scheme entry -> refuse, no KMS call
+# ---------------------------------------------------------------------------
+def test_acc033_no_exact_entry_refuses(signer, fake_kms):
+    with pytest.raises(PriceMismatchError):
+        signer.verify_accepts(
+            "shipping_quotes", Decimal("0.02"), accepts(scheme="upto")
+        )
+    assert fake_kms.calls == 0
+
+
+def test_acc033_empty_accepts_refuses(signer, fake_kms):
+    with pytest.raises(PriceMismatchError):
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), [], payer=TEST_PAYER
+        )
+    assert fake_kms.calls == 0
+
+
+# ---------------------------------------------------------------------------
+# ACC-065: reserved != published refuses even when accepts == published
+# ---------------------------------------------------------------------------
+def test_acc065_reserved_differs_from_published_refuses(signer, fake_kms):
+    with pytest.raises(PriceMismatchError) as excinfo:
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.03"), accepts(), payer=TEST_PAYER
+        )
+    assert "reserved" in str(excinfo.value).lower()
+    assert fake_kms.calls == 0
+
+
+# ---------------------------------------------------------------------------
+# Search semantics (D5): first FULLY matching exact entry wins
+# ---------------------------------------------------------------------------
+def test_second_exact_entry_matches(signer, fake_kms):
+    entries = accepts(amount="99999") + accepts()
+    matched = signer.verify_accepts("shipping_quotes", Decimal("0.02"), entries)
+    assert matched["amount"] == "20000"
+    proof = signer.build_x402_header(
+        "shipping_quotes", Decimal("0.02"), entries, payer=TEST_PAYER
+    )
+    assert proof
+    assert fake_kms.calls == 1
+
+
+def test_no_match_diagnostic_from_first_exact_first_field(signer, fake_kms):
+    # First exact entry's first mismatching field (amount wins over asset);
+    # a later entry matching on amount must not change the diagnostic.
+    entries = accepts(amount="99999", asset="DAI") + accepts(asset="DAI")
+    with pytest.raises(PriceMismatchError) as excinfo:
+        signer.verify_accepts("shipping_quotes", Decimal("0.02"), entries)
+    message = str(excinfo.value).lower()
+    assert "amount" in message
+    assert "asset" not in message
+    assert fake_kms.calls == 0
+
+
+def test_non_exact_entries_are_skipped_not_fatal(signer, fake_kms):
+    entries = accepts(scheme="upto", amount="1") + accepts()
+    matched = signer.verify_accepts("shipping_quotes", Decimal("0.02"), entries)
+    assert matched["amount"] == "20000"
+    assert fake_kms.calls == 0
+
+
+# ---------------------------------------------------------------------------
+# Unknown tool / amount formatting
+# ---------------------------------------------------------------------------
+def test_unknown_tool_refuses_before_search(signer, fake_kms):
+    with pytest.raises(PriceMismatchError):
+        signer.verify_accepts("no_such_tool", Decimal("0.02"), accepts())
+    with pytest.raises(PriceMismatchError):
+        signer.build_x402_header("no_such_tool", Decimal("0.02"), accepts(), TEST_PAYER)
+    assert fake_kms.calls == 0
+
+
+@pytest.mark.parametrize(
+    ("tool", "price", "amount"),
+    [
+        ("aggregator_coupons", Decimal("0.01"), "10000"),
+        ("store_applicable_coupons", Decimal("0.03"), "30000"),
+        ("shipping_quotes", Decimal("0.02"), "20000"),
+    ],
+)
+def test_amount_formatting_per_tool(signer, fake_kms, tool, price, amount):
+    assert amount_smallest_unit(price) == amount
+    entries = [
+        {
+            "scheme": "exact",
+            "amount": amount,
+            "asset": "USDC",
+            "network": "eip155:84532",
+            "pay_to": TEST_SELLER,
+        }
+    ]
+    proof = signer.build_x402_header(tool, price, entries, payer=TEST_PAYER)
+    decoded = decode_payment_signature_header(proof)
+    assert decoded.accepted.amount == amount
+    assert fake_kms.calls == 1

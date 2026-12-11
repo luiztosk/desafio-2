@@ -22,6 +22,7 @@ dev = [
     "shared-python",
     "sim-data",
     "seller-api",
+    "buyer-api",
 ]
 
 [tool.uv.workspace]
@@ -29,12 +30,14 @@ members = [
     "packages/shared-python",
     "packages/sim-data",
     "apps/seller-api",
+    "apps/buyer-api",
 ]
 
 [tool.uv.sources]
 shared-python = { workspace = true }
 sim-data = { workspace = true }
 seller-api = { workspace = true }
+buyer-api = { workspace = true }
 
 [tool.coverage.run]
 branch = true
@@ -72,14 +75,15 @@ source_paths = [
     "src/shared_python",
     "src/sim_data",
     "src/seller_api",
+    "src/buyer_api",
 ]
 runner = "python -m pytest -q"
 
 # ADR 0004 dependency contracts in the root environment. shared_python,
-# sim_data and seller_api are workspace members installed in the root env;
-# buyer_api is not a workspace member yet (its contract arrives in 4.4).
+# sim_data, seller_api and buyer_api are workspace members installed in the
+# root env (buyer_api joins in Plan 19 slice 4.4a S0).
 [tool.importlinter]
-root_packages = ["shared_python", "sim_data", "seller_api"]
+root_packages = ["shared_python", "sim_data", "seller_api", "buyer_api"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -99,3 +103,9 @@ name = "seller-api must not import buyer-api"
 type = "forbidden"
 source_modules = ["seller_api"]
 forbidden_modules = ["buyer_api"]
+
+[[tool.importlinter.contracts]]
+name = "buyer-api talks to the seller over HTTP only"
+type = "forbidden"
+source_modules = ["buyer_api"]
+forbidden_modules = ["seller_api", "sim_data"]

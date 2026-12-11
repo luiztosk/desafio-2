@@ -1,95 +1,180 @@
-"""BudgetGuard HookProvider — deterministic spend cap enforcement.
+"""BudgetGuard (Plan 19 §2.4): strands-free core + lazy strands adapter.
 
-Enforces three limits at three different points (§A.3 of plan 05):
-  - Platform quota      -> BeforeInvocationEvent  (reads usage_limits from invocation_state)
-  - Task spend cap      -> BeforeToolCallEvent    (reads cap from DynamoDB task-ledger by task_id)
-  - 402 terms           -> x402 signer (buyer side, after 402 response, before kms:Sign)
+Split in two layers:
 
-The cap is NEVER read from invocation_state or chat args. It is loaded by the
-hook from the ledger using task_id. This is the structural guarantee that
-only the backend controls the cap.
+- ``BudgetGuardCore`` — deterministic, strands-free spend-cap logic. This
+  is the tested surface for ACC-016/019/020/021/022/023/024 buyer legs:
+  ``check_quota`` (platform credits), ``reserve_for`` (task cap via the
+  ledger only — never from invocation state), ``settle_for``.
+- ``BudgetGuard`` (strands) — a thin adapter built lazily via
+  ``create_budget_guard`` / module ``__getattr__`` so importing this
+  module never imports ``strands``. It maps core results to hook events
+  (``event.cancel`` / ``event.cancel_tool = json.dumps(blocked)``).
+
+The cap is NEVER read from invocation_state or chat args. It is loaded
+from the ledger by ``task_id`` (executed by ``ledger.reserve`` here).
 """
 
+import json
 from decimal import Decimal
 from typing import Any
 
-from strands.hooks import HookProvider, HookRegistry
-from strands.hooks.events import (
-    AfterToolCallEvent,
-    BeforeInvocationEvent,
-    BeforeToolCallEvent,
-)
-
-# Published prices from the seller's free GET /offers endpoint.
-# Used by the hook to RESERVE before the call. The live 402 `accepts` payload
-# is compared against these by the buyer's x402 signer (§A.5).
+# Published prices from the seller's free GET /offers endpoint (D3: the
+# buyer's single gate-path source). Used by the guard to RESERVE before
+# the call; the live 402 ``accepts`` payload is compared against these by
+# the buyer's x402 signer (Plan 19 §2.1).
 TOOL_PRICES_USDC: dict[str, Decimal] = {
     "aggregator_coupons": Decimal("0.01"),
     "store_applicable_coupons": Decimal("0.03"),
     "shipping_quotes": Decimal("0.02"),
 }
 
+QUOTA_CANCEL_REASON = "Monthly usage limit reached. Update limits in User Details."
 
-class BudgetGuard(HookProvider):
-    """Deterministic spend cap. Never reads the cap from chat or tool args."""
 
-    def __init__(self, ledger) -> None:
+class BudgetGuardCore:
+    """Strands-free budget logic over a ``shared_python.Ledger``."""
+
+    def __init__(self, ledger: Any) -> None:
         self.ledger = ledger
-
-    def register_hooks(self, registry: HookRegistry) -> None:
-        registry.add_callback(BeforeInvocationEvent, self.check_quota)
-        registry.add_callback(BeforeToolCallEvent, self.check_and_reserve)
-        registry.add_callback(AfterToolCallEvent, self.settle_or_release)
 
     # --- invocation-level quota (monthly credits) -------------------------
 
-    def check_quota(self, event: BeforeInvocationEvent) -> None:
-        limits = event.invocation_state.get("usage_limits", {})
-        if int(limits.get("remaining_credits", 0)) <= 0:
-            event.cancel = (
-                "Monthly usage limit reached. Update limits in User Details."
-            )
+    def check_quota(self, invocation_state: dict[str, Any] | None) -> str | None:
+        """Return a cancel reason when platform credits are exhausted."""
+        limits = (invocation_state or {}).get("usage_limits") or {}
+        try:
+            remaining_credits = int(limits.get("remaining_credits", 0))
+        except (TypeError, ValueError):
+            remaining_credits = 0
+        if remaining_credits <= 0:
+            return QUOTA_CANCEL_REASON
+        return None
 
     # --- per-tool task spend cap ------------------------------------------
 
-    def check_and_reserve(self, event: BeforeToolCallEvent) -> None:
-        name = event.tool_use["name"]
-        price = TOOL_PRICES_USDC.get(name)
+    def reserve_for(
+        self, tool_name: str, task_id: str, tool_use_id: str
+    ) -> dict[str, Any]:
+        """Reserve the published price for a paid tool; free tools are no-ops.
+
+        Returns ``{"reserved": True, "price": <float|None>, "remaining": ...}``
+        on success, or the exact structured blocked dict
+        ``{"blocked": "budget", "tool": name, "required": float,
+        "remaining": float}`` (ACC-021). Free tools (price ``None``) make
+        NO ledger call (ACC-023). The cap itself is read only inside
+        ``ledger.reserve`` by ``task_id`` (ACC-024) — no claimed cap from
+        invocation state or chat args can influence this path.
+        """
+        price = TOOL_PRICES_USDC.get(tool_name)
         if price is None:
-            return  # free tool, nothing to reserve
-
-        task_id = event.invocation_state["task_id"]
-        tool_use_id = event.tool_use["toolUseId"]
-
+            return {"reserved": True, "price": None, "remaining": None}
         ok, remaining = self.ledger.reserve(
             task_id=task_id,
             tool_use_id=tool_use_id,
             amount=float(price),
         )
         if not ok:
-            # Error tool result -> model sees it and can adapt.
-            event.cancel_tool = (
-                '{"blocked":"budget","tool":"'
-                + name
-                + '","required":'
-                + str(price)
-                + ',"remaining":'
-                + f"{remaining:.3f}"
-                + "}"
-            )
+            return {
+                "blocked": "budget",
+                "tool": tool_name,
+                "required": float(price),
+                "remaining": float(remaining),
+            }
+        return {"reserved": True, "price": float(price), "remaining": float(remaining)}
 
     # --- settle or release after the call ---------------------------------
 
-    def settle_or_release(self, event: AfterToolCallEvent) -> None:
-        name = event.tool_use["name"]
-        if name not in TOOL_PRICES_USDC:
+    def settle_for(
+        self,
+        tool_name: str,
+        task_id: str,
+        tool_use_id: str,
+        success: bool,
+        was_cancelled: bool = False,
+    ) -> None:
+        """Delegate to ``ledger.settle``; no-op for free tools (ACC-019/023).
+
+        The ledger is idempotent on ``tool_use_id``: a second settle for
+        the same id changes nothing.
+        """
+        if tool_name not in TOOL_PRICES_USDC:
             return
-        # duration is None when a BeforeToolCallEvent hook cancelled the call.
-        was_cancelled = event.duration is None
-        success = event.exception is None and not was_cancelled
         self.ledger.settle(
-            task_id=event.invocation_state["task_id"],
-            tool_use_id=event.tool_use["toolUseId"],
+            task_id=task_id,
+            tool_use_id=tool_use_id,
             success=success,
             was_cancelled=was_cancelled,
         )
+
+
+# ---------------------------------------------------------------------------
+# Strands adapter (lazy): importing this module never imports strands.
+# ---------------------------------------------------------------------------
+_budget_guard_class: type | None = None
+
+
+def _make_budget_guard_class() -> type:
+    global _budget_guard_class
+    if _budget_guard_class is not None:
+        return _budget_guard_class
+    from strands.hooks import HookProvider, HookRegistry  # lazy (D7)
+    from strands.hooks.events import (
+        AfterToolCallEvent,
+        BeforeInvocationEvent,
+        BeforeToolCallEvent,
+    )
+
+    class BudgetGuard(HookProvider):
+        """Thin strands adapter over ``BudgetGuardCore`` (no cap logic here)."""
+
+        def __init__(self, ledger: Any) -> None:
+            self.ledger = ledger
+            self.core = BudgetGuardCore(ledger)
+
+        def register_hooks(self, registry: HookRegistry) -> None:
+            registry.add_callback(BeforeInvocationEvent, self.check_quota)
+            registry.add_callback(BeforeToolCallEvent, self.check_and_reserve)
+            registry.add_callback(AfterToolCallEvent, self.settle_or_release)
+
+        def check_quota(self, event: BeforeInvocationEvent) -> None:
+            reason = self.core.check_quota(event.invocation_state)
+            if reason is not None:
+                event.cancel = reason
+
+        def check_and_reserve(self, event: BeforeToolCallEvent) -> None:
+            result = self.core.reserve_for(
+                event.tool_use["name"],
+                event.invocation_state["task_id"],
+                event.tool_use["toolUseId"],
+            )
+            if "blocked" in result:
+                # json.dumps(blocked) — same fields, model-visible (Plan 19 §2.4).
+                event.cancel_tool = json.dumps(result)
+
+        def settle_or_release(self, event: AfterToolCallEvent) -> None:
+            was_cancelled = event.duration is None
+            success = event.exception is None and not was_cancelled
+            self.core.settle_for(
+                event.tool_use["name"],
+                event.invocation_state["task_id"],
+                event.tool_use["toolUseId"],
+                success=success,
+                was_cancelled=was_cancelled,
+            )
+
+    _budget_guard_class = BudgetGuard
+    return BudgetGuard
+
+
+def create_budget_guard(ledger: Any) -> Any:
+    """Build the strands ``BudgetGuard`` adapter (imports strands lazily)."""
+    return _make_budget_guard_class()(ledger)
+
+
+def __getattr__(name: str) -> Any:
+    # PEP 562 lazy export: `from buyer_api.hooks import BudgetGuard`
+    # imports strands only when the adapter is actually accessed.
+    if name == "BudgetGuard":
+        return _make_budget_guard_class()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
