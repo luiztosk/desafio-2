@@ -481,3 +481,71 @@ risks: R1 ambient env · R2 first-op failures · R4 forgotten env (see §9)
   `origin/main` + re-run gates if main advanced.
 
 Loop ledger: specifier 0 loops. No cause looped.
+
+## 12. Exit record (2026-12-11, gauntlet complete; delivery by PR)
+
+Sequence: specifier → human gate (§11) → coder → cleaner → architect →
+hardender → qa (clean context, diff + raw gates + frozen ids only) →
+PASS. Loops per cause: coder 1/step-cap (closed on delivery; principal
+re-ran the pending post-format scoped suite: 74 passed + 14 mirror,
+ruff clean); cleaner 1/step-cap + 1 real finding (CRAP: pre-split
+`_resolve_ledger` measured CRAP 10.0 at cc=10 — at the <10 ceiling
+regardless of coverage — fixed behavior-preserving in-role by splitting
+client acquisition into `_dynamo_client_for`; pinned `_resolve_ledger`
+name/signature/behavior retained; principal verified post-edit: CRAP
+7.0 / 4.0 / `create_app` 3.0, all 100% coverage); architect PASS 0
+(deps 4 KEPT, forbidden-path diff empty); hardender 0 (clean-cache run
+1 PASS: 2313/2313 killed, 0 survivors to kill, helpers actually mutated
+— 52 mutants across the two helpers); qa PASS 0 (independent frozen
+suite re-run: 64 passed, 14 skipped; lint/complexity baseline drift
+adjudicated pre-existing — intervening merges after the a032619
+baseline, zero slice hunks). No cause exceeded 1 loop-back; no
+threshold renegotiated.
+
+Principal aggregate gates (`./scripts/gates/check.sh`, `mutants/`
+cache removed first; branch merged with `origin/main` twice during
+delivery — PR #17/#18, then PR #19 web + PR #20 duplication-S0, both
+path-disjoint from this slice — and gates re-ran after each merge;
+final numbers on merged HEAD, `HEAD` current with `origin/main`):
+
+```
+1351 passed, 14 skipped        (test gate: PASS)
+Found 7 errors.                (lint gate: FAIL — pre-existing only; scoped ruff on slice files clean)
+functions checked: 238; at/over CRAP 10: 3   (complexity gate: FAIL — benchmarks/ rows only: run.py main 17.18, aggregate 13.05, evaluator.py FinalPriceEvaluator 10.0)
+Analyzed 43 files, 100 dependencies.         (deps gate: PASS)
+Contracts: 4 kept, 0 broken.
+Found 10 clones.               (duplication gate: PASS — 88 duplicated lines, 0.79% vs 0.8% threshold; margin thin, recorded)
+mutation gate: survived=0 unchecked=0       (mutation gate: PASS)
+===== gate summary =====
+PASS test
+FAIL lint (exit 1)
+FAIL complexity (exit 1)
+PASS deps
+PASS duplication
+PASS mutation
+```
+
+QA's clean-context PASS was recorded pre-merge on the slice diff;
+both merges touched zero slice files and the full aggregate re-ran
+green-as-baseline after each (above) — coordinator re-review of diff +
+this raw output at PR stage per Plan 19.
+
+Diff (vs `origin/main`): `apps/buyer-api/src/buyer_api/main.py`
+(+34/−1: `_resolve_ledger` + `_dynamo_client_for`, keyword-only
+`create_app(dynamo_client=None)`),
+`apps/buyer-api/tests/test_ledger_composition.py` (new, 597 lines:
+Plan 32 §7 (a)–(i) incl. copied `FakeDynamoClient`, offline end-to-end
+spend-cap flow, subprocess import pins, Plan 28 `build_agent`
+identity leg), `tests/test_buyer_hardening.py` (+181 appended mirror,
+sibling-imports the fake), `docs/plans/32*` (this spec). Zero diff on
+`agent.py`/`hooks.py`/`turn_runner.py`/`packages/`/`infra/`/
+`features/`/`benchmarks/`.
+
+Residual (documented, out of slice): duplication PASS margin is thin
+(0.79% vs 0.8%) — a future clone source can flip it; kept verbatim fake
+per §7 decision (cleaner measured, no restructure authorized by a PASS).
+D4 boundary stands: `NoRegionError`/credential/missing-table failures
+surface at first ledger operation, never silently at composition.
+Default-memory multi-instance divergence if an operator forgets
+`LEDGER_BACKEND=dynamo` — typos fail loud; the default itself is
+today's accepted dev behavior (R4).
