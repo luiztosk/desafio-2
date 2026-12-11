@@ -3,13 +3,16 @@
   "private": true,
   "scripts": {
     "build": "tsc",
-    "deploy": "npx cdk deploy --all",
-    "synth": "npx cdk synth"
+    "synth": "tsc && node dist/src/main.js",
+    "test": "tsc && node --test \"dist/test/*.test.js\"",
+    "seed:dry-run": "tsc && node dist/src/seed/seed-dynamodb.js --dry-run",
+    "deploy": "npx cdk deploy --all"
   },
   "devDependencies": {
-    "aws-cdk-lib": "^2.160.0",
-    "constructs": "^10.3.0",
-    "typescript": "^5.4.0",
-    "@types/node": "^20.0.0"
+    "aws-cdk-lib": "2.279.0",
+    "constructs": "10.8.1",
+    "typescript": "5.9.3",
+    "@types/node": "20.19.43",
+    "@aws-sdk/client-dynamodb": "3.1189.0"
   }
 }
