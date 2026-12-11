@@ -136,6 +136,33 @@ Order follows dependency (ADR 0004), one subphase at a time, phase 1 gates green
 7. **`benchmarks/` + `tests/`** (plans 04/09) — `FinalPriceEvaluator`, cases, experiments;
    once green, the phase 5 A/B harness lives here (or in `scripts/`).
 
+**Subphase status annotation (2026-12-11, docs refresh on `main` @ `802049f`;
+status only — no exit criterion above is changed by this note):**
+
+- **4.1 `packages/shared-python` — done.** Pilot slice (Plan 16: oracle +
+  `OrderCommit` schemas; ACC-035…042/044/045/047 + ACC-062 oracle leg;
+  `pytest-bdd` pinned), ledger mutation hardening (Plan 20, PR #1),
+  `DynamoLedger` (Plan 27, PR #14; S0 `boto3` PR #12). Residual: ACC-015/
+  017/018 BDD tags are still unbound in `features/conftest.py` (Plan 24 §11).
+- **4.2 `packages/sim-data` — done (4.2 + 4.2b).** Catalog expansion and
+  oracle copy-sync exit records (Plan 17 §10/§11); catalog scale-up to
+  104 products / 10 coupons (Plan 21, PR #4).
+- **4.3 `apps/seller-api` — done (4.3a + 4.3b).** Exit records Plan 18
+  §9/§10 ("Phase 4.3 complete"); ACC-025…030/063/064 bound by seller tests.
+- **4.4 `apps/buyer-api` — done (4.4a + 4.4b + 4.4c).** Exit records
+  Plan 23 §10/§11 (PR #6), Plan 24 §10/§11 incl. Phase 0 equivalent-mutant
+  retirement (PR #15); profile-name resolution (Plan 28, PR #16).
+- **4.5 `apps/web` — in flight.** `slice/4-5-web` busy at refresh
+  (Plan 19 §5 snapshot, 2026-12-11).
+- **4.6 `infra/` — seeding-scoped done; app-stacks/consumption in flight.**
+  Scoped seeding slice merged (Plan 25 §4 binary exit; PR #9 — no in-file
+  §exit record was appended to Plan 25, the §4 exit commands + PR merge are
+  the evidence). `slice/infra-app-stacks` and `slice/dynamo-consumption`
+  busy at refresh.
+- **4.7 `benchmarks/` evaluator + wiring — done; live leg in flight.**
+  Evaluator tests (Plan 22, PR #3) and wiring exit record (Plan 26 §10;
+  PR #13). `slice/benchmarks-live-injection` busy at refresh.
+
 **Exit criteria per subphase:** corresponding phase 2 acceptance green, CRAP<10, mutation
 with no new survivors in the touched lines, dependency contracts respected,
 diff reviewed by a role distinct from the author (phase 3). Dead code removed only with a test pinning behavior before/after.
