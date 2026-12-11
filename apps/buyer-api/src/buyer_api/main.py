@@ -20,6 +20,7 @@ Importing this module never imports ``strands``: the production runner
 is injected by composition and lands in sub-slice 4.4c-b.
 """
 
+import os
 from collections.abc import Callable
 from typing import Any, Literal
 from uuid import uuid4
@@ -192,12 +193,44 @@ def _chat_response(task_id: str, session_id: str, outcome: Any) -> dict[str, Any
     }
 
 
+def _dynamo_client_for(env, dynamo_client):
+    """Injected client when given, else the lazy production boto3 factory."""
+    if dynamo_client is not None:
+        return dynamo_client
+    import boto3  # lazy: production dynamo path only (signer.py precedent)
+
+    return boto3.client(
+        "dynamodb",
+        region_name=env.get("AWS_REGION") or None,
+        endpoint_url=env.get("DYNAMODB_ENDPOINT_URL") or None,
+    )
+
+
+def _resolve_ledger(ledger=None, *, dynamo_client=None, environ=None):
+    if ledger is not None:
+        return ledger
+    env = os.environ if environ is None else environ
+    backend = env.get("LEDGER_BACKEND") or "memory"
+    if backend == "memory":
+        return InMemoryLedger()
+    if backend != "dynamo":
+        raise ValueError(
+            f"unknown LEDGER_BACKEND {backend!r}: expected 'memory' or 'dynamo'"
+        )
+    table_name = env.get("DYNAMODB_TASK_LEDGER_TABLE") or "task-ledger"
+    client = _dynamo_client_for(env, dynamo_client)
+    from shared_python.dynamo_ledger import DynamoLedger  # lazy, dynamo branch only
+
+    return DynamoLedger(client, table_name)
+
+
 def create_app(
     *,
     verify_fn: Callable[[str], dict[str, Any]] | None = None,
     settings_store: SettingsStore | None = None,
     session_store: SessionStore | None = None,
     ledger: Any = None,
+    dynamo_client: Any = None,
     turn_runner: TurnRunner,
     remaining_credits: int = 1000,
 ) -> FastAPI:
@@ -208,7 +241,7 @@ def create_app(
     resolved_sessions: SessionStore = (
         session_store if session_store is not None else InMemorySessionStore()
     )
-    resolved_ledger = ledger if ledger is not None else InMemoryLedger()
+    resolved_ledger = _resolve_ledger(ledger, dynamo_client=dynamo_client)
     authorizer = CognitoAuthorizer("", "", "", verify_fn=verify_fn)
     # Factory-local dependency singleton (ruff B008), never module-level.
     auth_dependency = Depends(authorizer)

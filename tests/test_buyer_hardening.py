@@ -4323,3 +4323,184 @@ def test_build_agent_profile_resolution_unknown_profile_keyerror(monkeypatch):
             paid_tools=[shipping_quotes],
         )
     assert FakeAgent.instances == []
+
+
+# ---------------------------------------------------------------------------
+# Ledger composition mirror (Plan 32 §7): branch-killing legs for
+# buyer_api.main._resolve_ledger, additions-only. Local imports keep the
+# pre-existing header untouched; FakeDynamoClient comes from the sibling
+# root test module (same directory, prepend import mode).
+# ---------------------------------------------------------------------------
+from test_dynamo_ledger_hardening import FakeDynamoClient as _LedgerCompFake
+
+from buyer_api.main import _resolve_ledger as _ledger_comp_resolve
+from shared_python.dynamo_ledger import DynamoLedger as _LedgerCompDynamoLedger
+from shared_python.in_memory_ledger import (
+    InMemoryLedger as _LedgerCompInMemoryLedger,
+)
+
+
+class _LedgerCompRunner:
+    def __init__(self):
+        self.requests = []
+
+    def run(self, request):
+        self.requests.append(request)
+        return TurnOutcome(text="ok")
+
+
+def test_ledger_composition_unknown_backend_exact_message():
+    with pytest.raises(ValueError) as excinfo:
+        _ledger_comp_resolve(environ={"LEDGER_BACKEND": "postgres"})
+    assert str(excinfo.value) == (
+        "unknown LEDGER_BACKEND 'postgres': expected 'memory' or 'dynamo'"
+    )
+    with pytest.raises(ValueError) as excinfo_case:
+        _ledger_comp_resolve(environ={"LEDGER_BACKEND": "Dynamo"})
+    assert str(excinfo_case.value) == (
+        "unknown LEDGER_BACKEND 'Dynamo': expected 'memory' or 'dynamo'"
+    )
+
+
+def test_ledger_composition_unknown_backend_raises_from_create_app(monkeypatch):
+    monkeypatch.setenv("LEDGER_BACKEND", "postgres")
+    runner = _LedgerCompRunner()
+    with pytest.raises(ValueError) as excinfo:
+        buyer_create_app(
+            verify_fn=lambda token: {"sub": "user-a"}, turn_runner=runner
+        )
+    assert str(excinfo.value) == (
+        "unknown LEDGER_BACKEND 'postgres': expected 'memory' or 'dynamo'"
+    )
+    assert runner.requests == []
+
+
+@pytest.mark.parametrize(
+    "environ",
+    [{}, {"LEDGER_BACKEND": ""}, {"LEDGER_BACKEND": "memory"}],
+)
+def test_ledger_composition_memory_backends(environ):
+    ledger = _ledger_comp_resolve(environ=environ)
+    assert isinstance(ledger, _LedgerCompInMemoryLedger)
+    assert not isinstance(ledger, _LedgerCompDynamoLedger)
+
+
+def test_ledger_composition_explicit_wins_with_garbage_backend():
+    stub = _LedgerCompInMemoryLedger()
+    fake = _LedgerCompFake()
+    resolved = _ledger_comp_resolve(
+        stub,
+        environ={"LEDGER_BACKEND": "garbage"},
+        dynamo_client=fake,
+    )
+    assert resolved is stub
+    assert fake.get_calls == []
+    assert fake.update_calls == []
+
+
+def test_ledger_composition_dynamo_via_create_app_and_fake(monkeypatch):
+    monkeypatch.setenv("LEDGER_BACKEND", "dynamo")
+    fake = _LedgerCompFake()
+    runner = _LedgerCompRunner()
+    app = buyer_create_app(
+        verify_fn=lambda token: {"sub": "user-a"},
+        turn_runner=runner,
+        dynamo_client=fake,
+    )
+    client = TestClient(app)
+    put = client.put(
+        "/settings",
+        json={"per_turn_spending_usdc": 0.03},
+        headers={"Authorization": "Bearer token-a"},
+    )
+    assert put.status_code == 200, put.text
+    posted = client.post(
+        "/chat",
+        json={"message": "hi"},
+        headers={"Authorization": "Bearer token-a"},
+    )
+    assert posted.status_code == 200, posted.text
+    assert isinstance(runner.requests[0].ledger, _LedgerCompDynamoLedger)
+    assert fake.update_calls
+
+
+@pytest.mark.parametrize(
+    "environ,expected_kwargs",
+    [
+        (
+            {
+                "LEDGER_BACKEND": "dynamo",
+                "AWS_REGION": "eu-west-1",
+                "DYNAMODB_ENDPOINT_URL": "http://localhost:8000",
+            },
+            {"region_name": "eu-west-1", "endpoint_url": "http://localhost:8000"},
+        ),
+        ({"LEDGER_BACKEND": "dynamo"}, {"region_name": None, "endpoint_url": None}),
+        (
+            {
+                "LEDGER_BACKEND": "dynamo",
+                "AWS_REGION": "",
+                "DYNAMODB_ENDPOINT_URL": "",
+            },
+            {"region_name": None, "endpoint_url": None},
+        ),
+    ],
+)
+def test_ledger_composition_factory_kwargs(monkeypatch, environ, expected_kwargs):
+    import boto3
+
+    fake = _LedgerCompFake()
+    calls = []
+
+    def recording_factory(*args, **kwargs):
+        calls.append((args, kwargs))
+        return fake
+
+    monkeypatch.setattr(boto3, "client", recording_factory)
+    ledger = _ledger_comp_resolve(environ=environ)
+    assert calls == [(("dynamodb",), expected_kwargs)]
+    assert isinstance(ledger, _LedgerCompDynamoLedger)
+
+
+def test_ledger_composition_factory_raising_no_fallback(monkeypatch):
+    import boto3
+
+    def raising_factory(*args, **kwargs):
+        raise RuntimeError("factory boom")
+
+    monkeypatch.setattr(boto3, "client", raising_factory)
+    with pytest.raises(RuntimeError, match="factory boom"):
+        _ledger_comp_resolve(environ={"LEDGER_BACKEND": "dynamo"})
+    monkeypatch.setenv("LEDGER_BACKEND", "dynamo")
+    runner = _LedgerCompRunner()
+    with pytest.raises(RuntimeError, match="factory boom"):
+        buyer_create_app(
+            verify_fn=lambda token: {"sub": "user-a"}, turn_runner=runner
+        )
+    assert runner.requests == []
+
+
+@pytest.mark.parametrize(
+    "environ,expected_table",
+    [
+        (
+            {
+                "LEDGER_BACKEND": "dynamo",
+                "DYNAMODB_TASK_LEDGER_TABLE": "custom-ledger",
+            },
+            "custom-ledger",
+        ),
+        ({"LEDGER_BACKEND": "dynamo"}, "task-ledger"),
+        (
+            {"LEDGER_BACKEND": "dynamo", "DYNAMODB_TASK_LEDGER_TABLE": ""},
+            "task-ledger",
+        ),
+    ],
+)
+def test_ledger_composition_table_selection(environ, expected_table):
+    fake = _LedgerCompFake()
+    ledger = _ledger_comp_resolve(environ=environ, dynamo_client=fake)
+    assert isinstance(ledger, _LedgerCompDynamoLedger)
+    ledger.set_cap("task-mirror", 0.05)
+    assert fake.update_calls
+    assert {call["TableName"] for call in fake.update_calls} == {expected_table}
