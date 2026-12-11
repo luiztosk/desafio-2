@@ -501,19 +501,19 @@ the merged equivalent) must land before 4.6 seeding reads the catalog.
 
 ## 9. Exit criteria
 
-- [ ] ≥100 products (this spec: **104**) and ≥10 coupons (this spec:
+- [x] ≥100 products (this spec: **104**) and ≥10 coupons (this spec:
       **10**), counts pinned in sim-data tests
       (categories 27/26/24/27; shelves 68/72/72; overlap 36/36/32;
       coupons per store 4/3/3).
-- [ ] Frozen 32 products + 4 coupons byte-identical entry literals —
+- [x] Frozen 32 products + 4 coupons byte-identical entry literals —
       git diff on `catalog.py`/`coupons.py`/`oracle.py` shows additions
       only; `fone-*` 200.00/150.00, `prod_2005hw904` 50.00 mara, and the
       four coupon semantics unchanged; no `features/*.feature` diff.
-- [ ] Scoped tests green: sim-data, shared-python oracle, seller-api,
+- [x] Scoped tests green: sim-data, shared-python oracle, seller-api,
       root seller hardening (+ root oracle pins in Slice B); frozen
       winner carts of §5.1 unchanged (180.00/170.00/240.00/320.00/900.00/
       1080.00 legs and every `None` leg).
-- [ ] Mutation touched scope (oracle, Slice B): **0 survived /
+- [x] Mutation touched scope (oracle, Slice B): **0 survived /
       0 unchecked**; deps PASS; QA PASS (incl. ACC-027 under D4).
 
 ## Appendix A — Web research (Plan 17 method; accessed 2026-12-11)
@@ -554,3 +554,42 @@ Frozen Gherkin: `features/006-oracle_commit_and_evaluation.feature`
 (ACC-035…043, ACC-062; header fixtures lines 6–10),
 `features/005-x402_seller_and_signer.feature:55–69` (ACC-027/029/030
 winner legs). Aggregator exact lists: §5.2 table.
+
+## 10. Slice exit record (2026-12-11, catalog scale-up)
+
+Gauntlet sequence completed scoped-green, loops **0 at every boundary**:
+
+- **specifier** — this spec; D1–D6 approved at the human gate 2026-12-11, all
+  as recommended (104/10; §4 coupons; split A → B; D4 binding-only ACC-027
+  update; §3 names; per-row mutation pins) (0).
+- **coder A** — sim-data append 72 products + 6 coupons, sim-data tests,
+  seller test-only updates, ACC-027 binding (D4); scoped 245 passed (0).
+- **coder B** — oracle literal copies only (+72/+6, 0 deletions), per-row
+  exact pins in package tests + root mirror
+  `tests/test_oracle_scaleup_pins.py`; scoped 310 passed (0).
+- **cleaner** — 0 edits; pinned ruff PASS on touched files, duplication PASS
+  (0 clones), touched-scope CRAP < 10 (0).
+- **architect** — PASS; deps 3 contracts KEPT / 0 broken; literal-only oracle
+  diff; no forbidden imports either direction (0).
+- **hardender** — mutation touched scope 0 survived / 0 unchecked over the
+  whole repo run (764 killed); no tests needed, no production edits (0).
+- **qa** (`/review-clean`, diff + raw gates + frozen ids only) — PASS:
+  independent transcription check 72+6 rows vs §3/§4 mismatches `[]`;
+  oracle cross-copy mismatches `[]`; ACC-027/029/030/035..043/062 PASSED by
+  execution; frozen coupon winners unchanged (0).
+
+Final aggregate `/gates` (re-run verbatim after rebase onto `bf127ae`,
+2026-12-11): PASS test, PASS deps, PASS duplication, PASS mutation
+(`survived=0 unchecked=0`); FAIL lint (41 pre-existing findings, **none in
+touched files** — touched-files ruff PASS) and FAIL complexity (14
+pre-existing CRAP ≥ 10 rows, all in untouched `apps/buyer-api/**` +
+`benchmarks/**`). No regression vs the `9c0bd91` baseline; the two FAILs are
+pre-existing untouched scope, routed to their owning slices (4.4 buyer-api,
+benchmarks evaluator), not this one.
+
+**Effect:** catalog 104 products / 10 coupons, append-only; frozen 32
+products + 4 coupons byte-identical (zero-deletion diffs on all three data
+files); new `prod_*` ids committable through the oracle; ACC-027 binding
+extended to the 10-coupon list under D4 with zero `.feature` text change.
+Delivery: branch `slice/catalog-scaleup` pushed, PR to `main` opened; not
+merged (coordinator/human review).
