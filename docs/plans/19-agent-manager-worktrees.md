@@ -88,10 +88,15 @@ open-ended investigations longer than one slice.
    session ids from the result; never invent ids, never edit
    `.kilo/agent-manager.json` by hand.
 2. Start one worktree session per slice: mode `worktree`, `baseBranch`
-   = `main` (or the explicit base), `branchName` = `slice/<topic>`.
-   **Known quirk (2026-12-11):** multi-field task objects had their
-   nested keys corrupted (`prompt` → `prompt_uint`) and were rejected;
-   the verified-working path is a branch-only prepared session followed
+   = `main` (or the explicit base), `branchName` = `slice/<topic>`,
+   and **`agent: gauntlet_main` set explicitly in the task** — never
+   rely on the workspace default happening to be the principal
+   (human instruction 2026-12-11; `.kilo/AGENTS.md` §5.3/§5.4.1 has the
+   exact `agent_manager{}` shapes). **Known quirk (2026-12-11):**
+   multi-field task objects had their nested keys corrupted
+   (`prompt` → `prompt_uint`) and were rejected; the verified-working
+   path is a branch-only prepared session (try carrying `agent` with
+   `branchName`; verify the card shows `gauntlet_main`) followed
    immediately by a `prompt` action with the full brief.
 3. The prompt must be self-contained: role (`gauntlet_main`), docs to
    read, expected base commit, scope guards (forbidden paths, the other
