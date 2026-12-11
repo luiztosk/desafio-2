@@ -21,6 +21,10 @@ adopt in our models: [`docs/uncle-bob-adopted-directives.md`](docs/uncle-bob-ado
 · locked decision: [`docs/adr/0005-locked-agent-directives.md`](docs/adr/0005-locked-agent-directives.md)
 · per-model matrix: [`docs/plans/11-directives-by-model.md`](docs/plans/11-directives-by-model.md).
 
+Gauntlet transplant guide — how to copy `.kilo/` + root `kilo.json` (plus the
+adapted constitution and pinned gates) into a new project, with `.feature` and
+gate-script snippets: [`.kilo/README.md`](.kilo/README.md).
+
 ---
 
 ## Repository structure (monorepo)
