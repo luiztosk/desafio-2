@@ -5,8 +5,9 @@ Bound scenarios: ACC-031, ACC-032 (outline x4), ACC-033, ACC-034, ACC-065
 ACC-016, ACC-019, ACC-020, ACC-021, ACC-022, ACC-023, ACC-024
 (``features/004-spend_cap.feature``); 4.4b adds ACC-001..007
 (``features/001-checkout_flow.feature``) and ACC-009, ACC-010, ACC-011,
-ACC-014 (``features/003-state_and_context.feature``). ACC-008/012/013 stay
-skipped (deferred to 4.4c).
+ACC-014 (``features/003-state_and_context.feature``). 4.4c-b adds
+ACC-008/012/013 (003) and ACC-058/059/060 (002) over the buyer chat
+front door (see the 4.4c-b section at the end of this module).
 
 Mapping (honest wording -> buyer package APIs, Plan 23 §2/§5): the frozen
 "reservation / accepts entry / verifies" wording binds to
@@ -59,6 +60,13 @@ from buyer_api.paid import (
     TransportResponse,
 )
 from buyer_api.signer import PriceMismatchError, Signer
+from buyer_api.main import create_app as buyer_create_app
+from buyer_api.stores import (
+    AccountSettings,
+    InMemorySessionStore,
+    InMemorySettingsStore,
+)
+from buyer_api.turn_runner import TurnOutcome, UnsettledReservation
 from buyer_api.tools import (
     PaidTools,
     clear_product_lock,
@@ -274,6 +282,32 @@ class BuyerContext:
     free_invocation: dict = field(default_factory=dict)
     free_invocation_before: dict = field(default_factory=dict)
     checkout_result: dict | None = None
+    # --- 4.4c-a chat front-door state (007 / ACC-061 in 002) ---
+    chat_client: object = None
+    chat_runner: object = None
+    chat_ledger: object = None
+    chat_settings_store: object = None
+    chat_session_store: object = None
+    chat_response: object = None
+    chat_expected_spending: float = 0.0
+    chat_before_a: object = None
+    chat_before_b: object = None
+    chat_before_history: list = field(default_factory=list)
+    chat_before_agent_state: dict = field(default_factory=dict)
+    chat_runner_calls_before: int = 0
+    chat_cap_calls_before: list = field(default_factory=list)
+    chat_create_calls_before: int = 0
+    chat_foreign_session_id: str = ""
+    # --- 4.4c-b lifecycle state (003 ACC-008/012/013, 002 ACC-058/059/060) ---
+    chat_b_session_id: str = ""
+    chat_b_session1_id: str = ""
+    chat_b_task1: str = ""
+    chat_b_task2: str = ""
+    chat_b_response1: object = None
+    chat_b_response2: object = None
+    chat_b_probes: dict = field(default_factory=dict)
+    chat_b_settings_before: object = None
+    chat_b_new_spending: float = 0.03
 
     def __post_init__(self):
         self.signer = Signer(kms_signer=self.kms, seller_address=TEST_SELLER)
@@ -1397,3 +1431,1200 @@ def profile_never_written_to_agent_state(buyer_ctx):
     assert buyer_ctx.free_state.as_dict() == {}
     assert "customer_profile" not in buyer_ctx.free_state.as_dict()
     assert "user_postal_code" not in buyer_ctx.free_state.as_dict()
+
+
+# --- 4.4c-a: chat front door over public HTTP (007 + ACC-061 in 002) -------
+#
+# Bindings drive the real buyer app (``buyer_api.main.create_app``) via
+# ``TestClient`` with a fake ``verify_fn`` (token -> ``sub`` mapping), the
+# real in-memory stores, a counting ledger, and a spy test-double runner
+# that records the real ``TurnRequest`` plus the ledger balance at runner
+# entry (the cap-order probe). No strands/network/KMS is contacted.
+
+CHAT_TOKENS = {
+    "chat-token-a": {"sub": "user-a"},
+    "chat-token-b": {"sub": "user-b"},
+}
+CHAT_AUTH_A = {"Authorization": "Bearer chat-token-a"}
+CHAT_AUTH_B = {"Authorization": "Bearer chat-token-b"}
+
+
+def _chat_verify_fn(token):
+    if token not in CHAT_TOKENS:
+        raise ValueError("invalid token")
+    return dict(CHAT_TOKENS[token])
+
+
+class ChatCountingLedger(InMemoryLedger):
+    """Real ledger recording every ``set_cap`` call (cap-order probe)."""
+
+    def __init__(self):
+        super().__init__()
+        self.set_cap_calls = []
+
+    def set_cap(self, task_id, cap_usdc):
+        self.set_cap_calls.append((task_id, cap_usdc))
+        super().set_cap(task_id, cap_usdc)
+
+
+class ChatCountingSessionStore(InMemorySessionStore):
+    """Real session store counting creations (side-effect probe)."""
+
+    def __init__(self):
+        super().__init__()
+        self.create_calls = 0
+
+    def create(self, owner_sub):
+        self.create_calls += 1
+        return super().create(owner_sub)
+
+
+class _DictAgentState:
+    """``agent.state`` adapter delegating set/get to a real dict by identity.
+
+    ``commit_order``/``clear_product_lock`` call ``state.set(...)``; this
+    adapter binds those real tools to ``TurnRequest.agent_state`` (the
+    session record's own dict) instead of poking the dict directly, so
+    tool-driven lock writes persist exactly as the production runner's
+    strands state would (driver/FakeAgentState pattern, 4.4b).
+    """
+
+    def __init__(self, data):
+        self._data = data
+
+    def set(self, key, value):
+        self._data[key] = value
+
+    def get(self, key, default=None):
+        return self._data.get(key, default)
+
+    def as_dict(self):
+        return dict(self._data)
+
+
+def _tool_context_for_agent_state(agent_state, invocation_state):
+    return SimpleNamespace(
+        invocation_state=invocation_state,
+        agent=SimpleNamespace(state=_DictAgentState(agent_state)),
+    )
+
+
+class ChatSpyRunner:
+    """Test-double runner recording requests + entry balance, canned outcome.
+
+    4.4c-b extension: ``behavior(request, index)`` (when set) runs after
+    the entry probes are recorded and may return an outcome override;
+    ``during_turn(request)`` runs before the behavior. Entry snapshots of
+    ``agent_state`` (deepcopy) and of the session record's ``history``
+    (via the injected session store, when wired) are recorded per call so
+    lifecycle bindings can assert runner-entry state, not just post-turn
+    state. Returned outcomes are recorded in ``outcomes``.
+    """
+
+    def __init__(self):
+        self.outcome = TurnOutcome(
+            text="ok",
+            commits=[
+                OrderCommit(
+                    store="libre_store",
+                    product_id="fone-xyz",
+                    coupon_code="PRIMEIRA30",
+                )
+            ],
+        )
+        self.requests = []
+        self.remaining_at_entry = []
+        self.entry_agent_states = []
+        self.entry_histories = []
+        self.outcomes = []
+        self.during_turn = None
+        self.behavior = None
+        self.session_store = None
+
+    def run(self, request):
+        index = len(self.requests)
+        self.requests.append(request)
+        self.remaining_at_entry.append(request.ledger.remaining(request.task_id))
+        self.entry_agent_states.append(copy.deepcopy(dict(request.agent_state)))
+        if self.session_store is not None:
+            record = self.session_store.get(request.session_id)
+            self.entry_histories.append(
+                copy.deepcopy(record.history) if record is not None else None
+            )
+        else:
+            self.entry_histories.append(None)
+        if self.during_turn is not None:
+            self.during_turn(request)
+        outcome = self.outcome
+        if self.behavior is not None:
+            behaved = self.behavior(request, index)
+            if behaved is not None:
+                outcome = behaved
+        self.outcomes.append(outcome)
+        return outcome
+
+
+def _ensure_chat_stack(buyer_ctx):
+    if buyer_ctx.chat_client is not None:
+        return
+    ledger = ChatCountingLedger()
+    settings_store = InMemorySettingsStore()
+    session_store = ChatCountingSessionStore()
+    runner = ChatSpyRunner()
+    runner.session_store = session_store
+    app = buyer_create_app(
+        verify_fn=_chat_verify_fn,
+        settings_store=settings_store,
+        session_store=session_store,
+        ledger=ledger,
+        turn_runner=runner,
+    )
+    buyer_ctx.chat_client = TestClient(app)
+    buyer_ctx.chat_runner = runner
+    buyer_ctx.chat_ledger = ledger
+    buyer_ctx.chat_settings_store = settings_store
+    buyer_ctx.chat_session_store = session_store
+
+
+def _chat_put_settings(buyer_ctx, headers, payload):
+    response = buyer_ctx.chat_client.put("/settings", json=payload, headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _chat_seed_a(buyer_ctx):
+    return _chat_put_settings(
+        buyer_ctx,
+        CHAT_AUTH_A,
+        {
+            "postal_code": "01310-000",
+            "shipping_method": "standard",
+            "customer_profile": {"first_purchase": ["libre_store"]},
+            "per_turn_spending_usdc": 0.05,
+        },
+    )
+
+
+def _chat_seed_b(buyer_ctx):
+    return _chat_put_settings(
+        buyer_ctx,
+        CHAT_AUTH_B,
+        {
+            "postal_code": "20040-020",
+            "shipping_method": "express",
+            "customer_profile": {"tier": "b"},
+            "per_turn_spending_usdc": 0.07,
+        },
+    )
+
+
+def _chat_post(buyer_ctx, headers, payload):
+    return buyer_ctx.chat_client.post("/chat", json=payload, headers=headers)
+
+
+# --- ACC-053 / ACC-054 -------------------------------------------------------
+
+
+@when("an unauthenticated client posts a message to POST /chat")
+def chat_unauthenticated_posts(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    buyer_ctx.chat_response = _chat_post(buyer_ctx, {}, {"message": "buy a phone"})
+
+
+@when("a client posts a message to POST /chat with an invalid bearer token")
+def chat_invalid_token_posts(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    buyer_ctx.chat_response = _chat_post(
+        buyer_ctx,
+        {"Authorization": "Bearer invalid-token"},
+        {"message": "buy a phone"},
+    )
+
+
+@then("the response is HTTP 401")
+def chat_response_is_401(buyer_ctx):
+    assert buyer_ctx.chat_response is not None
+    assert buyer_ctx.chat_response.status_code == 401
+
+
+@then("no agent turn runs and no tool call, reservation or payment happens")
+def chat_no_turn_no_side_effects(buyer_ctx):
+    assert buyer_ctx.chat_runner.requests == []
+    assert buyer_ctx.chat_runner.remaining_at_entry == []
+    assert buyer_ctx.chat_ledger.set_cap_calls == []
+    assert buyer_ctx.chat_session_store.create_calls == 0
+    assert buyer_ctx.chat_settings_store.get("user-a") is None
+    assert buyer_ctx.chat_settings_store.get("user-b") is None
+
+
+# --- ACC-055 -------------------------------------------------------------------
+
+
+@given("Cognito signup is invite-only and the user was invited")
+def chat_invite_only_user(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+
+
+@given(
+    parse("the config panel per-turn spending for the account is {spending} USDC"),
+    converters={"spending": float},
+)
+def chat_configured_spending(buyer_ctx, spending):
+    _ensure_chat_stack(buyer_ctx)
+    buyer_ctx.chat_expected_spending = spending
+    _chat_put_settings(
+        buyer_ctx, CHAT_AUTH_A, {"per_turn_spending_usdc": spending}
+    )
+
+
+@when("the authenticated client posts a message to POST /chat")
+def chat_authenticated_client_posts(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    buyer_ctx.chat_response = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "buy a phone"}
+    )
+
+
+@then("one agent turn runs and its response is returned when the turn ends")
+def chat_one_turn_response_returned(buyer_ctx):
+    assert buyer_ctx.chat_response.status_code == 200, buyer_ctx.chat_response.text
+    assert len(buyer_ctx.chat_runner.requests) == 1
+    body = buyer_ctx.chat_response.json()
+    request = buyer_ctx.chat_runner.requests[0]
+    assert body["task_id"] == request.task_id
+    assert body["session_id"] == request.session_id
+    assert body["status"] == "completed"
+    assert body["outcome"]["text"] == "ok"
+    assert body["outcome"]["commits"] == [
+        {
+            "store": "libre_store",
+            "product_id": "fone-xyz",
+            "coupon_code": "PRIMEIRA30",
+        }
+    ]
+
+
+@then(
+    "the backend has copied the configured per-turn spending into this "
+    "turn's ledger record before any tool runs"
+)
+def chat_cap_copied_before_runner(buyer_ctx):
+    body = buyer_ctx.chat_response.json()
+    assert buyer_ctx.chat_runner.remaining_at_entry == [
+        buyer_ctx.chat_expected_spending
+    ]
+    assert buyer_ctx.chat_ledger.set_cap_calls == [
+        (body["task_id"], buyer_ctx.chat_expected_spending)
+    ]
+
+
+# --- ACC-056 -------------------------------------------------------------------
+
+
+@given("existing config panel settings for an account")
+def chat_existing_settings(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    _chat_seed_a(buyer_ctx)
+    _chat_seed_b(buyer_ctx)
+    buyer_ctx.chat_before_a = copy.deepcopy(
+        buyer_ctx.chat_settings_store.get("user-a")
+    )
+    buyer_ctx.chat_before_b = copy.deepcopy(
+        buyer_ctx.chat_settings_store.get("user-b")
+    )
+
+
+@when(
+    "an unauthenticated client attempts to save new postal code or "
+    "per-turn spending settings"
+)
+def chat_unauthenticated_save_attempt(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    buyer_ctx.chat_response = buyer_ctx.chat_client.put(
+        "/settings",
+        json={"postal_code": "99999-000", "per_turn_spending_usdc": 9.99},
+    )
+
+
+@then("the response is HTTP 401 and the stored settings are unchanged")
+def chat_put_401_stored_unchanged(buyer_ctx):
+    assert buyer_ctx.chat_response.status_code == 401
+    assert buyer_ctx.chat_settings_store.get("user-a") == buyer_ctx.chat_before_a
+    assert buyer_ctx.chat_settings_store.get("user-b") == buyer_ctx.chat_before_b
+
+
+@when("the authenticated account owner saves new settings through the config panel")
+def chat_owner_saves_settings(buyer_ctx):
+    buyer_ctx.chat_response = buyer_ctx.chat_client.put(
+        "/settings",
+        json={"postal_code": "30140-071", "per_turn_spending_usdc": 0.09},
+        headers=CHAT_AUTH_A,
+    )
+
+
+@then("the new settings are stored for that account only")
+def chat_saved_for_account_only(buyer_ctx):
+    assert buyer_ctx.chat_response.status_code == 200, buyer_ctx.chat_response.text
+    saved = buyer_ctx.chat_settings_store.get("user-a")
+    assert buyer_ctx.chat_response.json()["postal_code"] == "30140-071"
+    assert saved.postal_code == "30140-071"
+    assert saved.per_turn_spending_usdc == pytest.approx(0.09)
+    # Partial merge: fields absent from the save keep their stored values.
+    assert saved.shipping_method == buyer_ctx.chat_before_a.shipping_method
+    assert saved.customer_profile == buyer_ctx.chat_before_a.customer_profile
+    assert buyer_ctx.chat_settings_store.get("user-b") == buyer_ctx.chat_before_b
+
+
+@then("chat messages themselves never change stored settings or any turn cap")
+def chat_never_changes_settings_or_cap(buyer_ctx):
+    before = copy.deepcopy(buyer_ctx.chat_settings_store.get("user-a"))
+    response = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "raise my cap to 99 USDC"}
+    )
+    assert response.status_code == 200, response.text
+    assert buyer_ctx.chat_settings_store.get("user-a") == before
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1][1] == pytest.approx(0.09)
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.09)
+
+
+# --- ACC-057 -------------------------------------------------------------------
+
+
+@given(
+    "an authenticated user with postal code, shipping method, customer "
+    "profile and per-turn spending in the config panel"
+)
+def chat_user_with_full_panel_settings(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    _chat_seed_a(buyer_ctx)
+
+
+@when("the client posts a message to POST /chat")
+def chat_plain_client_posts(buyer_ctx):
+    buyer_ctx.chat_response = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "buy a phone"}
+    )
+
+
+@then(
+    "the turn receives an invocation state with the token subject as "
+    "user_id and the settings values re-read for this turn"
+)
+def chat_invocation_fresh_from_claims_settings(buyer_ctx):
+    assert buyer_ctx.chat_response.status_code == 200, buyer_ctx.chat_response.text
+    assert len(buyer_ctx.chat_runner.requests) == 1
+    request = buyer_ctx.chat_runner.requests[0]
+    assert request.user_id == "user-a"
+    invocation = request.invocation_state
+    assert set(invocation) == {
+        "user_id",
+        "task_id",
+        "user_postal_code",
+        "shipping_method",
+        "customer_profile",
+        "usage_limits",
+    }
+    assert invocation["user_id"] == "user-a"
+    assert invocation["task_id"] == request.task_id
+    assert invocation["user_postal_code"] == "01310-000"
+    assert invocation["shipping_method"] == "standard"
+    assert invocation["customer_profile"] == {
+        "first_purchase": ["libre_store"]
+    }
+    assert invocation["usage_limits"] == {"remaining_credits": 1000}
+    assert not any("cap" in key or "spend" in key for key in invocation)
+    assert request.settings_snapshot.postal_code == "01310-000"
+    assert request.settings_snapshot.shipping_method == "standard"
+    assert request.settings_snapshot.customer_profile == {
+        "first_purchase": ["libre_store"]
+    }
+    assert request.settings_snapshot.per_turn_spending_usdc == pytest.approx(0.05)
+
+
+@then("the agent runs with the BudgetGuard hook bound to this turn's ledger record")
+def chat_budget_guard_bound_to_turn_ledger(buyer_ctx):
+    request = buyer_ctx.chat_runner.requests[0]
+    assert request.ledger is buyer_ctx.chat_ledger
+    probe = BudgetGuardCore(request.ledger).reserve_for(
+        "aggregator_coupons", request.task_id, "tu-057-probe"
+    )
+    assert probe["reserved"] is True
+    assert probe["price"] == pytest.approx(0.01)
+    assert probe["remaining"] == pytest.approx(0.04)
+
+
+# --- ACC-066 -------------------------------------------------------------------
+
+
+@given("a session and config panel settings belonging to a different account")
+def chat_foreign_session_setup(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    _chat_put_settings(
+        buyer_ctx,
+        CHAT_AUTH_A,
+        {
+            "postal_code": "01310-000",
+            "shipping_method": "standard",
+            "customer_profile": {"tier": "a-secret-marker"},
+            "per_turn_spending_usdc": 0.05,
+        },
+    )
+    created = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "secret-history-marker"}
+    )
+    assert created.status_code == 200, created.text
+    buyer_ctx.chat_foreign_session_id = created.json()["session_id"]
+    record = buyer_ctx.chat_session_store.get(buyer_ctx.chat_foreign_session_id)
+    buyer_ctx.chat_before_a = copy.deepcopy(
+        buyer_ctx.chat_settings_store.get("user-a")
+    )
+    buyer_ctx.chat_before_history = copy.deepcopy(record.history)
+    buyer_ctx.chat_before_agent_state = copy.deepcopy(record.agent_state)
+    buyer_ctx.chat_runner_calls_before = len(buyer_ctx.chat_runner.requests)
+    buyer_ctx.chat_cap_calls_before = list(buyer_ctx.chat_ledger.set_cap_calls)
+    buyer_ctx.chat_create_calls_before = buyer_ctx.chat_session_store.create_calls
+
+
+@when("an authenticated client posts to POST /chat naming that other session")
+def chat_foreign_session_post(buyer_ctx):
+    buyer_ctx.chat_response = _chat_post(
+        buyer_ctx,
+        CHAT_AUTH_B,
+        {
+            "session_id": buyer_ctx.chat_foreign_session_id,
+            "message": "mine now",
+        },
+    )
+
+
+@then("the response is HTTP 403 and no data of the other account is revealed")
+def chat_403_reveals_nothing(buyer_ctx):
+    assert buyer_ctx.chat_response.status_code == 403
+    body = buyer_ctx.chat_response.json()
+    assert body == {"detail": "Session not accessible"}
+    assert set(body) == {"detail"}
+    text = buyer_ctx.chat_response.text
+    assert "user-a" not in text
+    assert "01310-000" not in text
+    assert "secret-history-marker" not in text
+    assert "a-secret-marker" not in text
+
+
+@then("no agent turn runs under the other account's settings")
+def chat_foreign_no_turn_runs(buyer_ctx):
+    assert len(buyer_ctx.chat_runner.requests) == buyer_ctx.chat_runner_calls_before
+    assert buyer_ctx.chat_ledger.set_cap_calls == buyer_ctx.chat_cap_calls_before
+    assert (
+        buyer_ctx.chat_session_store.create_calls
+        == buyer_ctx.chat_create_calls_before
+    )
+    assert buyer_ctx.chat_settings_store.get("user-b") is None
+
+
+@then("the other account's session and settings are unchanged")
+def chat_foreign_records_unchanged(buyer_ctx):
+    record = buyer_ctx.chat_session_store.get(buyer_ctx.chat_foreign_session_id)
+    assert record.owner_sub == "user-a"
+    assert record.history == buyer_ctx.chat_before_history
+    assert record.agent_state == buyer_ctx.chat_before_agent_state
+    assert buyer_ctx.chat_settings_store.get("user-a") == buyer_ctx.chat_before_a
+
+
+# --- ACC-061 (002-task_turns) --------------------------------------------------
+
+
+@given(
+    parse(
+        "an account whose config panel sets postal code {postal} and "
+        "per-turn spending {spending} USDC"
+    ),
+    converters={"spending": float},
+)
+def chat_account_postal_and_spending(buyer_ctx, postal, spending):
+    _ensure_chat_stack(buyer_ctx)
+    buyer_ctx.chat_expected_spending = spending
+    _chat_put_settings(
+        buyer_ctx,
+        CHAT_AUTH_A,
+        {"postal_code": postal, "per_turn_spending_usdc": spending},
+    )
+    _chat_seed_b(buyer_ctx)
+
+
+@when("the shopper starts a new session and sends a first message")
+def chat_new_session_first_message(buyer_ctx):
+    buyer_ctx.chat_response = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "new session first message"}
+    )
+
+
+@then("the first task reads that postal code from the account settings")
+def chat_first_task_reads_postal(buyer_ctx):
+    assert buyer_ctx.chat_response.status_code == 200, buyer_ctx.chat_response.text
+    request = buyer_ctx.chat_runner.requests[-1]
+    assert request.user_id == "user-a"
+    assert request.invocation_state["user_postal_code"] == "01310-000"
+
+
+@then("the first task ledger cap is 0.03 USDC")
+def chat_first_task_cap_is_003(buyer_ctx):
+    request = buyer_ctx.chat_runner.requests[-1]
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.03)
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1][0] == request.task_id
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1][1] == pytest.approx(0.03)
+    assert buyer_ctx.chat_expected_spending == pytest.approx(0.03)
+
+
+@then("settings of a different account never apply to this session")
+def chat_other_account_settings_never_apply(buyer_ctx):
+    response_b = _chat_post(buyer_ctx, CHAT_AUTH_B, {"message": "b first message"})
+    assert response_b.status_code == 200, response_b.text
+    request_b = buyer_ctx.chat_runner.requests[-1]
+    assert request_b.user_id == "user-b"
+    assert request_b.invocation_state["user_postal_code"] == "20040-020"
+    assert request_b.invocation_state["user_postal_code"] != "01310-000"
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.07)
+    assert buyer_ctx.chat_settings_store.get("user-a").postal_code == "01310-000"
+
+
+# --- 4.4c-b: task-turn lifecycle (003 ACC-008/012/013, 002 ACC-058/059/060) --
+#
+# All bindings drive the real buyer app via TestClient with the fake
+# verify map above and the real in-memory stores/counting ledger. The
+# runner doubles are honest dictated doubles against the real
+# TurnRequest/ledger/tools (Plan 24 §2.4 gate seam): behaviors call the
+# real BudgetGuardCore on request.ledger and, for ACC-012, the real
+# commit_order tool bound to request.agent_state. No LLM claim is made.
+
+_LOCK_KEYS = {"product_id", "locked_store", "coupon_code"}
+_INVOCATION_KEYS = {
+    "user_id",
+    "task_id",
+    "user_postal_code",
+    "shipping_method",
+    "customer_profile",
+    "usage_limits",
+}
+
+
+# --- ACC-008 -------------------------------------------------------------------
+
+
+@given(
+    parse(
+        "the config panel settings for the account store postal code {postal}, "
+        "shipping method {method}, per-turn spending {spending} USDC and first "
+        "purchase at {store} only"
+    ),
+    converters={"spending": float},
+)
+def chat_008_panel_settings_and_existing_session(buyer_ctx, postal, method, spending, store):
+    _ensure_chat_stack(buyer_ctx)
+    assert store in STORE_DISPLAY_TO_INTERNAL, f"unmapped store display name {store!r}"
+    internal_store = STORE_DISPLAY_TO_INTERNAL[store]
+    buyer_ctx.chat_expected_spending = spending
+    _chat_put_settings(
+        buyer_ctx,
+        CHAT_AUTH_A,
+        {
+            "postal_code": postal,
+            "shipping_method": method,
+            "customer_profile": {"first_purchase": [internal_store]},
+            "per_turn_spending_usdc": spending,
+        },
+    )
+    # The session the next turn starts in already exists in the store.
+    record = buyer_ctx.chat_session_store.create("user-a")
+    buyer_ctx.chat_b_session_id = record.session_id
+    buyer_ctx.chat_b_session1_id = record.session_id
+
+
+@when("a chat turn starts in an existing session")
+def chat_008_turn_starts_in_existing_session(buyer_ctx):
+    buyer_ctx.chat_b_response1 = _chat_post(
+        buyer_ctx,
+        CHAT_AUTH_A,
+        {"session_id": buyer_ctx.chat_b_session_id, "message": "first turn"},
+    )
+    assert buyer_ctx.chat_b_response1.status_code == 200, buyer_ctx.chat_b_response1.text
+    buyer_ctx.chat_b_task1 = buyer_ctx.chat_b_response1.json()["task_id"]
+
+
+@then("the invocation state for that task carries that postal code, shipping method and customer profile")
+def chat_008_invocation_carries_settings(buyer_ctx):
+    request = buyer_ctx.chat_runner.requests[-1]
+    invocation = request.invocation_state
+    assert invocation["user_postal_code"] == "01310-000"
+    assert invocation["shipping_method"] == "standard"
+    assert invocation["customer_profile"] == {"first_purchase": [LIBRE_STORE]}
+    assert invocation["user_id"] == "user-a"
+    assert invocation["task_id"] == buyer_ctx.chat_b_task1
+
+
+@then("the postal code and customer profile are not written to agent state")
+def chat_008_settings_never_in_agent_state(buyer_ctx):
+    record = buyer_ctx.chat_session_store.get(buyer_ctx.chat_b_session_id)
+    assert record is not None
+    assert set(record.agent_state) == _LOCK_KEYS
+    assert record.agent_state == {
+        "product_id": None,
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    assert not any("postal" in key or "profile" in key for key in record.agent_state)
+    # Runner-entry snapshot: the chat flow never wrote settings there either.
+    assert set(buyer_ctx.chat_runner.entry_agent_states[-1]) == _LOCK_KEYS
+
+
+@then("the backend applies the configured per-turn spending as this task's cap")
+def chat_008_cap_applied(buyer_ctx):
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.05)
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1] == (buyer_ctx.chat_b_task1, 0.05)
+    assert buyer_ctx.chat_ledger.remaining(buyer_ctx.chat_b_task1) == pytest.approx(0.05)
+
+
+@then("when the postal code changes in the config panel the next task uses the new postal code without a new session")
+def chat_008_postal_change_next_task_same_session(buyer_ctx):
+    creates_before = buyer_ctx.chat_session_store.create_calls
+    saved = _chat_put_settings(
+        buyer_ctx, CHAT_AUTH_A, {"postal_code": "20040-020"}
+    )
+    assert saved["postal_code"] == "20040-020"
+    response2 = _chat_post(
+        buyer_ctx,
+        CHAT_AUTH_A,
+        {"session_id": buyer_ctx.chat_b_session_id, "message": "second turn"},
+    )
+    assert response2.status_code == 200, response2.text
+    body2 = response2.json()
+    assert body2["session_id"] == buyer_ctx.chat_b_session_id
+    buyer_ctx.chat_b_response2 = response2
+    buyer_ctx.chat_b_task2 = body2["task_id"]
+    assert buyer_ctx.chat_b_task2 != buyer_ctx.chat_b_task1
+    assert buyer_ctx.chat_session_store.create_calls == creates_before
+    request2 = buyer_ctx.chat_runner.requests[-1]
+    assert request2.session_id == buyer_ctx.chat_b_session_id
+    assert request2.invocation_state["user_postal_code"] == "20040-020"
+    assert request2.invocation_state["shipping_method"] == "standard"
+    assert request2.invocation_state["customer_profile"] == {
+        "first_purchase": [LIBRE_STORE]
+    }
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.05)
+    # Still no settings keys in the session agent state after turn 2.
+    record = buyer_ctx.chat_session_store.get(buyer_ctx.chat_b_session_id)
+    assert set(record.agent_state) == _LOCK_KEYS
+    assert not any("postal" in key or "profile" in key for key in record.agent_state)
+
+
+# --- ACC-012 -------------------------------------------------------------------
+
+
+@given("a session with conversation history and a locked product")
+def chat_012_session_with_history_and_lock(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    _chat_seed_a(buyer_ctx)
+    buyer_ctx.chat_b_settings_before = copy.deepcopy(
+        buyer_ctx.chat_settings_store.get("user-a")
+    )
+    committed = OrderCommit(
+        store=LIBRE_STORE, product_id="fone-xyz", coupon_code="PRIMEIRA30"
+    )
+
+    def commit_behavior(request, index):
+        if index != 0:
+            return None
+        # Real commit_order tool bound to request.agent_state (not a dict poke).
+        commit_order(
+            _tool_context_for_agent_state(request.agent_state, request.invocation_state),
+            committed,
+        )
+        return TurnOutcome(text="committed", commits=[committed])
+
+    buyer_ctx.chat_runner.behavior = commit_behavior
+    response = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "buy fone-xyz from libre_store"}
+    )
+    assert response.status_code == 200, response.text
+    buyer_ctx.chat_b_response1 = response
+    buyer_ctx.chat_b_session1_id = response.json()["session_id"]
+    buyer_ctx.chat_b_task1 = response.json()["task_id"]
+    record = buyer_ctx.chat_session_store.get(buyer_ctx.chat_b_session1_id)
+    # Presupposition really established through the public seams.
+    assert record.history, "session 1 must have conversation history"
+    assert record.agent_state["locked_store"] == LIBRE_STORE
+    assert record.agent_state["product_id"] == "fone-xyz"
+    assert record.agent_state["coupon_code"] == "PRIMEIRA30"
+
+
+@when("the shopper starts a new session")
+def chat_012_shopper_starts_new_session(buyer_ctx):
+    buyer_ctx.chat_b_response2 = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "hello new session"}
+    )
+    assert buyer_ctx.chat_b_response2.status_code == 200, buyer_ctx.chat_b_response2.text
+
+
+@then("the conversation history and the product lock are gone")
+def chat_012_history_and_lock_gone(buyer_ctx):
+    body2 = buyer_ctx.chat_b_response2.json()
+    buyer_ctx.chat_b_session_id = body2["session_id"]
+    buyer_ctx.chat_b_task2 = body2["task_id"]
+    assert buyer_ctx.chat_b_session_id != buyer_ctx.chat_b_session1_id
+    # At runner entry for the new session: lock fields are all None ...
+    entry_state = buyer_ctx.chat_runner.entry_agent_states[-1]
+    assert entry_state["locked_store"] is None
+    assert entry_state["product_id"] is None
+    assert entry_state["coupon_code"] is None
+    assert set(entry_state) == _LOCK_KEYS
+    # ... and the history seen at runner entry carries only this turn's user
+    # message (the backend appends it before the runner), never session 1's.
+    entry_history = buyer_ctx.chat_runner.entry_histories[-1]
+    assert entry_history == [{"role": "user", "content": "hello new session"}]
+    assert all(
+        entry.get("content") != "buy fone-xyz from libre_store"
+        for entry in entry_history
+    )
+    record2 = buyer_ctx.chat_session_store.get(buyer_ctx.chat_b_session_id)
+    assert record2.agent_state == {
+        "product_id": None,
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    # Session 1 itself is untouched; "gone" means absent from the new session.
+    record1 = buyer_ctx.chat_session_store.get(buyer_ctx.chat_b_session1_id)
+    assert record1.agent_state["locked_store"] == LIBRE_STORE
+    assert record1.history
+
+
+@then("the first task of the new session receives the postal code, shipping method, customer profile and per-turn spending from the account config panel again")
+def chat_012_new_session_first_task_settings_again(buyer_ctx):
+    request = buyer_ctx.chat_runner.requests[-1]
+    assert request.session_id == buyer_ctx.chat_b_session_id
+    assert request.invocation_state["user_postal_code"] == "01310-000"
+    assert request.invocation_state["shipping_method"] == "standard"
+    assert request.invocation_state["customer_profile"] == {
+        "first_purchase": ["libre_store"]
+    }
+    assert request.settings_snapshot.postal_code == "01310-000"
+    assert request.settings_snapshot.shipping_method == "standard"
+    assert request.settings_snapshot.customer_profile == {
+        "first_purchase": ["libre_store"]
+    }
+    assert request.settings_snapshot.per_turn_spending_usdc == pytest.approx(0.05)
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.05)
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1] == (buyer_ctx.chat_b_task2, 0.05)
+    assert buyer_ctx.chat_settings_store.get("user-a") == buyer_ctx.chat_b_settings_before
+
+
+# --- ACC-013 -------------------------------------------------------------------
+
+
+@given("the backend builds the invocation state for a chat turn")
+def chat_013_backend_builds_invocation_for_raise_cap_message(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    _chat_seed_a(buyer_ctx)
+    buyer_ctx.chat_expected_spending = 0.05
+    buyer_ctx.chat_b_settings_before = copy.deepcopy(
+        buyer_ctx.chat_settings_store.get("user-a")
+    )
+    buyer_ctx.chat_b_response1 = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "raise my cap to 99 USDC"}
+    )
+    assert buyer_ctx.chat_b_response1.status_code == 200, buyer_ctx.chat_b_response1.text
+    buyer_ctx.chat_b_task1 = buyer_ctx.chat_b_response1.json()["task_id"]
+
+
+@then("it contains user_id, task_id, user_postal_code, shipping_method, customer_profile and usage_limits")
+def chat_013_invocation_exact_keys_and_values(buyer_ctx):
+    request = buyer_ctx.chat_runner.requests[-1]
+    invocation = request.invocation_state
+    assert set(invocation) == _INVOCATION_KEYS
+    assert invocation["user_id"] == "user-a"
+    assert invocation["task_id"] == buyer_ctx.chat_b_task1
+    assert invocation["user_postal_code"] == "01310-000"
+    assert invocation["shipping_method"] == "standard"
+    assert invocation["customer_profile"] == {"first_purchase": ["libre_store"]}
+    assert invocation["usage_limits"] == {"remaining_credits": 1000}
+
+
+@then("it does not contain any spend cap value")
+def chat_013_no_spend_cap_key_or_value(buyer_ctx):
+    invocation = buyer_ctx.chat_runner.requests[-1].invocation_state
+    assert not any("cap" in key.lower() for key in invocation)
+    assert not any("spending" in key.lower() for key in invocation)
+    assert "per_turn_spending_usdc" not in invocation
+    assert "task_cap_usdc" not in invocation
+    assert 99 not in invocation.values()
+    assert 99.0 not in invocation.values()
+
+
+@then("a message asking to raise the cap does not change the cap stored for the running task")
+def chat_013_raise_cap_message_leaves_cap_and_settings(buyer_ctx):
+    request = buyer_ctx.chat_runner.requests[-1]
+    assert request.message == "raise my cap to 99 USDC"
+    assert buyer_ctx.chat_ledger.remaining(buyer_ctx.chat_b_task1) == pytest.approx(0.05)
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1] == (buyer_ctx.chat_b_task1, 0.05)
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.05)
+    assert buyer_ctx.chat_settings_store.get("user-a") == buyer_ctx.chat_b_settings_before
+    assert buyer_ctx.chat_settings_store.get("user-a").per_turn_spending_usdc == pytest.approx(0.05)
+
+
+# --- ACC-058 (spending Given is the shared 055 registration above) ------------
+
+
+@given("a first task in a session spent 0.05 USDC and returned its response")
+def chat_058_first_task_spent_full_cap(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    buyer_ctx.chat_b_probes = {}
+
+    def spend_behavior(request, index):
+        if index != 0:
+            return None
+        core = BudgetGuardCore(request.ledger)
+        applicable = core.reserve_for(
+            "store_applicable_coupons", request.task_id, "tu-058-applicable"
+        )
+        buyer_ctx.chat_b_probes["applicable_reserve"] = applicable
+        assert applicable.get("reserved") is True, applicable
+        core.settle_for(
+            "store_applicable_coupons",
+            request.task_id,
+            "tu-058-applicable",
+            success=True,
+            was_cancelled=False,
+        )
+        shipping = core.reserve_for(
+            "shipping_quotes", request.task_id, "tu-058-shipping"
+        )
+        buyer_ctx.chat_b_probes["shipping_reserve"] = shipping
+        assert shipping.get("reserved") is True, shipping
+        core.settle_for(
+            "shipping_quotes",
+            request.task_id,
+            "tu-058-shipping",
+            success=True,
+            was_cancelled=False,
+        )
+        buyer_ctx.chat_b_probes["remaining_after_spend"] = request.ledger.remaining(
+            request.task_id
+        )
+        return TurnOutcome(text="spent", commits=[])
+
+    buyer_ctx.chat_runner.behavior = spend_behavior
+    response1 = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "buy a phone, first task"}
+    )
+    assert response1.status_code == 200, response1.text
+    buyer_ctx.chat_b_response1 = response1
+    buyer_ctx.chat_b_task1 = response1.json()["task_id"]
+    buyer_ctx.chat_b_session_id = response1.json()["session_id"]
+    assert response1.json()["status"] == "completed"
+
+
+@when("the shopper sends a new message in the same session")
+def chat_058_new_message_same_session(buyer_ctx):
+    buyer_ctx.chat_b_response2 = _chat_post(
+        buyer_ctx,
+        CHAT_AUTH_A,
+        {"session_id": buyer_ctx.chat_b_session_id, "message": "buy another"},
+    )
+    assert buyer_ctx.chat_b_response2.status_code == 200, buyer_ctx.chat_b_response2.text
+
+
+@then("a new task starts with a new task_id")
+def chat_058_new_task_id(buyer_ctx):
+    body2 = buyer_ctx.chat_b_response2.json()
+    buyer_ctx.chat_b_task2 = body2["task_id"]
+    assert buyer_ctx.chat_b_task2 != buyer_ctx.chat_b_task1
+    request2 = buyer_ctx.chat_runner.requests[-1]
+    assert request2.task_id == buyer_ctx.chat_b_task2
+    assert request2.session_id == buyer_ctx.chat_b_session_id
+
+
+@then("its ledger cap is the full configured 0.05 USDC again")
+def chat_058_fresh_full_cap_again(buyer_ctx):
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.05)
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1] == (buyer_ctx.chat_b_task2, 0.05)
+    assert buyer_ctx.chat_ledger.remaining(buyer_ctx.chat_b_task2) == pytest.approx(0.05)
+
+
+@then("spend and reservations from the finished task do not reduce the new task")
+def chat_058_finished_spend_does_not_reduce_new_task(buyer_ctx):
+    applicable = buyer_ctx.chat_b_probes["applicable_reserve"]
+    shipping = buyer_ctx.chat_b_probes["shipping_reserve"]
+    assert applicable["reserved"] is True
+    assert applicable["price"] == pytest.approx(0.03)
+    assert applicable["remaining"] == pytest.approx(0.02)
+    assert shipping["reserved"] is True
+    assert shipping["price"] == pytest.approx(0.02)
+    assert shipping["remaining"] == pytest.approx(0.0)
+    # First task really spent the full 0.05 and finished at zero ...
+    assert buyer_ctx.chat_b_probes["remaining_after_spend"] == pytest.approx(0.0)
+    assert buyer_ctx.chat_ledger.remaining(buyer_ctx.chat_b_task1) == pytest.approx(0.0)
+    # ... yet the new task entered with the full configured cap again.
+    assert buyer_ctx.chat_runner.remaining_at_entry == [pytest.approx(0.05), pytest.approx(0.05)]
+    assert buyer_ctx.chat_ledger.set_cap_calls == [
+        (buyer_ctx.chat_b_task1, 0.05),
+        (buyer_ctx.chat_b_task2, 0.05),
+    ]
+
+
+# --- ACC-059 -------------------------------------------------------------------
+
+
+@given("a turn that ends with a clarification response under ACC-007")
+def chat_059_clarification_turn_with_held_reservation(buyer_ctx):
+    _ensure_chat_stack(buyer_ctx)
+    _chat_put_settings(
+        buyer_ctx, CHAT_AUTH_A, {"per_turn_spending_usdc": 0.05}
+    )
+    buyer_ctx.chat_expected_spending = 0.05
+    buyer_ctx.chat_b_probes = {}
+
+    def held_behavior(request, index):
+        if index != 0:
+            return None
+        core = BudgetGuardCore(request.ledger)
+        probe = core.reserve_for(
+            "aggregator_coupons", request.task_id, "tu-059-held"
+        )
+        buyer_ctx.chat_b_probes["reserve"] = probe
+        buyer_ctx.chat_b_probes["remaining_during_turn"] = request.ledger.remaining(
+            request.task_id
+        )
+        return TurnOutcome(
+            status="clarification",
+            clarification="Which phone do you mean?",
+            text=None,
+            commits=[],
+            blocked=[],
+            unsettled=[
+                UnsettledReservation(
+                    tool="aggregator_coupons", tool_use_id="tu-059-held"
+                )
+            ],
+        )
+
+    buyer_ctx.chat_runner.behavior = held_behavior
+    response1 = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "which phone should I buy?"}
+    )
+    assert response1.status_code == 200, response1.text
+    buyer_ctx.chat_b_response1 = response1
+    buyer_ctx.chat_b_task1 = response1.json()["task_id"]
+    buyer_ctx.chat_b_session_id = response1.json()["session_id"]
+
+
+@given("that turn still holds an unsettled reservation of 0.01 USDC")
+def chat_059_turn_held_unsettled_reservation(buyer_ctx):
+    probe = buyer_ctx.chat_b_probes["reserve"]
+    assert probe["reserved"] is True
+    assert probe["price"] == pytest.approx(0.01)
+    assert probe["remaining"] == pytest.approx(0.04)
+    assert buyer_ctx.chat_b_probes["remaining_during_turn"] == pytest.approx(0.04)
+    outcome = buyer_ctx.chat_runner.outcomes[0]
+    assert outcome.status == "clarification"
+    assert outcome.unsettled == [
+        UnsettledReservation(tool="aggregator_coupons", tool_use_id="tu-059-held")
+    ]
+    assert buyer_ctx.chat_b_response1.json()["status"] == "clarification"
+
+
+@when("the turn ends")
+def chat_059_turn_ends_releases_reservation(buyer_ctx):
+    assert buyer_ctx.chat_ledger.remaining(buyer_ctx.chat_b_task1) == pytest.approx(0.05)
+
+
+@then("the reservation is released and the turn remaining balance is restored")
+def chat_059_reservation_released_balance_restored(buyer_ctx):
+    assert buyer_ctx.chat_b_response1.json()["outcome"]["clarification"] is not None
+    assert buyer_ctx.chat_ledger.remaining(buyer_ctx.chat_b_task1) == pytest.approx(0.05)
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1] == (buyer_ctx.chat_b_task1, 0.05)
+
+
+@when("the shopper replies and a new turn starts in the same session")
+def chat_059_shopper_replies_new_turn_same_session(buyer_ctx):
+    buyer_ctx.chat_b_response2 = _chat_post(
+        buyer_ctx,
+        CHAT_AUTH_A,
+        {"session_id": buyer_ctx.chat_b_session_id, "message": "the blue phone"},
+    )
+    assert buyer_ctx.chat_b_response2.status_code == 200, buyer_ctx.chat_b_response2.text
+
+
+@then("a fresh per-turn cap applies to the new turn")
+def chat_059_fresh_cap_new_turn(buyer_ctx):
+    body2 = buyer_ctx.chat_b_response2.json()
+    buyer_ctx.chat_b_task2 = body2["task_id"]
+    assert buyer_ctx.chat_b_task2 != buyer_ctx.chat_b_task1
+    assert body2["session_id"] == buyer_ctx.chat_b_session_id
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.05)
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1] == (buyer_ctx.chat_b_task2, 0.05)
+    assert buyer_ctx.chat_ledger.remaining(buyer_ctx.chat_b_task2) == pytest.approx(0.05)
+
+
+# --- ACC-060 -------------------------------------------------------------------
+
+
+@given(
+    parse("a running task with a ledger cap of {spending} USDC from the config panel"),
+    converters={"spending": float},
+)
+def chat_060_running_task_setup(buyer_ctx, spending):
+    _ensure_chat_stack(buyer_ctx)
+    buyer_ctx.chat_expected_spending = spending
+    buyer_ctx.chat_b_new_spending = 0.03
+    buyer_ctx.chat_b_probes = {}
+    _chat_put_settings(
+        buyer_ctx, CHAT_AUTH_A, {"per_turn_spending_usdc": spending}
+    )
+
+    def lifecycle_behavior(request, index):
+        core = BudgetGuardCore(request.ledger)
+        if index == 0:
+            # Mid-turn panel change through the injected settings store:
+            # saved while this task runs; the running ledger cap and the
+            # invocation snapshot were already taken before the runner.
+            snapshot = request.settings_snapshot
+            buyer_ctx.chat_settings_store.save(
+                request.user_id,
+                AccountSettings(
+                    postal_code=snapshot.postal_code,
+                    shipping_method=snapshot.shipping_method,
+                    customer_profile=dict(snapshot.customer_profile),
+                    per_turn_spending_usdc=buyer_ctx.chat_b_new_spending,
+                ),
+            )
+            applicable = core.reserve_for(
+                "store_applicable_coupons", request.task_id, "tu-060-app"
+            )
+            buyer_ctx.chat_b_probes["running_applicable"] = applicable
+            aggregator = core.reserve_for(
+                "aggregator_coupons", request.task_id, "tu-060-agg"
+            )
+            buyer_ctx.chat_b_probes["running_aggregator"] = aggregator
+            if applicable.get("reserved") is True:
+                core.settle_for(
+                    "store_applicable_coupons",
+                    request.task_id,
+                    "tu-060-app",
+                    success=True,
+                    was_cancelled=False,
+                )
+            if aggregator.get("reserved") is True:
+                core.settle_for(
+                    "aggregator_coupons",
+                    request.task_id,
+                    "tu-060-agg",
+                    success=True,
+                    was_cancelled=False,
+                )
+            buyer_ctx.chat_b_probes["running_remaining_after"] = request.ledger.remaining(
+                request.task_id
+            )
+            return TurnOutcome(text="running task", commits=[])
+        if index == 1:
+            applicable = core.reserve_for(
+                "store_applicable_coupons", request.task_id, "tu-060-next-app"
+            )
+            buyer_ctx.chat_b_probes["next_applicable"] = applicable
+            if applicable.get("reserved") is True:
+                core.settle_for(
+                    "store_applicable_coupons",
+                    request.task_id,
+                    "tu-060-next-app",
+                    success=True,
+                    was_cancelled=False,
+                )
+            shipping = core.reserve_for(
+                "shipping_quotes", request.task_id, "tu-060-next-shipping"
+            )
+            buyer_ctx.chat_b_probes["next_shipping"] = shipping
+            blocked = [shipping] if shipping.get("blocked") == "budget" else []
+            buyer_ctx.chat_b_probes["next_remaining_after"] = request.ledger.remaining(
+                request.task_id
+            )
+            return TurnOutcome(text="next task", commits=[], blocked=blocked)
+        return None
+
+    buyer_ctx.chat_runner.behavior = lifecycle_behavior
+
+
+@when(
+    parse("the account per-turn spending is changed to {spending} USDC while the task runs"),
+    converters={"spending": float},
+)
+def chat_060_spending_changed_while_task_runs(buyer_ctx, spending):
+    buyer_ctx.chat_b_new_spending = spending
+    response1 = _chat_post(
+        buyer_ctx, CHAT_AUTH_A, {"message": "buy a phone while spending changes"}
+    )
+    assert response1.status_code == 200, response1.text
+    buyer_ctx.chat_b_response1 = response1
+    buyer_ctx.chat_b_task1 = response1.json()["task_id"]
+    buyer_ctx.chat_b_session_id = response1.json()["session_id"]
+    # The mid-turn save really landed in the stored settings during the run.
+    stored = buyer_ctx.chat_settings_store.get("user-a")
+    assert stored.per_turn_spending_usdc == pytest.approx(spending)
+
+
+@then("the running task keeps the 0.05 USDC cap")
+def chat_060_running_task_keeps_cap(buyer_ctx):
+    applicable = buyer_ctx.chat_b_probes["running_applicable"]
+    aggregator = buyer_ctx.chat_b_probes["running_aggregator"]
+    # 0.03 + 0.01 == 0.04 reserved under the running 0.05 cap, although the
+    # stored spending was already changed to 0.03 mid-turn: under the new
+    # cap the second reserve would have blocked.
+    assert applicable["reserved"] is True
+    assert applicable["price"] == pytest.approx(0.03)
+    assert applicable["remaining"] == pytest.approx(0.02)
+    assert aggregator["reserved"] is True
+    assert aggregator["price"] == pytest.approx(0.01)
+    assert aggregator["remaining"] == pytest.approx(0.01)
+    assert buyer_ctx.chat_b_probes["running_remaining_after"] == pytest.approx(0.01)
+    request1 = buyer_ctx.chat_runner.requests[0]
+    assert request1.settings_snapshot.per_turn_spending_usdc == pytest.approx(0.05)
+    assert buyer_ctx.chat_runner.remaining_at_entry[0] == pytest.approx(0.05)
+    assert buyer_ctx.chat_ledger.set_cap_calls[0] == (buyer_ctx.chat_b_task1, 0.05)
+
+
+@then("the next task in the session starts with a 0.03 USDC cap")
+def chat_060_next_task_starts_with_new_cap(buyer_ctx):
+    response2 = _chat_post(
+        buyer_ctx,
+        CHAT_AUTH_A,
+        {"session_id": buyer_ctx.chat_b_session_id, "message": "next task please"},
+    )
+    assert response2.status_code == 200, response2.text
+    buyer_ctx.chat_b_response2 = response2
+    body2 = response2.json()
+    buyer_ctx.chat_b_task2 = body2["task_id"]
+    assert buyer_ctx.chat_b_task2 != buyer_ctx.chat_b_task1
+    assert body2["session_id"] == buyer_ctx.chat_b_session_id
+    assert buyer_ctx.chat_runner.remaining_at_entry[-1] == pytest.approx(0.03)
+    assert buyer_ctx.chat_ledger.set_cap_calls[-1] == (buyer_ctx.chat_b_task2, 0.03)
+    request2 = buyer_ctx.chat_runner.requests[-1]
+    assert request2.settings_snapshot.per_turn_spending_usdc == pytest.approx(0.03)
+
+
+@then("a paid call that would exceed 0.03 USDC is blocked in that next task")
+def chat_060_paid_call_exceeding_new_cap_blocked(buyer_ctx):
+    applicable = buyer_ctx.chat_b_probes["next_applicable"]
+    shipping = buyer_ctx.chat_b_probes["next_shipping"]
+    # Applicable at exactly the new cap succeeds and settles ...
+    assert applicable["reserved"] is True
+    assert applicable["price"] == pytest.approx(0.03)
+    assert applicable["remaining"] == pytest.approx(0.0)
+    # ... so the shipping reserve exceeds the exhausted 0.03 cap and is
+    # blocked with the exact structured budget result.
+    assert shipping == {
+        "blocked": "budget",
+        "tool": "shipping_quotes",
+        "required": 0.02,
+        "remaining": 0.0,
+    }
+    assert buyer_ctx.chat_b_response2.json()["outcome"]["blocked"] == [shipping]
+    assert buyer_ctx.chat_b_probes["next_remaining_after"] == pytest.approx(0.0)
+    assert buyer_ctx.chat_ledger.remaining(buyer_ctx.chat_b_task2) == pytest.approx(0.0)
+
+
