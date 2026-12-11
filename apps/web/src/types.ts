@@ -1,0 +1,65 @@
+// Contract types mirroring Plan 30 §1 exactly (landed buyer-api main.py,
+// turn_runner.py, schemas.py). Identifiers and comments stay English.
+
+export type TurnStatus = "completed" | "clarification" | "cancelled";
+
+export type ShippingMethod = "pickup" | "standard" | "express";
+
+/** POST /chat request body. Omit session_id (or send null) to create a session. */
+export interface ChatRequest {
+  message: string;
+  session_id?: string | null;
+}
+
+/** One OrderCommit entry, rendered verbatim (no prices exist server-side). */
+export interface OrderCommitView {
+  store: string;
+  product_id: string;
+  coupon_code: string | null;
+}
+
+/**
+ * One blocked entry. Server shape is list[dict]; known keys are typed here,
+ * unknown keys are tolerated via the index signature and never acted on.
+ */
+export interface BlockedEntry {
+  blocked?: unknown;
+  tool?: unknown;
+  required?: unknown;
+  remaining?: unknown;
+  [key: string]: unknown;
+}
+
+export interface TurnOutcomeView {
+  text: string | null;
+  clarification: string | null;
+  commits: OrderCommitView[];
+  blocked: BlockedEntry[];
+}
+
+export interface ChatResponse {
+  task_id: string;
+  session_id: string;
+  status: TurnStatus;
+  outcome: TurnOutcomeView;
+}
+
+/** PUT /settings response: always all four fields, fully merged. */
+export interface SettingsPayload {
+  postal_code: string | null;
+  shipping_method: ShippingMethod | null;
+  customer_profile: Record<string, unknown>;
+  per_turn_spending_usdc: number;
+}
+
+/**
+ * PUT /settings request body: fields present replace the stored value
+ * (explicit null clears postal_code/shipping_method), absent fields keep it.
+ * per_turn_spending_usdc must be a real JSON number >= 0, never a string.
+ */
+export interface SettingsPatch {
+  postal_code?: string | null;
+  shipping_method?: ShippingMethod | null;
+  customer_profile?: Record<string, unknown>;
+  per_turn_spending_usdc?: number;
+}
