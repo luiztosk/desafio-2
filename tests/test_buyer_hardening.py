@@ -1,4 +1,4 @@
-"""Root mirror mutation-hardening tests for buyer_api (Plan 19 slice 4.4a).
+"""Root mirror mutation-hardening tests for buyer_api (Plan 23 slice 4.4a).
 
 The mutmut runner collects root ``tests/`` plus the package tests, so this
 file mirrors the killing predicates of apps/buyer-api/tests over the same
@@ -1253,8 +1253,16 @@ def test_seller_happy_paths_dual_header_once_each():
     agg = stack.tools.aggregator_coupons(
         TASK_ID, "tu-agg", AggregatorCouponsInput(product_id="fone-xyz")
     )
+    # Integration (Plan 21 catalog scale-up): aggregator expectation derives
+    # from sim-data (store-filtered coupons for fone-xyz), not a hardcoded
+    # list — catalog grew 4 -> 10 coupons; no frozen ACC pins this list.
+    from sim_data.catalog import CATALOG
+    from sim_data.coupons import COUPON_DB
+
     assert [c["code"] for c in agg["coupons"]] == [
-        "PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10",
+        code
+        for code, coupon in COUPON_DB.items()
+        if coupon["store"] in CATALOG["fone-xyz"]["stores"]
     ]
     app_result = stack.tools.store_applicable_coupons(
         TASK_ID,

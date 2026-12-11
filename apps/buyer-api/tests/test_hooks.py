@@ -1,4 +1,4 @@
-"""BudgetGuardCore buyer legs (ACC-016/019/020/021/022/023/024) — Plan 19 §2.4.
+"""BudgetGuardCore buyer legs (ACC-016/019/020/021/022/023/024) — Plan 23 §2.4.
 
 The core is strands-free; the strands adapter is exercised with duck-typed
 fake events. A counting ledger wrapper pins the free-tool no-ledger-call

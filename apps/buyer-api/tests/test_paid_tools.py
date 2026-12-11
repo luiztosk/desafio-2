@@ -1,4 +1,4 @@
-"""Paid tools vs the real seller app (ACC-034 + happy paths) — Plan 19 §2.3.
+"""Paid tools vs the real seller app (ACC-034 + happy paths) — Plan 23 §2.3.
 
 Happy paths assert the full boundary: unsigned call, exactly one KMS sign,
 one signed retry carrying BOTH proof headers, seller fake verify+settle
@@ -49,7 +49,19 @@ def test_aggregator_happy_path(stack):
         AggregatorCouponsInput(product_id="fone-xyz"),
     )
     codes = [item["code"] for item in result["coupons"]]
-    assert codes == ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"]
+    # Integration (Plan 21 catalog scale-up merged via origin/main): the
+    # expected aggregator list derives from sim-data (coupons whose store
+    # sells fone-xyz, seller default limit) — size legitimately changed
+    # 4 -> 10 coupons; no frozen ACC expectation asserts this exact list.
+    from sim_data.catalog import CATALOG
+    from sim_data.coupons import COUPON_DB
+
+    expected_codes = [
+        code
+        for code, coupon in COUPON_DB.items()
+        if coupon["store"] in CATALOG["fone-xyz"]["stores"]
+    ]
+    assert codes == expected_codes
     retry = _assert_dual_header_retry(stack)
     assert retry["method"] == "GET"
     assert retry["path"] == "/agregador/cupons"
@@ -307,7 +319,7 @@ def test_unparseable_402_is_mismatch_not_sign(stack):
 
 
 # ---------------------------------------------------------------------------
-# Published-price mirror (test-only cross-check, Plan 19 §2.5)
+# Published-price mirror (test-only cross-check, Plan 23 §2.5)
 # ---------------------------------------------------------------------------
 def test_buyer_published_prices_match_seller_offers(stack):
     offers = stack.client.get("/offers").json()

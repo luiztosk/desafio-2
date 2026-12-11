@@ -1,4 +1,4 @@
-"""Step definitions for the buyer-side frozen scenarios (Plan 19 slices 4.4a+4.4b).
+"""Step definitions for the buyer-side frozen scenarios (Plan 23 slices 4.4a+4.4b).
 
 Bound scenarios: ACC-031, ACC-032 (outline x4), ACC-033, ACC-034, ACC-065
 (``features/005-x402_seller_and_signer.feature``) and the buyer legs
@@ -8,7 +8,7 @@ ACC-016, ACC-019, ACC-020, ACC-021, ACC-022, ACC-023, ACC-024
 ACC-014 (``features/003-state_and_context.feature``). ACC-008/012/013 stay
 skipped (deferred to 4.4c).
 
-Mapping (honest wording -> buyer package APIs, Plan 19 §2/§5): the frozen
+Mapping (honest wording -> buyer package APIs, Plan 23 §2/§5): the frozen
 "reservation / accepts entry / verifies" wording binds to
 ``Signer.verify_accepts`` / ``build_x402_header`` with a fake KMS signer
 (call count is the invariant); ACC-034 binds to ``PaidTools`` +
@@ -17,7 +17,7 @@ Mapping (honest wording -> buyer package APIs, Plan 19 §2/§5): the frozen
 ``BudgetGuardCore`` (``reserve_for`` / ``settle_for`` / ``check_quota``)
 over a counting in-memory ledger. No network, KMS, or LLM is contacted.
 
-4.4b honesty boundary (Plan 19 §2.6/§9): checkout-flow wordings bind to the
+4.4b honesty boundary (Plan 23 §2.6/§9): checkout-flow wordings bind to the
 coder's ``ScriptedTurnDriver`` (path-loaded from
 ``apps/buyer-api/tests/driver.py``) executing DICTATED plans through the
 real tools/guard/executor/seller transport. Bound invariants are tool
@@ -808,7 +808,7 @@ def claimed_cap_no_effect(buyer_ctx):
 
 # --- 4.4b: dictated driver plans, fuzzy seam, free-tool state legs ----------
 #
-# Honesty boundary (Plan 19 §2.6/§9): plans below are DICTATED by the frozen
+# Honesty boundary (Plan 23 §2.6/§9): plans below are DICTATED by the frozen
 # scenarios and executed through the real tools/guard/executor/seller
 # transport. Assertions bind sequencing/spend/blocked-adaptation/commit
 # invariants and fuzzy outcomes — never model choice. After a unique

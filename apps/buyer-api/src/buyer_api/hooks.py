@@ -1,4 +1,4 @@
-"""BudgetGuard (Plan 19 §2.4): strands-free core + lazy strands adapter.
+"""BudgetGuard (Plan 23 §2.4): strands-free core + lazy strands adapter.
 
 Split in two layers:
 
@@ -22,7 +22,7 @@ from typing import Any
 # Published prices from the seller's free GET /offers endpoint (D3: the
 # buyer's single gate-path source). Used by the guard to RESERVE before
 # the call; the live 402 ``accepts`` payload is compared against these by
-# the buyer's x402 signer (Plan 19 §2.1).
+# the buyer's x402 signer (Plan 23 §2.1).
 TOOL_PRICES_USDC: dict[str, Decimal] = {
     "aggregator_coupons": Decimal("0.01"),
     "store_applicable_coupons": Decimal("0.03"),
@@ -149,7 +149,7 @@ def _make_budget_guard_class() -> type:
                 event.tool_use["toolUseId"],
             )
             if "blocked" in result:
-                # json.dumps(blocked) — same fields, model-visible (Plan 19 §2.4).
+                # json.dumps(blocked) — same fields, model-visible (Plan 23 §2.4).
                 event.cancel_tool = json.dumps(result)
 
         def settle_or_release(self, event: AfterToolCallEvent) -> None:

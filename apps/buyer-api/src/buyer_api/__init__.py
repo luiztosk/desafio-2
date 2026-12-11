@@ -1,6 +1,6 @@
 """buyer_api — buyer agent package.
 
-Eager imports are strands/boto3/auth/jwt-free (Plan 19 §2.6/D7):
+Eager imports are strands/boto3/auth/jwt-free (Plan 23 §2.6/D7):
 ``build_agent``, ``invocation_state_for`` and the strands ``BudgetGuard``
 adapter are exposed lazily via module ``__getattr__`` (PEP 562), so
 ``import buyer_api`` never pulls the LLM framework, AWS SDK, or auth/JWT

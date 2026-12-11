@@ -1,11 +1,11 @@
-"""Scripted turn driver + fuzzy catalog seam (Plan 19 §2.6/§9, test-side).
+"""Scripted turn driver + fuzzy catalog seam (Plan 23 §2.6/§9, test-side).
 
 Honesty boundary: driver steps are DICTATED by the frozen scenario, not
 chosen by a model. What binds offline is tool sequencing, spend
 accounting, blocked-call adaptation at the tool layer, and commit
 invariants — never "the model chooses correctly". No LLM claim is made.
 
-Fuzzy resolution (Plan 19 §9 amendment, 4.4b leg): deterministic token
+Fuzzy resolution (Plan 23 §9 amendment, 4.4b leg): deterministic token
 scoring over catalog ``name`` + ``brand`` text (entries have no separate
 model field, so model text matches against ``name``). ``CUTOFF = 0.5``:
 a candidate must score STRICTLY above the cutoff (fraction of query

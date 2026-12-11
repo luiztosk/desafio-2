@@ -1,4 +1,4 @@
-"""Free-tool legs (ACC-009/010/011/014 + supplement-008) — Plan 19 §5.
+"""Free-tool legs (ACC-009/010/011/014 + supplement-008) — Plan 23 §5.
 
 Fake tool contexts carry an invocation_state dict and a dict-backed
 agent.state, mirroring the strands surfaces the free tools touch.

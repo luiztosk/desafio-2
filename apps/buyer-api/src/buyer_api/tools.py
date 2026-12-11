@@ -3,7 +3,7 @@
 - get_checkout_context: read-only access to user-owned config (postal code, shipping).
 - commit_order: commits the agent's final decision (store, product_id, coupon).
 - clear_product_lock: clears the product lock so the user can compare again.
-- PaidTools: the three paid tools (Plan 19 §2.3/§2.5), delegating to an
+- PaidTools: the three paid tools (Plan 23 §2.3/§2.5), delegating to an
   injected ``PaidCallExecutor`` — tool bodies never construct KMS/HTTP
   clients; composition (executor + transport + signer + recorder + ledger
   core) is injected by the composition root.

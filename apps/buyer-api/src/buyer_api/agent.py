@@ -5,7 +5,7 @@ Builds a Strands Agent with:
   - BudgetGuard hook (spend cap enforcement)
   - agent.state initialized with product_id/locked_store/coupon_code
 
-``strands`` is imported lazily inside ``build_agent`` (Plan 19 D7) so
+``strands`` is imported lazily inside ``build_agent`` (Plan 23 D7) so
 importing this module — and therefore the signer/tools/hooks-core test
 surface — never requires the LLM framework.
 """

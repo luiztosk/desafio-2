@@ -1,4 +1,4 @@
-# 19 — Phase 4.4 buyer-api (working spec)
+# 23 — Phase 4.4 buyer-api (working spec)
 
 > **Status: APPROVED at human gate 2026-12-11 — D1–D9 as recommended,**
 > **plus the fuzzy-catalog amendment below (persisted by `gauntlet_main`).**
@@ -705,3 +705,36 @@ chat app (`POST /chat`, settings/session stores, PyJWT) — ACC-053…057,
 in kind: lint/complexity failures outside buyer scope (benchmarks),
 mutation `in_memory_ledger` survivors (25), 2 equivalent buyer mutants
 documented above. Next per Plan 12 order: 4.5 `apps/web`.
+
+## 12. Integration record — origin/main merge (2026-12-11)
+
+Coordinator-directed integration post PR #6 review: merged `origin/main`
+(`7c7dd9d`, incl. PR #4 catalog scale-up 32→104 products / 4→10 coupons /
+oracle sync / seller_steps D4 extension, and PR #5 gauntlet_main steps)
+into `slice/4-4-buyer-api` by merge commit (no textual conflicts:
+`features/conftest.py` buyer-side only, `seller_steps.py` main-side only —
+BOUND_ACC_TAGS union verified intact, seller D4 extension unregressed).
+This plan renumbered 19→23 (main's 19 is agent-manager-worktrees) with
+internal references updated (`Plan 19`→`Plan 23` in buyer-owned files).
+
+Semantic check (full gates, clean cache): catalog growth broke **no
+frozen ACC expectation** — all bound features still pass (final prices,
+best_coupon selections, spend totals unchanged). Two buyer-owned test
+expectations legitimately derived from catalog size and were fixed to
+derive from sim-data instead of hardcoding (`test_paid_tools.py`
+aggregator happy path; `tests/test_buyer_hardening.py` mirror) — flagged
+here, no assertion weakened, no `.feature` edited.
+
+ACC-051 leg 5 disposition: shared `PROFILES` remain unpopulated by design
+(buyer composition passes its own tool lists; §2.6/§3), so the strict-xfail
+in `benchmarks/tests/test_evaluator.py` stays untouched and still xfails
+correctly — no XPASS.
+
+Post-integration gates (verbatim): test PASS (925 passed, 27 skipped,
+1 xfailed); deps PASS (4 KEPT); duplication PASS (0.32%); lint FAIL
+(28 pre-existing outside buyer; buyer scoped clean); complexity FAIL
+(4 pre-existing benchmarks functions ≥10 repo-wide; buyer max 9.0);
+mutation FAIL `survived=2 unchecked=0` — the 25 pre-existing
+`in_memory_ledger` survivors are gone (ledger hardening merged), leaving
+exactly the 2 documented buyer equivalents (`httpx_13`, `normalize_42`),
+disposition unchanged.

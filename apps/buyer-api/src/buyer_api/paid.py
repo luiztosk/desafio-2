@@ -1,4 +1,4 @@
-"""Paid-call orchestration (Plan 19 §2.3): ports, transport, executor.
+"""Paid-call orchestration (Plan 23 §2.3): ports, transport, executor.
 
 ``PaidCallExecutor`` owns the one paid-call seam:
 
@@ -25,7 +25,7 @@ once). The strands hook is the 4.4b agent-path adapter; it is never a
 second charge.
 
 The retry is the payment flow itself, executed once inside the tool —
-never a wrapper-level auto-retry (Plan 19 §2.3 / Plan 18 App A).
+never a wrapper-level auto-retry (Plan 23 §2.3 / Plan 18 App A).
 """
 
 from dataclasses import dataclass, field
@@ -41,7 +41,7 @@ PAYMENT_REQUIRED_HEADER = "PAYMENT-REQUIRED"
 
 
 # ---------------------------------------------------------------------------
-# Ports / transport types (Plan 19 §2.5)
+# Ports / transport types (Plan 23 §2.5)
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class TransportResponse:
@@ -207,7 +207,7 @@ def shipping_request(inp: ShippingQuoteInput) -> TransportRequest:
 
 
 # ---------------------------------------------------------------------------
-# 402 parsing / normalization at the transport boundary (Plan 19 §2.2)
+# 402 parsing / normalization at the transport boundary (Plan 23 §2.2)
 # ---------------------------------------------------------------------------
 def _normalize_entry(entry: Any) -> dict[str, Any]:
     """Map one accepts entry (dict or lib object) to the canonical dict."""
@@ -265,7 +265,7 @@ def parse_accepts(response: TransportResponse) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Executor (Plan 19 §2.3)
+# Executor (Plan 23 §2.3)
 # ---------------------------------------------------------------------------
 class PaidCallExecutor:
     """Reserve -> unsigned call -> 402 verify -> sign once -> signed retry."""

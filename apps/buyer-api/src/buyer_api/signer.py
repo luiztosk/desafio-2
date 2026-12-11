@@ -1,4 +1,4 @@
-"""KMS-backed x402 payment signer for the buyer agent (Plan 19 §2.1).
+"""KMS-backed x402 payment signer for the buyer agent (Plan 23 §2.1).
 
 Before signing, the signer compares the seller's live 402 ``accepts``
 payload against the buyer's published price and the reserved amount
@@ -16,7 +16,7 @@ Canonical ``accepts`` dicts use ``pay_to`` (normalized at the transport
 boundary in ``paid.py``); this core is deliberately strict and does not
 read the camelCase ``payTo`` spelling the seller emits on the wire.
 
-Proof format (probe evidence, Plan 19 §1.3): with base ``x402==2.31.0``
+Proof format (probe evidence, Plan 23 §1.3): with base ``x402==2.31.0``
 (no extras), ``encode_payment_signature_header`` round-trips a
 ``PaymentPayload`` carrying ``{"signature": <KMS signature hex>}`` and the
 matched requirements — the signer therefore returns that lib-encoded
@@ -129,7 +129,7 @@ class KmsSignerAdapter:
 
     def _kms(self) -> Any:
         if self._client is None:
-            import boto3  # lazy: production adapter only (Plan 19 §3)
+            import boto3  # lazy: production adapter only (Plan 23 §3)
 
             self._client = boto3.client("kms")
         return self._client
@@ -175,7 +175,7 @@ class Signer:
         reserved_amount_usdc: Decimal | float | str,
         accepts: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        """Return the first fully matching exact entry or raise (Plan 19 §2.1)."""
+        """Return the first fully matching exact entry or raise (Plan 23 §2.1)."""
         published = TOOL_PRICES_USDC.get(tool_name)
         if published is None:
             raise PriceMismatchError(f"Unknown tool {tool_name}")

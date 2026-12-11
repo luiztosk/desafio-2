@@ -1,4 +1,4 @@
-"""Signer three-way check (ACC-031/032/033/065) — Plan 19 §2.1/§5.
+"""Signer three-way check (ACC-031/032/033/065) — Plan 23 §2.1/§5.
 
 Every mismatch path asserts the KMS call count stayed at zero: a signer
 that verifies after (or instead of) refusing would be caught here.

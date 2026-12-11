@@ -1,4 +1,4 @@
-"""ACC-001..007 driver invariants + build_agent conformance (Plan 19 §5/§2.6).
+"""ACC-001..007 driver invariants + build_agent conformance (Plan 23 §5/§2.6).
 
 Steps are dictated by the frozen scenarios; assertions cover tool
 sequencing, spend accounting, blocked adaptation, and commit shape —
@@ -55,7 +55,7 @@ def _assert_commit_once_last(result, *, store: str, product_id: str):
 
 
 # ---------------------------------------------------------------------------
-# Fuzzy seam pinned examples (Plan 19 §9)
+# Fuzzy seam pinned examples (Plan 23 §9)
 # ---------------------------------------------------------------------------
 def test_resolve_unique_query():
     outcome = resolve_product("Fone XYZ")
