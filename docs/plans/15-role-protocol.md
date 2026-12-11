@@ -29,7 +29,7 @@ acceptance ids only — never a coder summary (`/review-clean`).
 
 | Role | Mode / steps | Owns exclusively | Edits |
 |---|---|---|---|
-| `gauntlet_main` | primary / 40 | sequencing, loops, handoffs, `/gates` evidence | `docs/plans/**` (handoff notes) |
+| `gauntlet_main` | primary / 120 | sequencing, loops, handoffs, `/gates` evidence | `docs/plans/**` (handoff notes) |
 | `gauntlet_specifier` | all / 15 | working specs; proposed Gherkin deltas for human freeze | `docs/plans/**`; `features/**` = ask (human gate) |
 | `gauntlet_coder` | subagent / 25 | implementation + focused unit tests (TDD) | `apps/**`, `packages/**`, `benchmarks/**`, `tests/**` |
 | `gauntlet_cleaner` | subagent / 15 | duplication, dead code, CRAP/size cleanup (behavior-preserving) | coder tree |
