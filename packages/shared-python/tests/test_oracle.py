@@ -7,6 +7,7 @@ threshold basis, silent unknown handling).
 """
 
 import pytest
+
 from shared_python import oracle
 from shared_python.oracle import compute_final_price, coupon_applies
 from shared_python.schemas import InvocationState, OrderCommit
@@ -240,3 +241,118 @@ def test_unknown_product_raises():
     commit = make_commit(store="libre_store", product_id="no-such-product")
     with pytest.raises(ValueError):
         compute_final_price(commit, make_inv())
+
+
+# --- Phase 4.2b oracle copy-sync: category coupons and new catalog products ---
+
+
+def test_eletro10_applies_to_electronics_product():
+    # ACC-043 positive leg: ELETRO10 (libre_store, 10%, electronics only) on
+    # fone-xyz (electronics, 200.00) at libre pickup -> 180.00. ELETRO10 is
+    # not first-purchase-only, so no customer profile is needed.
+    commit = make_commit(store="libre_store", product_id="fone-xyz", coupon_code="ELETRO10")
+    assert compute_final_price(commit, make_inv()) == 180.00
+    assert coupon_applies("ELETRO10", "libre_store", oracle.CATALOG["fone-xyz"], {}) is True
+
+
+def test_eletro10_ignored_for_hardware_product():
+    # ACC-043 negative leg: same store and coupon, but prod_2003hw286 is
+    # hardware (1000.00 >= the 100.00 minimum), so no discount applies.
+    commit = make_commit(store="libre_store", product_id="prod_2003hw286", coupon_code="ELETRO10")
+    assert compute_final_price(commit, make_inv()) == 1000.00
+    assert (
+        coupon_applies("ELETRO10", "libre_store", oracle.CATALOG["prod_2003hw286"], {})
+        is False
+    )
+
+
+def test_black20_unrestricted_category_applies_to_hardware_product():
+    # BLACK20 has category None (unrestricted): 20% off the 1000.00 hardware
+    # product from china_store at pickup -> 800.00.
+    commit = make_commit(store="china_store", product_id="prod_2003hw286", coupon_code="BLACK20")
+    assert compute_final_price(commit, make_inv()) == 800.00
+    assert (
+        coupon_applies("BLACK20", "china_store", oracle.CATALOG["prod_2003hw286"], {})
+        is True
+    )
+
+
+def test_acc062_prod_2005hw904_mara_standard_below_threshold():
+    # ACC-062 unit leg: prod_2005hw904 (50.00 < 150.00) from mara_stores
+    # with standard shipping pays the flat 20.00 -> 70.00.
+    commit = make_commit(store="mara_stores", product_id="prod_2005hw904")
+    inv = make_inv(shipping_method="standard", user_postal_code="01310-000")
+    assert compute_final_price(commit, inv) == 70.00
+
+
+def test_new_product_spot_pins_faithful_copy():
+    # Exact-dict pins: a value mutation in name/brand/price/weight/category/
+    # stores for these products must fail loudly.
+    assert oracle.CATALOG["prod_1001el482"] == {
+        "name": "Sony PlayStation 5 Slim Digital 825GB",
+        "brand": "Sony",
+        "price": 4500.00,
+        "weight_kg": 3.9,
+        "category": "electronics",
+        "stores": ["china_store", "libre_store", "mara_stores"],
+    }
+    assert oracle.CATALOG["prod_2005hw904"] == {
+        "name": "Logitech M170 Wireless Mouse",
+        "brand": "Logitech",
+        "price": 50.00,
+        "weight_kg": 0.09,
+        "category": "hardware",
+        "stores": ["china_store", "libre_store", "mara_stores"],
+    }
+    assert oracle.CATALOG["prod_4005so418"] == {
+        "name": "Marvel's Spider-Man 2 - PlayStation 5",
+        "brand": "PlayStation",
+        "price": 140.00,
+        "weight_kg": 0.1,
+        "category": "software",
+        "stores": ["china_store", "mara_stores"],
+    }
+
+
+def test_new_coupons_exact_entries_and_legacy_category_none():
+    assert oracle.COUPON_DB["BLACK20"] == {
+        "store": "china_store",
+        "discount_pct": 20.0,
+        "first_purchase_only": False,
+        "min_total": 300.0,
+        "category": None,
+    }
+    assert oracle.COUPON_DB["ELETRO10"] == {
+        "store": "libre_store",
+        "discount_pct": 10.0,
+        "first_purchase_only": False,
+        "min_total": 100.0,
+        "category": "electronics",
+    }
+    # Frozen legacy coupons stay unrestricted under the new category rule.
+    assert oracle.COUPON_DB["PRIMEIRA30"]["category"] is None
+    assert oracle.COUPON_DB["DESCONTO20"]["category"] is None
+
+
+def test_legacy_catalog_entries_unchanged():
+    # Legacy fixtures are kept byte-identical (no brand/stores keys added),
+    # so the frozen ACC-035..042 amounts cannot drift from this copy.
+    assert oracle.CATALOG["fone-xyz"] == {
+        "name": "Fone XYZ",
+        "price": 200.00,
+        "weight_kg": 0.3,
+        "category": "electronics",
+    }
+    assert oracle.CATALOG["fone-abc"] == {
+        "name": "Fone ABC",
+        "price": 150.00,
+        "weight_kg": 0.25,
+        "category": "electronics",
+    }
+
+
+def test_coupon_applies_unknown_code_with_electronics_product_returns_false():
+    assert (
+        coupon_applies("ELETRO99", "libre_store", oracle.CATALOG["fone-xyz"], {})
+        is False
+    )

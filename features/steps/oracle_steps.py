@@ -2,7 +2,7 @@
 
 Plan 16 pilot slice, sub-slice 4.1b (owned by gauntlet_hardender).
 Bound scenarios: ACC-035, ACC-036, ACC-037, ACC-038, ACC-039, ACC-040,
-ACC-041, ACC-042, ACC-044, ACC-045, ACC-047. Every assertion goes through
+ACC-041, ACC-042, ACC-043, ACC-044, ACC-045, ACC-047, ACC-062. Every assertion goes through
 the public oracle/schemas interfaces (``compute_final_price``,
 ``OrderCommit``, ``RunResult``); background steps only pin the frozen
 catalog/shipping premises stated in the feature file itself.
@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from pytest_bdd import given, then, when
 from pytest_bdd.parsers import parse
 from shared_python import oracle
-from shared_python.oracle import compute_final_price
+from shared_python.oracle import compute_final_price, coupon_applies
 from shared_python.schemas import InvocationState, OrderCommit, RunResult
 
 
@@ -114,6 +114,47 @@ def shipping_state(oracle_ctx, method, postal_code):
     oracle_ctx.user_postal_code = postal_code
 
 
+# --- ACC-043 / ACC-062 fixture givens (frozen 2026-12-11, Plan 17 section 7) ---
+
+
+@given(
+    parse(
+        "the fixture product {product_id} ({name}) priced {price} BRL and available at {store}"
+    ),
+    converters={"price": float},
+)
+def fixture_product(oracle_ctx, product_id, name, price, store):
+    product = oracle.CATALOG[product_id]
+    assert product["name"] == name
+    assert product["price"] == price
+    assert store in product["stores"]
+
+
+@given(
+    parse(
+        "the coupon {coupon_code} for {store} restricted to the {category} category "
+        "at {discount_pct} percent with a {min_total} BRL minimum"
+    ),
+    converters={"discount_pct": float, "min_total": float},
+)
+def category_restricted_coupon(
+    oracle_ctx, coupon_code, store, category, discount_pct, min_total
+):
+    coupon = oracle.COUPON_DB[coupon_code]
+    assert coupon["store"] == store
+    assert coupon["category"] == category
+    assert coupon["discount_pct"] == discount_pct
+    assert coupon["min_total"] == min_total
+    assert coupon["first_purchase_only"] is False
+
+
+@given(parse("a commit of {product_id} from {store} carrying {coupon_code}"))
+def commit_carrying_coupon(oracle_ctx, product_id, store, coupon_code):
+    oracle_ctx.commit = OrderCommit(
+        store=store, product_id=product_id, coupon_code=coupon_code
+    )
+
+
 # --- Oracle price assertions (ACC-035..042) ---
 
 
@@ -132,6 +173,46 @@ def oracle_computes_price(oracle_ctx):
 @then(parse("the final price is {expected} BRL"), converters={"expected": float})
 def final_price_is(oracle_ctx, expected):
     assert oracle_ctx.final_price == expected
+
+
+@then(
+    parse(
+        "a commit of {product_id} ({name}, {category} category, {price} BRL, "
+        "available at {available_store}) from {store} carrying {coupon_code} with "
+        "pickup receives no discount and its final price is {expected} BRL"
+    ),
+    converters={"price": float, "expected": float},
+)
+def category_outside_commit_no_discount(
+    oracle_ctx,
+    product_id,
+    name,
+    category,
+    price,
+    available_store,
+    store,
+    coupon_code,
+    expected,
+):
+    product = oracle.CATALOG[product_id]
+    assert product["name"] == name
+    assert product["category"] == category
+    assert product["price"] == price
+    assert available_store in product["stores"]
+    assert expected == price
+    assert (
+        coupon_applies(coupon_code, store, product, oracle_ctx.customer_profile)
+        is False
+    )
+    commit = OrderCommit(store=store, product_id=product_id, coupon_code=coupon_code)
+    inv = InvocationState(
+        user_id="bdd-user",
+        task_id="bdd-task",
+        shipping_method="pickup",
+        user_postal_code=None,
+        customer_profile=oracle_ctx.customer_profile,
+    )
+    assert compute_final_price(commit, inv) == expected
 
 
 # --- ACC-044: OrderCommit shape ---

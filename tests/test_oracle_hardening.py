@@ -457,3 +457,118 @@ def test_compute_final_price_rounds_total_to_cents(price, method, expected, monk
     result = compute_final_price(make_commit(), make_inv(method=method))
     assert result == expected
     assert isinstance(result, float)
+
+
+# --- Phase 4.2b category-restricted coupons (ACC-043) and fixture (ACC-062) ---
+# These must live here, not only in packages/shared-python/tests: mutmut's
+# runner collects the root tests/ tree copied into mutants/, so a category
+# branch exercised only by package tests survives mutation testing.
+
+
+def test_eletro10_applies_to_electronics_product_direct():
+    product = oracle.CATALOG["fone-xyz"]
+    assert product["category"] == "electronics"
+    assert coupon_applies("ELETRO10", "libre_store", product, {}) is True
+
+
+def test_eletro10_ignored_for_hardware_product_direct():
+    product = oracle.CATALOG["prod_2003hw286"]
+    assert product["name"] == "Kingston NV3 1TB SSD"
+    assert product["category"] == "hardware"
+    assert product["price"] == 1000.00
+    assert "libre_store" in product["stores"]
+    assert coupon_applies("ELETRO10", "libre_store", product, {}) is False
+
+
+def test_eletro10_ignored_for_product_without_category_key():
+    # Restricted coupon vs a product whose category reads back as None.
+    assert coupon_applies("ELETRO10", "libre_store", {"price": 200.00}, {}) is False
+
+
+def test_eletro10_ignored_for_other_category_case():
+    product = {"price": 200.00, "category": "Electronics"}
+    assert coupon_applies("ELETRO10", "libre_store", product, {}) is False
+
+
+@pytest.mark.parametrize(
+    ("price", "expected"),
+    [(99.99, False), (100.00, True), (200.00, True)],
+)
+def test_eletro10_min_total_boundary_on_electronics(price, expected):
+    product = {"price": price, "category": "electronics"}
+    assert coupon_applies("ELETRO10", "libre_store", product, {}) is expected
+
+
+def test_eletro10_end_to_end_electronics_pickup():
+    commit = make_commit(product_id="fone-xyz", coupon_code="ELETRO10")
+    inv = make_inv(method="pickup", postal_code=None)
+    assert compute_final_price(commit, inv) == 180.00
+
+
+def test_eletro10_end_to_end_hardware_pickup_no_discount():
+    commit = make_commit(product_id="prod_2003hw286", coupon_code="ELETRO10")
+    inv = make_inv(method="pickup", postal_code=None)
+    assert compute_final_price(commit, inv) == 1000.00
+
+
+def test_black20_unrestricted_applies_to_hardware_direct_and_end_to_end():
+    product = oracle.CATALOG["prod_2003hw286"]
+    assert coupon_applies("BLACK20", "china_store", product, {}) is True
+    commit = make_commit(
+        store="china_store", product_id="prod_2003hw286", coupon_code="BLACK20"
+    )
+    inv = make_inv(method="pickup", postal_code=None)
+    assert compute_final_price(commit, inv) == 800.00
+
+
+def test_unrestricted_coupon_applies_to_product_without_category_key():
+    assert coupon_applies("BLACK20", "china_store", {"price": 1000.00}, {}) is True
+
+
+def test_coupon_without_category_key_is_unrestricted(monkeypatch):
+    # Legacy/test coupon entries may omit "category"; that means unrestricted.
+    monkeypatch.setitem(
+        oracle.COUPON_DB,
+        "LEGACY10",
+        {
+            "store": "libre_store",
+            "discount_pct": 10.0,
+            "first_purchase_only": False,
+            "min_total": 100.0,
+        },
+    )
+    assert (
+        coupon_applies("LEGACY10", "libre_store", oracle.CATALOG["prod_2003hw286"], {})
+        is True
+    )
+    assert coupon_applies("LEGACY10", "libre_store", {"price": 200.00}, {}) is True
+
+
+def test_new_coupon_entries_pinned_by_field():
+    eletro = oracle.COUPON_DB["ELETRO10"]
+    assert eletro["store"] == "libre_store"
+    assert eletro["discount_pct"] == 10.0
+    assert eletro["first_purchase_only"] is False
+    assert eletro["min_total"] == 100.0
+    assert eletro["category"] == "electronics"
+    black = oracle.COUPON_DB["BLACK20"]
+    assert black["store"] == "china_store"
+    assert black["discount_pct"] == 20.0
+    assert black["first_purchase_only"] is False
+    assert black["min_total"] == 300.0
+    assert black["category"] is None
+    assert oracle.COUPON_DB["PRIMEIRA30"]["category"] is None
+    assert oracle.COUPON_DB["DESCONTO20"]["category"] is None
+
+
+def test_acc062_fixture_product_and_mara_below_threshold_price():
+    product = oracle.CATALOG["prod_2005hw904"]
+    assert product["name"] == "Logitech M170 Wireless Mouse"
+    assert product["brand"] == "Logitech"
+    assert product["price"] == 50.00
+    assert product["weight_kg"] == 0.09
+    assert product["category"] == "hardware"
+    assert "mara_stores" in product["stores"]
+    commit = make_commit(store="mara_stores", product_id="prod_2005hw904")
+    inv = make_inv(method="standard", postal_code="01310-000")
+    assert compute_final_price(commit, inv) == 70.00

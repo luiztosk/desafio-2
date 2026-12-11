@@ -104,6 +104,12 @@ The buyer:
 
 The spend cap comes from DynamoDB (`task-ledger`, by `task_id`) — never from `invocation_state` nor from the chat.
 
+**x402 references** (implementation basis for the seller/buyer slices):
+
+- Reference PoC (Express paywall, `/weather`, Base Sepolia): [gabrielmissio/poc-x402](https://github.com/gabrielmissio/poc-x402)
+- [x402 Quickstart for Sellers](https://docs.x402.org/getting-started/quickstart-for-sellers) — FastAPI middleware, facilitator verify/settle, `exact` scheme
+- [x402 Quickstart for Buyers](https://docs.x402.org/getting-started/quickstart-for-buyers) — client payment flow, signer, spend controls
+
 ---
 
 ## Technical delivery (evidence required by the challenge)

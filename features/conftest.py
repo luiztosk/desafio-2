@@ -21,23 +21,32 @@ import pytest
 from pytest_bdd.feature import get_features
 from pytest_bdd.scenario import _execute_scenario
 
-# Load the step definitions module by path and re-export its pytest-bdd step
-# fixtures (registered into that module's namespace by the @given/@when/@then
-# decorators) plus the shared context fixture into this conftest's namespace,
-# so the fixture manager registers them for the features/ subtree.
-_STEPS_PATH = Path(__file__).parent / "steps" / "oracle_steps.py"
-_spec = importlib.util.spec_from_file_location("oracle_steps", _STEPS_PATH)
-assert _spec is not None and _spec.loader is not None
-_steps_module = importlib.util.module_from_spec(_spec)
-sys.modules["oracle_steps"] = _steps_module
-_spec.loader.exec_module(_steps_module)
-for _name in dir(_steps_module):
-    if _name.startswith("pytestbdd_stepdef_") or _name == "oracle_ctx":
-        globals()[_name] = getattr(_steps_module, _name)
-del _name
+# Load the step definitions modules by path and re-export their pytest-bdd
+# step fixtures (registered into each module's namespace by the
+# @given/@when/@then decorators) plus the shared context fixtures into this
+# conftest's namespace, so the fixture manager registers them for the
+# features/ subtree.
+for _module_name, _fixture_name in (
+    ("oracle_steps", "oracle_ctx"),
+    ("seller_steps", "seller_ctx"),
+):
+    _STEPS_PATH = Path(__file__).parent / "steps" / f"{_module_name}.py"
+    _spec = importlib.util.spec_from_file_location(_module_name, _STEPS_PATH)
+    assert _spec is not None and _spec.loader is not None
+    _steps_module = importlib.util.module_from_spec(_spec)
+    sys.modules[_module_name] = _steps_module
+    _spec.loader.exec_module(_steps_module)
+    for _name in dir(_steps_module):
+        if _name.startswith("pytestbdd_stepdef_") or _name == _fixture_name:
+            globals()[_name] = getattr(_steps_module, _name)
+    del _name, _steps_module, _spec, _STEPS_PATH
+del _module_name, _fixture_name
 
 # ACC ids bound by execution in this slice (Plan 16 section 5/7 scope).
 BOUND_ACC_TAGS = {
+    "ACC-027",
+    "ACC-029",
+    "ACC-030",
     "ACC-035",
     "ACC-036",
     "ACC-037",
@@ -46,11 +55,15 @@ BOUND_ACC_TAGS = {
     "ACC-040",
     "ACC-041",
     "ACC-042",
+    "ACC-043",
     "ACC-044",
     "ACC-045",
     "ACC-047",
+    "ACC-062",
 }
 ORACLE_FEATURE = "oracle_commit_and_evaluation.feature"
+SELLER_FEATURE = "x402_seller_and_signer.feature"
+BOUND_FEATURES = {ORACLE_FEATURE, SELLER_FEATURE}
 SKIP_REASON = (
     "Plan 16 pilot slice (sub-slice 4.1b) scope: {acc} is not bound in this "
     "slice; scenario kept and skipped until its slice lands its bindings "
@@ -91,7 +104,7 @@ class _FeatureFile(pytest.File):
             acc_tags = sorted(tag for tag in tags if tag.startswith("ACC-"))
             acc_label = acc_tags[0] if acc_tags else "no-acc-tag"
             bound = (
-                self.path.name == ORACLE_FEATURE
+                self.path.name in BOUND_FEATURES
                 and bool(set(acc_tags) & BOUND_ACC_TAGS)
             )
             base_name = f"test_{acc_label.replace('-', '_').lower()}_{_slug(scenario_name)}"

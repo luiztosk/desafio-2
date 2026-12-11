@@ -1,0 +1,1708 @@
+"""Root mirror mutation-hardening tests for seller_api (Plan 18 slice 4.3b).
+
+The mutmut runner collects only root ``tests/``, so this file mirrors the
+killing predicates of apps/seller-api/tests over the same public seams:
+``create_app`` + ``TestClient`` with a scripted fake facilitator port, and
+``HttpFacilitatorAdapter`` with a fake sync facilitator client. A few
+predicates unreachable over HTTP (limit type errors, missing-attribute
+requirements) are pinned with direct calls. No network is contacted.
+"""
+
+import hashlib
+from dataclasses import dataclass, field
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from x402 import (
+    PaymentPayload,
+    PaymentPayloadV1,
+    PaymentRequirements,
+    SettleResponse,
+    VerifyResponse,
+)
+from x402.http import (
+    decode_payment_response_header,
+    encode_payment_signature_header,
+)
+
+from seller_api import main as main_module
+from seller_api.main import (
+    HttpFacilitatorAdapter,
+    InMemoryReplayStore,
+    SettleResult,
+    VerifyResult,
+    _effective_limit,
+    _requirements_match,
+    _select_best_coupon,
+    amount_smallest_unit,
+    create_app,
+    payment_requirements_for,
+)
+
+TEST_SELLER = "0x" + "11" * 20
+AGGREGATOR = "/agregador/cupons"
+APPLICABLE = "/loja/cupons/aplicaveis"
+SHIPPING = "/entregas/cotacoes"
+SHIPPING_BODY = {"store": "libre_store", "postal_code": "01310-000", "cart": []}
+
+_counter = 0
+
+
+def _proof() -> str:
+    global _counter
+    _counter += 1
+    return f"proof-hardening-{_counter}"
+
+
+@dataclass
+class FakeFacilitator:
+    """Scripted FacilitatorPort double recording every call."""
+
+    verify_valid: bool = True
+    verify_requirements: PaymentRequirements | None = None
+    verify_none_requirements: bool = False
+    verify_none_result: bool = False
+    verify_exc: Exception | None = None
+    settle_success: bool = True
+    settle_header: str | None = None
+    settle_exc: Exception | None = None
+    settle_none_result: bool = False
+    verify_calls: list = field(default_factory=list)
+    settle_calls: list = field(default_factory=list)
+
+    def verify(self, payload, requirements):
+        self.verify_calls.append((payload, requirements))
+        if self.verify_exc is not None:
+            raise self.verify_exc
+        if self.verify_none_result:
+            return None
+        if self.verify_none_requirements:
+            return VerifyResult(is_valid=True, requirements=None)
+        returned = (
+            self.verify_requirements
+            if self.verify_requirements is not None
+            else requirements
+        )
+        return VerifyResult(
+            is_valid=self.verify_valid,
+            requirements=returned,
+            invalid_reason=None if self.verify_valid else "forged_proof",
+        )
+
+    def settle(self, payload, requirements):
+        self.settle_calls.append((payload, requirements))
+        if self.settle_exc is not None:
+            raise self.settle_exc
+        if self.settle_none_result:
+            return None
+        return SettleResult(
+            success=self.settle_success,
+            response_header=self.settle_header if self.settle_success else None,
+            error_reason=None if self.settle_success else "settle_failed",
+        )
+
+
+def mismatched(**overrides):
+    base = {
+        "scheme": "exact",
+        "network": "eip155:84532",
+        "asset": "USDC",
+        "amount": "20000",
+        "pay_to": TEST_SELLER,
+        "max_timeout_seconds": 3600,
+    }
+    base.update(overrides)
+    return PaymentRequirements(**base)
+
+
+def build_client(fake=None, **create_kwargs):
+    fake = fake if fake is not None else FakeFacilitator()
+    store = create_kwargs.pop("replay_store", InMemoryReplayStore())
+    app = create_app(
+        seller_address=TEST_SELLER,
+        facilitator=fake,
+        replay_store=store,
+        **create_kwargs,
+    )
+    return TestClient(app), fake, store
+
+
+def get_aggregator(client, params=None, proof=None):
+    return client.get(
+        AGGREGATOR, params=params or {}, headers={"X-PAYMENT": proof or _proof()}
+    )
+
+
+def post_applicable(client, body, proof=None):
+    return client.post(APPLICABLE, json=body, headers={"X-PAYMENT": proof or _proof()})
+
+
+def applicable_body(store, cart, first):
+    return {
+        "store": store,
+        "cart": cart,
+        "customer_profile": {"first_purchase": first},
+    }
+
+
+def post_shipping(client, body, proof=None):
+    return client.post(SHIPPING, json=body, headers={"X-PAYMENT": proof or _proof()})
+
+
+def codes(response):
+    return [item["code"] for item in response.json()["coupons"]]
+
+
+def assert_402_without_resource(response):
+    assert response.status_code == 402
+    body = response.json()
+    assert "coupons" not in body
+    assert "best_coupon" not in body
+    assert "options" not in body
+
+
+# ---------------------------------------------------------------------------
+# Offers, 402 terms, amount conversion (single price source)
+# ---------------------------------------------------------------------------
+def test_offers_exact_body_and_app_metadata():
+    client, fake, _store = build_client()
+    assert client.app.title == "desafio-2 seller-api"
+    assert client.app.version == "0.1.0"
+
+    response = client.get("/offers")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "routes": [
+            {
+                "route": "/agregador/cupons",
+                "price_usdc": 0.01,
+                "coverage": "all_stores",
+                "refresh": "static",
+            },
+            {
+                "route": "/loja/cupons/aplicaveis",
+                "price_usdc": 0.03,
+                "coverage": "per_store_cart",
+                "refresh": "static",
+            },
+            {
+                "route": "/entregas/cotacoes",
+                "price_usdc": 0.02,
+                "coverage": "per_store_postal_code",
+                "refresh": "static",
+            },
+        ],
+        "currency": "USDC",
+        "network": "eip155:84532",
+        "seller": TEST_SELLER,
+    }
+    assert fake.verify_calls == [] and fake.settle_calls == []
+
+
+@pytest.mark.parametrize(
+    ("method", "route", "amount"),
+    [
+        ("GET", AGGREGATOR, "10000"),
+        ("POST", APPLICABLE, "30000"),
+        ("POST", SHIPPING, "20000"),
+    ],
+)
+def test_402_terms_exact_for_each_route(method, route, amount):
+    client, fake, _store = build_client()
+    if method == "GET":
+        response = client.get(route)
+    else:
+        response = client.post(route, json={})
+
+    assert response.status_code == 402
+    body = response.json()
+    assert body["x402Version"] == 2
+    assert body["error"] == "Payment required"
+    assert len(body["accepts"]) == 1
+    accept = body["accepts"][0]
+    assert accept["scheme"] == "exact"
+    assert accept["network"] == "eip155:84532"
+    assert accept["asset"] == "USDC"
+    assert accept["amount"] == amount
+    assert accept["payTo"] == TEST_SELLER
+    assert accept["maxTimeoutSeconds"] == 3600
+    assert body["extensions"] == {"seller": TEST_SELLER, "network": "eip155:84532"}
+
+    from x402.http import decode_payment_required_header
+
+    decoded = decode_payment_required_header(response.headers["payment-required"])
+    assert decoded.model_dump(mode="json") == body
+    assert fake.verify_calls == [] and fake.settle_calls == []
+
+
+@pytest.mark.parametrize(
+    ("usdc", "expected"),
+    [
+        (Decimal("0.01"), "10000"),
+        (Decimal("0.03"), "30000"),
+        (Decimal("0.02"), "20000"),
+        (Decimal(1), "1000000"),
+        (Decimal(0), "0"),
+        (Decimal("0.000001"), "1"),
+        (Decimal("1.5"), "1500000"),
+    ],
+)
+def test_amount_smallest_unit_values(usdc, expected):
+    assert amount_smallest_unit(usdc) == expected
+
+
+def test_payment_requirements_for_each_route_exact():
+    expected_amounts = {
+        "aggregator_coupons": "10000",
+        "store_applicable_coupons": "30000",
+        "shipping_quotes": "20000",
+    }
+    for route_name, amount in expected_amounts.items():
+        req = payment_requirements_for(route_name, TEST_SELLER)
+        assert req.scheme == "exact"
+        assert req.network == "eip155:84532"
+        assert req.asset == "USDC"
+        assert req.amount == amount
+        assert req.pay_to == TEST_SELLER
+        assert req.max_timeout_seconds == 3600
+
+
+# ---------------------------------------------------------------------------
+# Payment gate: headers, verify defects, settle withholding, replay
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X-PAYMENT": ""},
+        {"X-PAYMENT": "   "},
+        {"PAYMENT-SIGNATURE": ""},
+        {"PAYMENT-SIGNATURE": "   "},
+        {"PAYMENT-SIGNATURE": "", "X-PAYMENT": ""},
+        {"PAYMENT-SIGNATURE": "  ", "X-PAYMENT": " "},
+        {},
+    ],
+)
+def test_empty_or_whitespace_headers_unpaid_facilitator_untouched(headers):
+    client, fake, _store = build_client()
+
+    response = client.post(SHIPPING, json=SHIPPING_BODY, headers=headers)
+
+    assert_402_without_resource(response)
+    assert fake.verify_calls == [] and fake.settle_calls == []
+
+
+def test_dual_header_precedence_and_whitespace_fallback():
+    client, fake, _store = build_client()
+    both = client.post(
+        SHIPPING,
+        json=SHIPPING_BODY,
+        headers={"PAYMENT-SIGNATURE": "sig-proof", "X-PAYMENT": "legacy-proof"},
+    )
+    fallback = client.post(
+        SHIPPING,
+        json=SHIPPING_BODY,
+        headers={"PAYMENT-SIGNATURE": "   ", "X-PAYMENT": "legacy-two"},
+    )
+    sig_only = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"PAYMENT-SIGNATURE": "sig-two"}
+    )
+
+    assert both.status_code == 200 and fallback.status_code == 200
+    assert sig_only.status_code == 200
+    assert [p for p, _r in fake.verify_calls] == [
+        "sig-proof",
+        "legacy-two",
+        "sig-two",
+    ]
+    assert [p for p, _r in fake.settle_calls] == [
+        "sig-proof",
+        "legacy-two",
+        "sig-two",
+    ]
+
+
+def test_verify_negative_is_402_settle_never_called():
+    client, fake, _store = build_client(FakeFacilitator(verify_valid=False))
+
+    response = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"X-PAYMENT": "forged"}
+    )
+
+    assert_402_without_resource(response)
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"amount": "9999"},
+        {"asset": "USDT"},
+        {"network": "eip155:1"},
+        {"pay_to": "0x" + "22" * 20},
+        {"scheme": "upto"},
+    ],
+)
+def test_positive_verdict_with_each_mismatched_field_is_rejected(overrides):
+    fake = FakeFacilitator(verify_requirements=mismatched(**overrides))
+    client, fake, _store = build_client(fake)
+
+    response = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"X-PAYMENT": "mismatched"}
+    )
+
+    assert_402_without_resource(response)
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+def test_positive_verdict_with_none_requirements_is_rejected():
+    fake = FakeFacilitator(verify_none_requirements=True)
+    client, fake, _store = build_client(fake)
+
+    response = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"X-PAYMENT": "no-reqs"}
+    )
+
+    assert_402_without_resource(response)
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+def test_verify_returning_none_is_rejected():
+    fake = FakeFacilitator(verify_none_result=True)
+    client, fake, _store = build_client(fake)
+
+    response = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"X-PAYMENT": "none-result"}
+    )
+
+    assert_402_without_resource(response)
+    assert fake.settle_calls == []
+
+
+def test_verify_exception_is_402_settle_never_called():
+    fake = FakeFacilitator(verify_exc=RuntimeError("facilitator unreachable"))
+    client, fake, _store = build_client(fake)
+
+    response = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"X-PAYMENT": "any-proof"}
+    )
+
+    assert_402_without_resource(response)
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+def test_forged_proof_on_post_never_reaches_body_parsing():
+    client, fake, _store = build_client(FakeFacilitator(verify_valid=False))
+
+    response = client.post(
+        SHIPPING,
+        content=b"{not json",
+        headers={"X-PAYMENT": "forged", "Content-Type": "application/json"},
+    )
+
+    assert_402_without_resource(response)
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+@pytest.mark.parametrize(
+    "fake_kwargs",
+    [
+        {"settle_success": False},
+        {"settle_exc": RuntimeError("settle unreachable")},
+        {"settle_none_result": True},
+    ],
+)
+def test_settle_failure_modes_withhold_resource(fake_kwargs):
+    client, fake, _store = build_client(FakeFacilitator(**fake_kwargs))
+
+    response = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"X-PAYMENT": "valid-proof"}
+    )
+
+    assert_402_without_resource(response)
+    assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
+
+
+def test_payment_response_header_present_only_when_settle_carries_one():
+    fake = FakeFacilitator(settle_header="encoded-settle-response")
+    client, fake, store = build_client(fake)
+    with_header = client.get(AGGREGATOR, headers={"X-PAYMENT": "proof-h1"})
+    without_client, _f2, _s2 = build_client()
+    without_header = without_client.get(AGGREGATOR, headers={"X-PAYMENT": "proof-h2"})
+
+    assert with_header.status_code == 200
+    assert with_header.headers["payment-response"] == "encoded-settle-response"
+    assert without_header.status_code == 200
+    assert "payment-response" not in without_header.headers
+    assert store is not None
+
+
+def test_replayed_proof_is_402_verify_called_once():
+    client, fake, _store = build_client()
+    first = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"X-PAYMENT": "one-time-proof"}
+    )
+    second = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"X-PAYMENT": "one-time-proof"}
+    )
+    other_route = client.get(AGGREGATOR, headers={"X-PAYMENT": "one-time-proof"})
+    distinct = client.get(AGGREGATOR, headers={"X-PAYMENT": "proof-two"})
+
+    assert first.status_code == 200
+    assert_402_without_resource(second)
+    assert_402_without_resource(other_route)
+    assert distinct.status_code == 200
+    assert len(fake.verify_calls) == 2 and len(fake.settle_calls) == 2
+
+
+def test_replay_store_ttl_exact_expiry_boundary():
+    assert InMemoryReplayStore()._ttl_seconds == 3600
+    now = [1000.0]
+    store = InMemoryReplayStore(ttl_seconds=60, clock=lambda: now[0])
+
+    assert store.check_and_record("hash-a", "shipping_quotes") is True
+    assert store.check_and_record("hash-a", "shipping_quotes") is False
+    assert store.check_and_record("hash-a", "aggregator_coupons") is False
+    assert store.check_and_record("hash-b", "shipping_quotes") is True
+
+    now[0] = 1059.0
+    assert store.check_and_record("hash-a", "shipping_quotes") is False
+    now[0] = 1060.0  # exact expiry instant: entry no longer live
+    assert store.check_and_record("hash-a", "shipping_quotes") is True
+    assert store.check_and_record("hash-a", "shipping_quotes") is False
+    now[0] = 1119.0
+    assert store.check_and_record("hash-a", "shipping_quotes") is False
+    now[0] = 1120.0
+    assert store.check_and_record("hash-a", "shipping_quotes") is True
+
+
+def test_requirements_match_none_missing_and_equal():
+    expected = payment_requirements_for("shipping_quotes", TEST_SELLER)
+    assert _requirements_match(None, expected) is False
+    assert _requirements_match(expected, expected) is True
+    matching = SimpleNamespace(
+        scheme="exact",
+        amount="20000",
+        asset="USDC",
+        network="eip155:84532",
+        pay_to=TEST_SELLER,
+    )
+    assert _requirements_match(matching, expected) is True
+    missing_pay_to = SimpleNamespace(
+        scheme="exact", amount="20000", asset="USDC", network="eip155:84532"
+    )
+    assert _requirements_match(missing_pay_to, expected) is False
+
+
+# ---------------------------------------------------------------------------
+# HttpFacilitatorAdapter with a fake sync client
+# ---------------------------------------------------------------------------
+REQUIREMENTS = PaymentRequirements(
+    scheme="exact",
+    network="eip155:84532",
+    asset="USDC",
+    amount="20000",
+    pay_to=TEST_SELLER,
+    max_timeout_seconds=3600,
+)
+
+
+def _encoded(accepted=REQUIREMENTS):
+    payload = PaymentPayload(
+        x402_version=2,
+        payload={"signature": "0xabc", "authorization": {}},
+        accepted=accepted,
+    )
+    return encode_payment_signature_header(payload)
+
+
+class FakeSyncClient:
+    def __init__(self, config=None):
+        self.config = config
+        self.verify_response = VerifyResponse(is_valid=True, payer="0x" + "22" * 20)
+        self.verify_exc = None
+        self.settle_response = SettleResponse(
+            success=True,
+            transaction="0xtx123",
+            network="eip155:84532",
+            payer="0x" + "22" * 20,
+            amount="20000",
+        )
+        self.settle_exc = None
+        self.verify_calls = []
+        self.settle_calls = []
+
+    def verify(self, payload, requirements):
+        self.verify_calls.append((payload, requirements))
+        if self.verify_exc is not None:
+            raise self.verify_exc
+        return self.verify_response
+
+    def settle(self, payload, requirements):
+        self.settle_calls.append((payload, requirements))
+        if self.settle_exc is not None:
+            raise self.settle_exc
+        return self.settle_response
+
+
+def _adapter(monkeypatch):
+    def _boom(config):  # injected client must never trigger lazy construction
+        raise AssertionError("lazy facilitator client constructed unexpectedly")
+
+    monkeypatch.setattr("x402.http.HTTPFacilitatorClientSync", _boom)
+    client = FakeSyncClient()
+    return HttpFacilitatorAdapter(client=client), client
+
+
+def test_adapter_verify_success_accepted_requirements_win(monkeypatch):
+    adapter, client = _adapter(monkeypatch)
+    other = REQUIREMENTS.model_copy(update={"amount": "30000"})
+
+    result = adapter.verify(_encoded(), other)
+
+    assert result.is_valid is True
+    assert result.payer == "0x" + "22" * 20
+    assert result.requirements == REQUIREMENTS
+    assert len(client.verify_calls) == 1
+    decoded, seen = client.verify_calls[0]
+    assert isinstance(decoded, PaymentPayload)
+    assert seen == other
+
+
+def test_adapter_verify_payload_without_accepted_uses_argument(monkeypatch):
+    adapter, client = _adapter(monkeypatch)
+    other = REQUIREMENTS.model_copy(update={"amount": "30000"})
+    payload = PaymentPayload(
+        x402_version=2,
+        payload={"signature": "0xabc", "authorization": {}},
+        accepted=REQUIREMENTS,
+    )
+    payload.accepted = None  # lib requires accepted on encode; clear post-hoc
+    monkeypatch.setattr(
+        main_module, "decode_payment_signature_header", lambda _s: payload
+    )
+
+    result = adapter.verify("anything", other)
+
+    assert result.is_valid is True
+    assert result.requirements == other
+    assert len(client.verify_calls) == 1
+
+
+def test_adapter_verify_invalid_fields_pass_through(monkeypatch):
+    adapter, client = _adapter(monkeypatch)
+    client.verify_response = VerifyResponse(
+        is_valid=False,
+        invalid_reason="invalid_signature",
+        invalid_message="signature recovery failed",
+    )
+
+    result = adapter.verify(_encoded(), REQUIREMENTS)
+
+    assert result.is_valid is False
+    assert result.invalid_reason == "invalid_signature"
+    assert result.invalid_message == "signature recovery failed"
+    assert len(client.verify_calls) == 1
+
+
+def test_adapter_verify_undecodable_and_v1_payloads_fail_closed(monkeypatch):
+    adapter, client = _adapter(monkeypatch)
+    v1 = PaymentPayloadV1(
+        x402_version=1,
+        scheme="exact",
+        network="eip155:84532",
+        payload={"signature": "0xabc", "authorization": {}},
+    )
+    encoded_v1 = encode_payment_signature_header(v1)
+
+    for bad in ("!!!not-a-payment-payload!!!", encoded_v1):
+        result = adapter.verify(bad, REQUIREMENTS)
+        assert result.is_valid is False
+        assert result.invalid_reason == "undecodable_payload"
+        assert result.requirements == REQUIREMENTS
+    assert client.verify_calls == []
+
+
+def test_adapter_verify_client_exception_propagates(monkeypatch):
+    adapter, client = _adapter(monkeypatch)
+    client.verify_exc = RuntimeError("facilitator unreachable")
+
+    with pytest.raises(RuntimeError, match="facilitator unreachable"):
+        adapter.verify(_encoded(), REQUIREMENTS)
+
+
+def test_adapter_settle_success_carries_decodable_header(monkeypatch):
+    adapter, client = _adapter(monkeypatch)
+
+    result = adapter.settle(_encoded(), REQUIREMENTS)
+
+    assert result.success is True
+    assert result.response_header is not None
+    decoded = decode_payment_response_header(result.response_header)
+    assert decoded.success is True
+    assert decoded.transaction == "0xtx123"
+    assert len(client.settle_calls) == 1
+    seen_payload, seen_requirements = client.settle_calls[0]
+    assert isinstance(seen_payload, PaymentPayload)
+    assert seen_requirements == REQUIREMENTS
+
+
+def test_adapter_settle_failure_reported_without_header(monkeypatch):
+    adapter, client = _adapter(monkeypatch)
+    client.settle_response = SettleResponse(
+        success=False,
+        transaction="",
+        network="eip155:84532",
+        error_reason="insufficient_funds",
+        error_message="payer balance too low",
+    )
+
+    result = adapter.settle(_encoded(), REQUIREMENTS)
+
+    assert result.success is False
+    assert result.response_header is None
+    assert result.error_reason == "insufficient_funds"
+    assert result.error_message == "payer balance too low"
+
+
+def test_adapter_settle_undecodable_fails_without_client_call(monkeypatch):
+    adapter, client = _adapter(monkeypatch)
+
+    result = adapter.settle("!!!not-a-payment-payload!!!", REQUIREMENTS)
+
+    assert result.success is False
+    assert result.error_reason == "undecodable_payload"
+    assert client.settle_calls == []
+
+
+def test_adapter_settle_client_exception_propagates(monkeypatch):
+    adapter, client = _adapter(monkeypatch)
+    client.settle_exc = RuntimeError("settle unreachable")
+
+    with pytest.raises(RuntimeError, match="settle unreachable"):
+        adapter.settle(_encoded(), REQUIREMENTS)
+
+
+def test_adapter_settle_header_encoding_failure_still_succeeds(monkeypatch):
+    adapter, _client = _adapter(monkeypatch)
+
+    def _raise(_response):
+        raise ValueError("unencodable response")
+
+    monkeypatch.setattr(main_module, "encode_payment_response_header", _raise)
+
+    result = adapter.settle(_encoded(), REQUIREMENTS)
+
+    assert result.success is True
+    assert result.response_header is None
+
+
+def test_adapter_url_selection_explicit_env_default(monkeypatch):
+    monkeypatch.setenv("FACILITATOR_URL", "http://env-facilitator.example")
+    assert (
+        HttpFacilitatorAdapter(facilitator_url="http://explicit.example")._url
+        == "http://explicit.example"
+    )
+    assert HttpFacilitatorAdapter()._url == "http://env-facilitator.example"
+    monkeypatch.delenv("FACILITATOR_URL")
+    assert HttpFacilitatorAdapter()._url == "https://x402.org/facilitator"
+
+
+def test_adapter_lazy_client_construction_caches_and_uses_url(monkeypatch):
+    built = []
+
+    def _factory(config):
+        client = FakeSyncClient(config)
+        built.append(client)
+        return client
+
+    monkeypatch.setattr("x402.http.HTTPFacilitatorClientSync", _factory)
+    adapter = HttpFacilitatorAdapter(facilitator_url="http://fac.example")
+
+    first = adapter.verify(_encoded(), REQUIREMENTS)
+    second = adapter.verify(_encoded(), REQUIREMENTS)
+
+    assert first.is_valid is True and second.is_valid is True
+    assert len(built) == 1
+    assert built[0].config.url == "http://fac.example"
+    assert len(built[0].verify_calls) == 2
+
+
+def test_create_app_facilitator_url_wiring_end_to_end(monkeypatch):
+    built = []
+
+    def _factory(config):
+        client = FakeSyncClient(config)
+        built.append(client)
+        return client
+
+    monkeypatch.setattr("x402.http.HTTPFacilitatorClientSync", _factory)
+    app = create_app(seller_address=TEST_SELLER, facilitator_url="http://wired.example")
+    client = TestClient(app)
+    accepted = payment_requirements_for("shipping_quotes", TEST_SELLER)
+    proof = _encoded(accepted=accepted)
+
+    first = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"PAYMENT-SIGNATURE": proof}
+    )
+    second = client.post(
+        SHIPPING, json=SHIPPING_BODY, headers={"PAYMENT-SIGNATURE": proof}
+    )
+
+    assert first.status_code == 200
+    assert first.json()["options"]
+    assert_402_without_resource(second)  # default replay store is live
+    assert len(built) == 1
+    assert built[0].config.url == "http://wired.example"
+    assert len(built[0].verify_calls) == 1
+    assert len(built[0].settle_calls) == 1
+
+
+def test_create_app_seller_resolution_env_explicit_default(monkeypatch):
+    monkeypatch.setenv("SELLER_ADDRESS", "0x" + "33" * 20)
+    env_client = TestClient(create_app(facilitator=FakeFacilitator()))
+    assert env_client.get("/offers").json()["seller"] == "0x" + "33" * 20
+
+    explicit = TestClient(
+        create_app(seller_address=TEST_SELLER, facilitator=FakeFacilitator())
+    )
+    assert explicit.get("/offers").json()["seller"] == TEST_SELLER
+
+    monkeypatch.delenv("SELLER_ADDRESS")
+    default_client = TestClient(create_app(facilitator=FakeFacilitator()))
+    assert default_client.get("/offers").json()["seller"] == "0x" + "00" * 20
+
+
+def test_module_level_app_offers_seller(monkeypatch):
+    import os
+
+    response = TestClient(main_module.app).get("/offers")
+    expected = os.getenv("SELLER_ADDRESS", "0x" + "00" * 20)
+    assert response.status_code == 200
+    assert response.json()["seller"] == expected
+
+
+# ---------------------------------------------------------------------------
+# Aggregator resources: filter, limit, cap
+# ---------------------------------------------------------------------------
+def test_aggregator_exact_items_after_payment_verify_settle_once():
+    client, fake, _store = build_client()
+
+    response = get_aggregator(client)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "coupons": [
+            {
+                "store": "libre_store",
+                "code": "PRIMEIRA30",
+                "discount_pct": 10.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": True,
+            },
+            {
+                "store": "mara_stores",
+                "code": "DESCONTO20",
+                "discount_pct": 15.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "china_store",
+                "code": "BLACK20",
+                "discount_pct": 20.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "libre_store",
+                "code": "ELETRO10",
+                "discount_pct": 10.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+        ]
+    }
+    assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
+    _payload, seen = fake.verify_calls[0]
+    assert seen.amount == "10000"
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"product_id": "prod_1004el730"}, ["PRIMEIRA30", "ELETRO10"]),
+        ({"product_id": "prod_1007el395"}, ["DESCONTO20"]),
+        (
+            {"product_id": "fone-xyz"},
+            ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"],
+        ),
+        ({"product_id": "no-such-product"}, []),
+        ({"product_id": "prod_1004el730", "limit": 1}, ["PRIMEIRA30"]),
+    ],
+)
+def test_aggregator_product_filter_and_composition(params, expected):
+    client, fake, _store = build_client()
+
+    response = get_aggregator(client, params)
+
+    assert response.status_code == 200
+    assert codes(response) == expected
+    assert len(fake.settle_calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("limit", "expected"),
+    [
+        (None, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"]),
+        (1, ["PRIMEIRA30"]),
+        (2, ["PRIMEIRA30", "DESCONTO20"]),
+        (0, []),
+        (-1, []),
+        (100, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"]),
+        ("abc", ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10"]),
+    ],
+)
+def test_aggregator_limit_rows(limit, expected):
+    client, _fake, _store = build_client()
+    params = {} if limit is None else {"limit": limit}
+
+    response = get_aggregator(client, params)
+
+    assert response.status_code == 200
+    assert codes(response) == expected
+
+
+def test_aggregator_cap_twenty_with_many_coupons(monkeypatch):
+    for index in range(25):
+        monkeypatch.setitem(
+            main_module.COUPON_DB,
+            f"FAKE{index:02d}",
+            {
+                "store": "libre_store",
+                "discount_pct": 5.0,
+                "min_total_brl": 0.0,
+                "category": None,
+                "first_purchase_only": False,
+            },
+        )
+    client, _fake, _store = build_client()
+
+    default = get_aggregator(client)
+    capped = get_aggregator(client, {"limit": 100})
+    three = get_aggregator(client, {"limit": 3})
+
+    assert len(codes(default)) == 20
+    assert codes(default)[0] == "PRIMEIRA30"
+    assert codes(default)[-1] == "FAKE15"
+    assert codes(capped) == codes(default)
+    assert codes(three) == ["PRIMEIRA30", "DESCONTO20", "BLACK20"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, 20),
+        ("3", 3),
+        (0, 0),
+        (-1, 0),
+        (100, 20),
+        ("abc", 20),
+        ([], 20),
+        (2.9, 2),
+    ],
+)
+def test_effective_limit_direct_rows(raw, expected):
+    assert _effective_limit(raw) == expected
+
+
+# ---------------------------------------------------------------------------
+# Applicable coupons: eligibility matrix, boundaries, profile shapes, 422
+# ---------------------------------------------------------------------------
+def _applicable(client, store, cart, first):
+    return post_applicable(client, applicable_body(store, cart, first))
+
+
+def test_applicable_acc029_primeira_wins_stable_tie():
+    client, fake, _store = build_client()
+
+    response = _applicable(
+        client,
+        "libre_store",
+        [{"product_id": "fone-xyz", "qty": 1}],
+        ["libre_store"],
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "best_coupon": "PRIMEIRA30",
+        "subtotal_after_discount": 180.00,
+        "rules_applied": ["first_purchase"],
+    }
+    assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
+    assert fake.verify_calls[0][1].amount == "30000"
+
+
+def test_applicable_delta1_eletro_and_true_null_legs():
+    client, _fake, _store = build_client()
+
+    eletro = _applicable(
+        client, "libre_store", [{"product_id": "fone-xyz", "qty": 1}], []
+    )
+    null_leg = _applicable(
+        client, "libre_store", [{"product_id": "prod_2003hw286", "qty": 1}], []
+    )
+
+    assert eletro.json() == {
+        "best_coupon": "ELETRO10",
+        "subtotal_after_discount": 180.00,
+        "rules_applied": [],
+    }
+    assert null_leg.json() == {
+        "best_coupon": None,
+        "subtotal_after_discount": 1000.00,
+        "rules_applied": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("store", "cart", "first", "expected"),
+    [
+        # Exact min_total boundary (200.00 == DESCONTO20 minimum).
+        (
+            "mara_stores",
+            [{"product_id": "fone-xyz", "qty": 1}],
+            [],
+            {
+                "best_coupon": "DESCONTO20",
+                "subtotal_after_discount": 170.00,
+                "rules_applied": [],
+            },
+        ),
+        # Exact boundary via qty (60.00 x 5 = 300.00 == BLACK20 minimum).
+        (
+            "china_store",
+            [{"product_id": "prod_4006so772", "qty": 5}],
+            [],
+            {
+                "best_coupon": "BLACK20",
+                "subtotal_after_discount": 240.00,
+                "rules_applied": [],
+            },
+        ),
+        # Just below threshold.
+        (
+            "mara_stores",
+            [{"product_id": "prod_1005el158", "qty": 1}],
+            [],
+            {
+                "best_coupon": None,
+                "subtotal_after_discount": 190.00,
+                "rules_applied": [],
+            },
+        ),
+        # Below minimum despite first purchase.
+        (
+            "libre_store",
+            [{"product_id": "prod_4006so772", "qty": 1}],
+            ["libre_store"],
+            {
+                "best_coupon": None,
+                "subtotal_after_discount": 60.00,
+                "rules_applied": [],
+            },
+        ),
+        # qty multiplies price (200.00 x 2).
+        (
+            "china_store",
+            [{"product_id": "fone-xyz", "qty": 2}],
+            [],
+            {
+                "best_coupon": "BLACK20",
+                "subtotal_after_discount": 320.00,
+                "rules_applied": [],
+            },
+        ),
+        # Store mismatch: libre coupons never apply to a mara cart.
+        (
+            "mara_stores",
+            [{"product_id": "fone-xyz", "qty": 1}],
+            ["mara_stores"],
+            {
+                "best_coupon": "DESCONTO20",
+                "subtotal_after_discount": 170.00,
+                "rules_applied": [],
+            },
+        ),
+        # Empty cart: zero subtotal, no coupon.
+        (
+            "libre_store",
+            [],
+            ["libre_store"],
+            {"best_coupon": None, "subtotal_after_discount": 0.0, "rules_applied": []},
+        ),
+    ],
+)
+def test_applicable_eligibility_rows(store, cart, first, expected):
+    client, _fake, _store = build_client()
+
+    response = _applicable(client, store, cart, first)
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_applicable_category_every_item_and_first_purchase_gates():
+    client, _fake, _store = build_client()
+    mixed = [
+        {"product_id": "fone-xyz", "qty": 1},
+        {"product_id": "prod_2003hw286", "qty": 1},
+    ]
+
+    no_first = _applicable(client, "libre_store", mixed, [])
+    first = _applicable(client, "libre_store", mixed, ["libre_store"])
+    hardware_first = _applicable(
+        client,
+        "libre_store",
+        [{"product_id": "prod_2003hw286", "qty": 1}],
+        ["libre_store"],
+    )
+    other_store_first = _applicable(
+        client,
+        "libre_store",
+        [{"product_id": "fone-xyz", "qty": 1}],
+        ["mara_stores"],
+    )
+
+    assert no_first.json() == {
+        "best_coupon": None,
+        "subtotal_after_discount": 1200.00,
+        "rules_applied": [],
+    }
+    assert first.json() == {
+        "best_coupon": "PRIMEIRA30",
+        "subtotal_after_discount": 1080.00,
+        "rules_applied": ["first_purchase"],
+    }
+    assert hardware_first.json() == {
+        "best_coupon": "PRIMEIRA30",
+        "subtotal_after_discount": 900.00,
+        "rules_applied": ["first_purchase"],
+    }
+    assert other_store_first.json() == {
+        "best_coupon": "ELETRO10",
+        "subtotal_after_discount": 180.00,
+        "rules_applied": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {
+            "store": "libre_store",
+            "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            "customer_profile": {},
+        },
+        {
+            "store": "libre_store",
+            "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            "customer_profile": {"first_purchase": None},
+        },
+        {
+            "store": "libre_store",
+            "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            "customer_profile": None,
+        },
+        {
+            "store": "libre_store",
+            "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            "customer_profile": "weird",
+        },
+        {"store": "libre_store", "cart": [{"product_id": "fone-xyz", "qty": 1}]},
+    ],
+)
+def test_applicable_profile_shapes_without_first_purchase(body):
+    client, _fake, _store = build_client()
+
+    response = post_applicable(client, body)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "best_coupon": "ELETRO10",
+        "subtotal_after_discount": 180.00,
+        "rules_applied": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            {
+                "cart": [{"product_id": "fone-xyz", "qty": 1}],
+                "customer_profile": {"first_purchase": ["libre_store"]},
+            },
+            {
+                "best_coupon": None,
+                "subtotal_after_discount": 200.00,
+                "rules_applied": [],
+            },
+        ),
+        (
+            {
+                "store": "libre_store",
+                "customer_profile": {"first_purchase": ["libre_store"]},
+            },
+            {"best_coupon": None, "subtotal_after_discount": 0.0, "rules_applied": []},
+        ),
+    ],
+)
+def test_applicable_missing_store_or_cart_defaults(body, expected):
+    client, _fake, _store = build_client()
+
+    response = post_applicable(client, body)
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_applicable_qty_default_and_string_qty():
+    client, _fake, _store = build_client()
+
+    no_qty = _applicable(
+        client, "libre_store", [{"product_id": "fone-xyz"}], ["libre_store"]
+    )
+    string_qty = _applicable(
+        client, "china_store", [{"product_id": "fone-xyz", "qty": "2"}], []
+    )
+
+    assert no_qty.json()["subtotal_after_discount"] == 180.00
+    assert string_qty.json() == {
+        "best_coupon": "BLACK20",
+        "subtotal_after_discount": 320.00,
+        "rules_applied": [],
+    }
+
+
+def test_applicable_subtotal_and_discount_rounding(monkeypatch):
+    monkeypatch.setitem(main_module.CATALOG["fone-xyz"], "price_brl", 33.337)
+    client, _fake, _store = build_client()
+    below_min = _applicable(
+        client,
+        "libre_store",
+        [{"product_id": "fone-xyz", "qty": 1}],
+        ["libre_store"],
+    )
+    assert below_min.json() == {
+        "best_coupon": None,
+        "subtotal_after_discount": 33.34,
+        "rules_applied": [],
+    }
+
+    monkeypatch.setitem(main_module.CATALOG["fone-xyz"], "price_brl", 199.99)
+    discounted = _applicable(
+        client,
+        "libre_store",
+        [{"product_id": "fone-xyz", "qty": 1}],
+        ["libre_store"],
+    )
+    assert discounted.json() == {
+        "best_coupon": "PRIMEIRA30",
+        "subtotal_after_discount": 179.99,
+        "rules_applied": ["first_purchase"],
+    }
+
+
+def test_applicable_higher_pct_later_coupon_wins(monkeypatch):
+    monkeypatch.setitem(
+        main_module.COUPON_DB,
+        "TESTHIGH50",
+        {
+            "store": "libre_store",
+            "discount_pct": 50.0,
+            "min_total_brl": 0.0,
+            "category": None,
+            "first_purchase_only": False,
+        },
+    )
+    client, _fake, _store = build_client()
+
+    response = _applicable(
+        client, "libre_store", [{"product_id": "fone-xyz", "qty": 1}], []
+    )
+
+    assert response.json() == {
+        "best_coupon": "TESTHIGH50",
+        "subtotal_after_discount": 100.00,
+        "rules_applied": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("cart", "detail"),
+    [
+        (
+            [{"product_id": "no-such-product", "qty": 1}],
+            "unknown product_id: no-such-product",
+        ),
+        (
+            [
+                {"product_id": "fone-xyz", "qty": 1},
+                {"product_id": "no-such-product", "qty": 1},
+            ],
+            "unknown product_id: no-such-product",
+        ),
+        ("not-a-list", "cart must be a list of items"),
+        ([123], "unknown product_id: None"),
+        ([{"product_id": 123, "qty": 1}], "unknown product_id: 123"),
+        # Unhashable product_id: the str guard must short-circuit the lookup.
+        ([{"product_id": ["x"], "qty": 1}], "unknown product_id: ['x']"),
+    ],
+)
+def test_applicable_bad_cart_is_422_without_settlement(cart, detail):
+    client, fake, _store = build_client()
+
+    response = _applicable(client, "libre_store", cart, ["libre_store"])
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": detail}
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+# ---------------------------------------------------------------------------
+# Shipping quotes: oracle formula rows, mara boundary, 422s
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("store", "postal_code", "cart", "cost", "eta_std", "eta_exp"),
+    [
+        (
+            "libre_store",
+            "01310-000",
+            [{"product_id": "fone-xyz", "qty": 1}],
+            8.25,
+            7,
+            2,
+        ),
+        (
+            "libre_store",
+            "20000-000",
+            [{"product_id": "fone-xyz", "qty": 1}],
+            29.50,
+            7,
+            2,
+        ),
+        (
+            "china_store",
+            "01310-000",
+            [{"product_id": "fone-xyz", "qty": 1}],
+            5.15,
+            15,
+            3,
+        ),
+        (
+            "china_store",
+            "20000-000",
+            [{"product_id": "fone-xyz", "qty": 1}],
+            17.90,
+            15,
+            3,
+        ),
+        # mara at/above threshold: free regardless of distance.
+        (
+            "mara_stores",
+            "20000-000",
+            [{"product_id": "fone-xyz", "qty": 1}],
+            0.00,
+            5,
+            2,
+        ),
+        # mara exactly at 150.00: free (>= boundary).
+        (
+            "mara_stores",
+            "01310-000",
+            [{"product_id": "fone-abc", "qty": 1}],
+            0.00,
+            5,
+            2,
+        ),
+        # qty pushes mara over threshold (60.00 x 3 = 180.00).
+        (
+            "mara_stores",
+            "01310-000",
+            [{"product_id": "prod_4006so772", "qty": 3}],
+            0.00,
+            5,
+            2,
+        ),
+        # mara below threshold: flat 20.00.
+        (
+            "mara_stores",
+            "01310-000",
+            [{"product_id": "prod_4005so418", "qty": 1}],
+            20.00,
+            5,
+            2,
+        ),
+        (
+            "mara_stores",
+            "20000-000",
+            [{"product_id": "prod_4006so772", "qty": 2}],
+            20.00,
+            5,
+            2,
+        ),
+        # Empty cart: libre still prices by distance; mara pays flat.
+        ("libre_store", "01310-000", [], 8.25, 7, 2),
+        ("mara_stores", "01310-000", [], 20.00, 5, 2),
+    ],
+)
+def test_shipping_formula_rows(store, postal_code, cart, cost, eta_std, eta_exp):
+    client, fake, _store = build_client()
+
+    response = post_shipping(
+        client, {"store": store, "postal_code": postal_code, "cart": cart}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "store": store,
+        "postal_code": postal_code,
+        "options": [
+            {"method": "standard", "cost": cost, "eta_days": eta_std},
+            {"method": "express", "cost": cost, "eta_days": eta_exp},
+        ],
+    }
+    assert fake.verify_calls[0][1].amount == "20000"
+    assert len(fake.settle_calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        (
+            {
+                "store": "no_such_store",
+                "postal_code": "01310-000",
+                "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            },
+            "unknown store: no_such_store",
+        ),
+        (
+            {
+                "store": "libre_store",
+                "postal_code": "99999-999",
+                "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            },
+            "unknown postal_code: 99999-999",
+        ),
+        # mara validates the postal code even though its cost is flat.
+        (
+            {
+                "store": "mara_stores",
+                "postal_code": "99999-999",
+                "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            },
+            "unknown postal_code: 99999-999",
+        ),
+        (
+            {
+                "store": "libre_store",
+                "postal_code": "01310-000",
+                "cart": [{"product_id": "no-such-product", "qty": 1}],
+            },
+            "unknown product_id: no-such-product",
+        ),
+        ({}, "unknown postal_code: "),
+        # Missing store defaults to "" and is reported verbatim.
+        (
+            {
+                "postal_code": "01310-000",
+                "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            },
+            "unknown store: ",
+        ),
+    ],
+)
+def test_shipping_unknown_refs_are_422_without_settlement(body, detail):
+    client, fake, _store = build_client()
+
+    response = post_shipping(client, body)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": detail}
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+# ---------------------------------------------------------------------------
+# Round-1 survivor killers (mutation run 1: 28 seller_api survivors).
+# Where a mutant is masked at HTTP level (lib defaults, downstream guards),
+# the test observes the injected port/class seam instead of the wire body.
+# ---------------------------------------------------------------------------
+def test_effective_limit_none_never_calls_int(monkeypatch):
+    real_int = int
+    calls = []
+
+    def spy_int(*args, **kwargs):
+        calls.append(args)
+        return real_int(*args, **kwargs)
+
+    # Shadow int only inside the seller module namespace (function globals).
+    monkeypatch.setattr(main_module, "int", spy_int, raising=False)
+    assert _effective_limit(None) == 20
+    assert calls == []
+
+
+def test_select_best_coupon_no_eligible_returns_none_code():
+    assert _select_best_coupon("libre_store", 0.0, [], []) == (None, None)
+    code, coupon = _select_best_coupon(
+        "libre_store", 200.0, [{"product_id": "fone-xyz", "qty": 1}], []
+    )
+    assert code == "ELETRO10"
+    assert coupon["store"] == "libre_store"
+
+
+def _raw_coupon(store):
+    return {
+        "store": store,
+        "discount_pct": 10.0,
+        "min_total_brl": 0.0,
+        "category": None,
+        "first_purchase_only": False,
+    }
+
+
+def test_applicable_missing_store_matches_empty_store_coupon(monkeypatch):
+    monkeypatch.setitem(main_module.COUPON_DB, "TESTEMPTY", _raw_coupon(""))
+    client, _fake, _store = build_client()
+
+    response = post_applicable(
+        client,
+        {
+            "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            "customer_profile": {"first_purchase": []},
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "best_coupon": "TESTEMPTY",
+        "subtotal_after_discount": 180.00,
+        "rules_applied": [],
+    }
+
+
+def test_applicable_missing_store_does_not_default_to_xxxx(monkeypatch):
+    monkeypatch.setitem(main_module.COUPON_DB, "TESTXXXX", _raw_coupon("XXXX"))
+    client, _fake, _store = build_client()
+
+    response = post_applicable(
+        client,
+        {
+            "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            "customer_profile": {"first_purchase": []},
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "best_coupon": None,
+        "subtotal_after_discount": 200.00,
+        "rules_applied": [],
+    }
+
+
+def test_applicable_profile_without_first_purchase_key_defaults_empty_list(
+    monkeypatch,
+):
+    seen = {}
+    real_select = main_module._select_best_coupon
+
+    def spy(store, subtotal, cart, first_purchase_stores):
+        seen["first"] = first_purchase_stores
+        return real_select(store, subtotal, cart, first_purchase_stores)
+
+    monkeypatch.setattr(main_module, "_select_best_coupon", spy)
+    client, _fake, _store = build_client()
+
+    response = post_applicable(
+        client,
+        {
+            "store": "libre_store",
+            "cart": [{"product_id": "fone-xyz", "qty": 1}],
+            "customer_profile": {},
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["best_coupon"] == "ELETRO10"
+    assert seen["first"] == []
+
+
+def test_shipping_cost_rounds_to_two_decimals(monkeypatch):
+    # 8.004 + 0.05 x 5 km = 8.254 -> 8.25 at round(..., 2), 8.254 at round(..., 3).
+    monkeypatch.setitem(main_module.SHIPPING_BASE, "libre_store", 8.004)
+    client, _fake, _store = build_client()
+
+    response = post_shipping(
+        client,
+        {
+            "store": "libre_store",
+            "postal_code": "01310-000",
+            "cart": [{"product_id": "fone-xyz", "qty": 1}],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["options"][0]["cost"] == 8.25
+
+
+def test_adapter_verify_decoded_without_accepted_attribute_uses_argument(
+    monkeypatch,
+):
+    adapter, client = _adapter(monkeypatch)
+    other = REQUIREMENTS.model_copy(update={"amount": "30000"})
+    payload = PaymentPayload(
+        x402_version=2,
+        payload={"signature": "0xabc", "authorization": {}},
+        accepted=REQUIREMENTS,
+    )
+    del payload.accepted  # lib requires accepted on encode; delete post-hoc
+    monkeypatch.setattr(
+        main_module, "decode_payment_signature_header", lambda _s: payload
+    )
+
+    result = adapter.verify("anything", other)
+
+    assert result.is_valid is True
+    assert result.requirements == other
+    assert len(client.verify_calls) == 1
+
+
+def test_settle_receives_expected_requirements():
+    client, fake, _store = build_client()
+
+    response = post_shipping(client, SHIPPING_BODY)
+
+    assert response.status_code == 200
+    _payload, seen = fake.settle_calls[0]
+    assert seen.scheme == "exact"
+    assert seen.amount == "20000"
+    assert seen.asset == "USDC"
+    assert seen.network == "eip155:84532"
+    assert seen.pay_to == TEST_SELLER
+
+
+def test_x402_response_construction_kwargs_and_dump_mode(monkeypatch):
+    real = main_module.PaymentRequired
+    seen = {}
+
+    class SpyPaymentRequired(real):
+        def __init__(self, **kwargs):
+            seen["init"] = kwargs
+            super().__init__(**kwargs)
+
+        def model_dump(self, **kwargs):
+            seen["mode"] = kwargs.get("mode")
+            return super().model_dump(**kwargs)
+
+    monkeypatch.setattr(main_module, "PaymentRequired", SpyPaymentRequired)
+
+    response = main_module._x402_response("shipping_quotes", TEST_SELLER)
+
+    assert response.status_code == 402
+    assert seen["init"]["x402_version"] == 2
+    assert seen["mode"] == "json"
+
+
+def test_requirements_match_missing_each_attribute_is_false():
+    expected = payment_requirements_for("shipping_quotes", TEST_SELLER)
+    full = {
+        "scheme": "exact",
+        "amount": "20000",
+        "asset": "USDC",
+        "network": "eip155:84532",
+        "pay_to": TEST_SELLER,
+    }
+    for missing in full:
+        candidate = SimpleNamespace(**{k: v for k, v in full.items() if k != missing})
+        assert _requirements_match(candidate, expected) is False
+
+
+def test_check_payment_hashes_proof_with_utf8_encoding():
+    from x402.http import PAYMENT_SIGNATURE_HEADER
+
+    recorded = []
+
+    class SpyStr(str):
+        def encode(self, encoding="utf-8", errors="strict"):
+            recorded.append(encoding)
+            return super().encode(encoding, errors)
+
+    fake = FakeFacilitator()
+    request = SimpleNamespace(headers={PAYMENT_SIGNATURE_HEADER: SpyStr("proof-utf8")})
+
+    result = main_module._check_payment(
+        "shipping_quotes", request, TEST_SELLER, fake, InMemoryReplayStore()
+    )
+
+    assert isinstance(result, tuple)
+    assert result[0] == "proof-utf8"
+    assert recorded == ["utf-8"]
+
+
+def test_replay_store_receives_proof_hash_and_route_name():
+    class RecordingStore:
+        def __init__(self):
+            self.calls = []
+
+        def check_and_record(self, proof_hash, route):
+            self.calls.append((proof_hash, route))
+            return True
+
+    store = RecordingStore()
+    client, _fake, _store = build_client(replay_store=store)
+
+    response = client.get(AGGREGATOR, headers={"X-PAYMENT": "proof-route"})
+
+    assert response.status_code == 200
+    expected_hash = hashlib.sha256(b"proof-route").hexdigest()
+    assert store.calls == [(expected_hash, "aggregator_coupons")]
+
+
+def test_create_app_honors_injected_replay_store():
+    class BlockingStore:
+        def __init__(self):
+            self.calls = []
+
+        def check_and_record(self, proof_hash, route):
+            self.calls.append((proof_hash, route))
+            return False
+
+    store = BlockingStore()
+    client, fake, _store = build_client(replay_store=store)
+
+    response = client.get(AGGREGATOR, headers={"X-PAYMENT": "proof-blocked"})
+
+    assert_402_without_resource(response)
+    assert len(store.calls) == 1
+    assert fake.verify_calls == []
+
+
+def test_create_app_passes_title_and_version_kwargs(monkeypatch):
+    real_fastapi = main_module.FastAPI
+    seen = {}
+
+    class SpyFastAPI(real_fastapi):
+        def __init__(self, *args, **kwargs):
+            seen.update(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(main_module, "FastAPI", SpyFastAPI)
+
+    create_app(seller_address=TEST_SELLER, facilitator=FakeFacilitator())
+
+    assert seen.get("title") == "desafio-2 seller-api"
+    assert seen.get("version") == "0.1.0"

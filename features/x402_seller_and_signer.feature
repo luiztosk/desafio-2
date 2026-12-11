@@ -58,11 +58,16 @@ Feature: Seller x402 offers, payment-required responses and buyer signer
     Then the best coupon is PRIMEIRA30 and the subtotal after discount is 180.00 BRL
 
   @ACC-030
-  Scenario: Applicable coupons return no coupon when no coupon rule matches the profile
-    Given a cart with one fone-xyz whose price is 200.00 BRL
-    And the customer profile records no first purchase at libre_store
-    When the buyer pays for POST /loja/cupons/aplicaveis for libre_store
-    Then the best coupon is null and the subtotal stays 200.00 BRL
+  Scenario Outline: Applicable coupons apply the category coupon without first purchase and return no coupon when no rule matches
+    Given a cart with one <product_id> whose price is <price> BRL
+    And the customer profile records no first purchase at <store>
+    When the buyer pays for POST /loja/cupons/aplicaveis for <store>
+    Then the best coupon is <best_coupon> and the subtotal after discount is <subtotal> BRL
+
+    Examples:
+      | product_id     | price   | store       | best_coupon | subtotal |
+      | fone-xyz       | 200.00  | libre_store | ELETRO10    | 180.00   |
+      | prod_2003hw286 | 1000.00 | libre_store | null        | 1000.00  |
 
   @ACC-031
   Scenario: Signer signs exactly once when the live terms match the reserved price and the config

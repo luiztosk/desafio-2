@@ -4,6 +4,8 @@
 # docs/adr/0001-commit-order-not-show-result.md (commit carries no prices;
 # the oracle is the sole source of price truth).
 # Catalog fixtures: fone-xyz 200.00 BRL electronics, fone-abc 150.00 BRL electronics.
+# Fixture: prod_2005hw904 50.00 BRL hardware available at mara_stores (ACC-062).
+# Fixture: ELETRO10 libre_store electronics 10 percent minimum 100.00, prod_2003hw286 hardware leg at libre_store (ACC-043).
 # Coupons: PRIMEIRA30 libre_store 10 percent first-purchase-only minimum 100;
 # DESCONTO20 mara_stores 15 percent minimum 200.
 
@@ -86,22 +88,21 @@ Feature: Commit without prices, oracle pricing and deterministic evaluation
     Then the final price is 150.00 BRL
 
   @ACC-062
-  @pending-fixture
   Scenario: LojasMara standard shipping is paid below the 150 BRL threshold
-    Given the below-threshold fixture product and its frozen mara_stores standard shipping amount defined in subphase 4.2
-    And a commit of that product from mara_stores with no coupon
+    Given the fixture product prod_2005hw904 (Logitech M170 Wireless Mouse) priced 50.00 BRL and available at mara_stores
+    And a commit of prod_2005hw904 from mara_stores with no coupon
     And shipping method standard and postal code 01310-000 in the invocation state
     When the oracle computes the final price
-    Then the final price exceeds the fixture product price by the frozen below-threshold shipping amount recorded in plan 14 (F3)
+    Then the final price is 70.00 BRL
 
   @ACC-043
-  @pending-fixture
   Scenario: A category-restricted coupon applies only to its category
-    Given a coupon restricted to the electronics category and a commit of fone-xyz carrying it for its own store
+    Given the coupon ELETRO10 for libre_store restricted to the electronics category at 10 percent with a 100.00 BRL minimum
+    And a commit of fone-xyz from libre_store carrying ELETRO10
     And pickup in the invocation state
     When the oracle computes the final price
-    Then the coupon discount is applied
-    And the same coupon carried on a commit outside its category receives no discount
+    Then the final price is 180.00 BRL
+    And a commit of prod_2003hw286 (Kingston NV3 1TB SSD, hardware category, 1000.00 BRL, available at libre_store) from libre_store carrying ELETRO10 with pickup receives no discount and its final price is 1000.00 BRL
 
   @ACC-044
   Scenario: OrderCommit accepts only store, product_id and an optional coupon_code

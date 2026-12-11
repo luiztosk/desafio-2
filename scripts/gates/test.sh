@@ -4,7 +4,12 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 mkdir -p scripts/gates/artifacts
 
-uv run coverage run -m pytest -q
+# --ignore=mutants: a prior mutation.sh run leaves mutmut's generated
+# mutants/ tree (copied tests/ included); without this, pytest collects
+# mutants/tests/test_oracle_hardening.py and fails with "import file
+# mismatch". The mutants/ tree itself is preserved (mutation manifest
+# state); this gate simply never collects from it.
+uv run coverage run -m pytest -q --ignore=mutants
 pytest_status=$?
 
 uv run coverage report --show-missing | tee scripts/gates/artifacts/coverage.txt
