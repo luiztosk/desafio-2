@@ -237,7 +237,7 @@ in `docs/plans/12-directives-remodeling.md`.
 
 Create the new project's own set: human-approved Gherkin scenarios with
 stable IDs, a feature→test map doc, and `pytest-bdd` bindings owned by the
-hardender. Excerpt from `features/oracle_commit_and_evaluation.feature`
+hardender. Excerpt from `features/006-oracle_commit_and_evaluation.feature`
 (this repo's domain — the *shape* is what transfers):
 
 ```gherkin

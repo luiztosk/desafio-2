@@ -1,4 +1,4 @@
-"""Step definitions for features/oracle_commit_and_evaluation.feature.
+"""Step definitions for features/006-oracle_commit_and_evaluation.feature.
 
 Plan 16 pilot slice, sub-slice 4.1b (owned by gauntlet_hardender).
 Bound scenarios: ACC-035, ACC-036, ACC-037, ACC-038, ACC-039, ACC-040,

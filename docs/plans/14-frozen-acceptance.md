@@ -10,13 +10,13 @@
 
 | File | Scenarios |
 |---|---|
-| `features/checkout_flow.feature` | ACC-001…ACC-007 |
-| `features/state_and_context.feature` | ACC-008…ACC-014 |
-| `features/spend_cap.feature` | ACC-015…ACC-024 |
-| `features/x402_seller_and_signer.feature` | ACC-025…ACC-034, ACC-063…ACC-065 |
-| `features/oracle_commit_and_evaluation.feature` | ACC-035…ACC-052, ACC-062 |
-| `features/chat_access.feature` | ACC-053…ACC-057, ACC-066 |
-| `features/task_turns.feature` | ACC-058…ACC-061 |
+| `features/001-checkout_flow.feature` | ACC-001…ACC-007 |
+| `features/003-state_and_context.feature` | ACC-008…ACC-014 |
+| `features/004-spend_cap.feature` | ACC-015…ACC-024 |
+| `features/005-x402_seller_and_signer.feature` | ACC-025…ACC-034, ACC-063…ACC-065 |
+| `features/006-oracle_commit_and_evaluation.feature` | ACC-035…ACC-052, ACC-062 |
+| `features/007-chat_access.feature` | ACC-053…ACC-057, ACC-066 |
+| `features/002-task_turns.feature` | ACC-058…ACC-061 |
 
 Sources extracted: plans 01 (flow, fork, coupon markers), 02 (state layers),
 03 (hooks/ledger), 04 (commit/evaluator), 05 canonical C.1–C.13, 09 (per-module
@@ -35,7 +35,7 @@ per-turn agent spending (plus shipping method and customer profile); the
 backend re-reads them for every task and copies the per-turn spending into
 that task's ledger record (the cap still never enters `invocation_state` or
 chat). This amended ACC-007/008/011/012/013/055/056/057, the `spend_cap`
-header, and added ACC-058…061 in `features/task_turns.feature`. Freeze
+header, and added ACC-058…061 in `features/002-task_turns.feature`. Freeze
 decisions answered the same day: D2 `pytest-bdd`; F1 `eip155:84532`; F2
 distance-formula shipping (ACC-041/042/050 renumbered); F3 paid below 150
 (ACC-062 added, amount pending at the 4.1/4.2 boundary); F4 category fixture

@@ -4,7 +4,7 @@
 # shopper sends a request and ends when the agent returns its response —
 # including a clarification request. There are no multi-turn tasks.
 # Each task gets its own task_id, its own ledger record and the account's
-# configured per-turn spending as its cap (features/spend_cap.feature).
+# configured per-turn spending as its cap (features/004-spend_cap.feature).
 
 Feature: One task per chat turn, many tasks per session
   As a shopper

@@ -312,7 +312,7 @@ scenario's BDD binding closes in 4.2 — both need the §5 sync first.
 ## 7. Proposed Gherkin deltas — DRAFT ONLY, requires human freeze
 
 The following replaces the `@pending-fixture` bodies of ACC-043/ACC-062 in
-`features/oracle_commit_and_evaluation.feature`. Nothing here is applied
+`features/006-oracle_commit_and_evaluation.feature`. Nothing here is applied
 until the human freezes it; the feature-file header comment ("Catalog
 fixtures: fone-xyz 200.00 …") would also gain the two fixture lines at
 freeze time. Both deltas presuppose the §5 oracle sync (they must not be

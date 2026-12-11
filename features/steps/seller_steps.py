@@ -1,5 +1,5 @@
 """Step definitions for the bound scenarios of
-features/x402_seller_and_signer.feature (Plan 18 slice 4.3b).
+features/005-x402_seller_and_signer.feature (Plan 18 slice 4.3b).
 
 Bound scenarios: ACC-027, ACC-029, ACC-030 (incl. the DELTA-1 freeze
 amendment to ACC-030). The app under test is built through

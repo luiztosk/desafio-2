@@ -61,8 +61,8 @@ BOUND_ACC_TAGS = {
     "ACC-047",
     "ACC-062",
 }
-ORACLE_FEATURE = "oracle_commit_and_evaluation.feature"
-SELLER_FEATURE = "x402_seller_and_signer.feature"
+ORACLE_FEATURE = "006-oracle_commit_and_evaluation.feature"
+SELLER_FEATURE = "005-x402_seller_and_signer.feature"
 BOUND_FEATURES = {ORACLE_FEATURE, SELLER_FEATURE}
 SKIP_REASON = (
     "Plan 16 pilot slice (sub-slice 4.1b) scope: {acc} is not bound in this "

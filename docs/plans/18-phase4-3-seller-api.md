@@ -7,7 +7,7 @@
 > No code, test, or `.feature` file is changed by this document itself.
 > Authority: ADR 0003 (static published price vs live 402), ADR 0004
 > (monorepo; seller above foundations), ADR 0005 (gates), frozen
-> ACC-025…030/063/064 (`features/x402_seller_and_signer.feature`, Plan 14
+> ACC-025…030/063/064 (`features/005-x402_seller_and_signer.feature`, Plan 14
 > F1/F7), Plan 05 §C.4/§C.12, Plan 09 §3.3, Plan 12 Phase 4.3.
 > Provenance: `gauntlet_specifier`, 2026-12-11; loop count 0.
 > External references re-verified 2026-12-11 — see Appendix A. Docs

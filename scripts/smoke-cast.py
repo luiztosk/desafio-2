@@ -185,7 +185,7 @@ cases = [
     ("gauntlet_coder", "bash", "uv run pytest tests/test_x.py -q", "allow"),
     ("gauntlet_coder", "bash", "uv run ruff check packages", "allow"),
     ("gauntlet_coder", "edit", "packages/shared-python/src/shared_python/x.py", "allow"),
-    ("gauntlet_coder", "edit", "features/chat_access.feature", "deny"),
+    ("gauntlet_coder", "edit", "features/007-chat_access.feature", "deny"),
     ("gauntlet_coder", "edit", "tests/test_account.py", "allow"),
     ("gauntlet_coder", "edit", "docs/plans/12-directives-remodeling.md", "deny"),
     # cleaner: owns duplication + CRAP; mutation denied
@@ -193,7 +193,7 @@ cases = [
     ("gauntlet_cleaner", "bash", "./scripts/gates/complexity.sh", "allow"),
     ("gauntlet_cleaner", "bash", "uv run mutmut run", "deny"),
     ("gauntlet_cleaner", "bash", "./scripts/gates/check.sh", "deny"),
-    ("gauntlet_cleaner", "edit", "features/chat_access.feature", "deny"),
+    ("gauntlet_cleaner", "edit", "features/007-chat_access.feature", "deny"),
     ("gauntlet_cleaner", "edit", "apps/buyer-api/src/buyer_api/main.py", "allow"),
     # architect: report-only (2026-12-10 correction: the allow catch-all that
     # exposes bash to subagents also admits pytest; scoping is prompt-level —
@@ -209,7 +209,7 @@ cases = [
     ("gauntlet_hardender", "bash", "uv run python scripts/gates/crap.py", "deny"),
     ("gauntlet_hardender", "edit", "tests/test_account.py", "allow"),
     ("gauntlet_hardender", "edit", "features/steps_chat.py", "allow"),
-    ("gauntlet_hardender", "edit", "features/chat_access.feature", "deny"),
+    ("gauntlet_hardender", "edit", "features/007-chat_access.feature", "deny"),
     ("gauntlet_hardender", "edit", "packages/shared-python/src/shared_python/x.py", "deny"),
     # qa: read-only; frozen suite only
     ("gauntlet_qa", "edit", "apps/buyer-api/src/buyer_api/main.py", "deny"),
@@ -220,7 +220,7 @@ cases = [
     ("gauntlet_qa", "bash", "git diff HEAD", "allow"),
     # specifier: code denied; frozen .feature = human ask; read-only bash
     ("gauntlet_specifier", "edit", "apps/buyer-api/src/buyer_api/main.py", "deny"),
-    ("gauntlet_specifier", "edit", "features/chat_access.feature", "ask"),
+    ("gauntlet_specifier", "edit", "features/007-chat_access.feature", "ask"),
     ("gauntlet_specifier", "edit", "docs/plans/15-role-protocol.md", "allow"),
     ("gauntlet_specifier", "bash", "uv run pytest -q", "allow"),
     ("gauntlet_specifier", "bash", "git diff HEAD", "allow"),
@@ -235,7 +235,7 @@ cases = [
     ("gauntlet_main", "edit", "kilo.json", "deny"),
     ("gauntlet_main", "edit", ".kilo/agent/gauntlet_coder.md", "deny"),
     ("gauntlet_main", "edit", "AGENTS.md", "deny"),
-    ("gauntlet_main", "edit", "features/chat_access.feature", "deny"),
+    ("gauntlet_main", "edit", "features/007-chat_access.feature", "deny"),
     ("gauntlet_main", "bash", "./scripts/gates/check.sh; uv run mutmut run", "deny"),
     ("gauntlet_main", "bash", "./scripts/gates/mutation.sh", "deny"),
     ("gauntlet_main", "bash", "./scripts/gates/test.sh", "deny"),
