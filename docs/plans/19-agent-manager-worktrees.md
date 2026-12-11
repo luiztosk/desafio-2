@@ -34,7 +34,18 @@
   Verified by probe: empty commit push to `main` rejected, branch
   dry-run push allowed. Limits: per-clone and bypassable via
   `--no-verify` — defense in depth for agents, not a server guarantee.
-  Revisit with real branch protection if the repo goes public or Pro.
+  **Deferred (human decision 2026-12-11):** the repo goes public the week
+  of 2026-12-15, when rulesets become free and enforced. At that point
+  the coordinator must apply server-side protection and re-verify a
+  direct push fails server-side (the hook then becomes redundant
+  defense-in-depth): `gh api -X POST repos/luiztosk/desafio-2/rulesets`
+  with `{"name":"protect-main","target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":0}},{"type":"non_fast_forward"}]}`
+  (0 approvals keeps solo/agent-authored PRs mergeable by the human;
+  change only by explicit human decision). Until the repo is public,
+  the GitHub UI may allow creating rulesets here but warns they are
+  **not enforced** — a created ruleset on this private repo protects
+  nothing (both ruleset endpoints and classic branch protection 403,
+  verified 2026-12-11).
 
 ## 2. Which tasks are appropriate to spawn in parallel
 
