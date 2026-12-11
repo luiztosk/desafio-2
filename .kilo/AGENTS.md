@@ -335,16 +335,23 @@ across worktrees.
      `baseBranch` = the existing branch to start from (e.g. `main`) —
      name without remote prefix; omitted ⇒ configured/repo default.
      `baseBranch` cannot combine with `worktreeID` or local mode.
-   - Each task may carry `prompt`, short `name`, `branchName`,
-     `baseBranch`, `agent`, `model`, `provider`, `variant`. By default
-     **omit `model`/`provider`/`variant`** — the session inherits the
-     current turn's exact model + reasoning variant. Specify `model`
-     only on explicit human request, searched via
-     `agent_manager_models` (never guessed from training data;
-     approximate names match leniently; ambiguous names return
-     candidates; qualified `provider/model` forces a provider).
-     `agent` must be a selectable *primary* agent (`mode: all|primary`,
-     not `mode: subagent`, not hidden) — omit for the workspace default.
+    - Each task may carry `prompt`, short `name`, `branchName`,
+      `baseBranch`, `agent`, `model`, `provider`, `variant`. By default
+      **omit `model`/`provider`/`variant`** — the session inherits the
+      current turn's exact model + reasoning variant. Specify `model`
+      only on explicit human request, searched via
+      `agent_manager_models` (never guessed from training data;
+      approximate names match leniently; ambiguous names return
+      candidates; qualified `provider/model` forces a provider).
+      `agent` must be a selectable *primary* agent (`mode: all|primary`,
+      not `mode: subagent`, not hidden). **For gauntlet slice sessions
+      always set `"agent": "gauntlet_main"` explicitly in the task**
+      (human instruction 2026-12-11) — never rely on the workspace
+      `default_agent` happening to be the principal: other agents
+      spawning slices without it landed on the wrong/default agent and
+      failed to run the gauntlet. `gauntlet_main` is `mode: primary`,
+      so it is selectable; a rejected name returns the selectable list —
+      read it, do not guess variants.
    - **Known quirk (this environment, 2026-12-11): multi-field task
      objects had nested keys corrupted (`prompt` → `prompt_uint`) and
      were rejected.** The verified-working path is: create a
@@ -443,6 +450,7 @@ work. Worktree mode (one slice):
   "versions": false,
   "tasks": [
     {
+      "agent": "gauntlet_main",
       "branchName": "slice/<topic>",
       "baseBranch": "main",
       "name": "<short card name>",
@@ -467,8 +475,13 @@ work. Worktree mode (one slice):
 > `branchName` → `branchName_uint`):
 > `"tasks[0]": Each task must include prompt, name, or branchName`.
 > Do not retry the same shape blindly. The verified-working path is:
-> (1) start with a **branch-only** task (`tasks: [{"branchName": "…"}]`,
-> all other top-level fields null as above), (2) `list` to read the new
+> (1) start with a **branch-only** task
+> (`tasks: [{"branchName": "…", "agent": "gauntlet_main"}]` — try
+> carrying `agent` together with `branchName`; if even that is
+> corrupted/rejected, drop to `[{"branchName": "…"}]` alone and check
+> the session card shows `gauntlet_main` (via workspace
+> `default_agent`) before prompting), all other top-level fields null
+> as above, (2) `list` to read the new
 > `session.id`, (3) send the brief with the `prompt` action below.
 > A prepared session created this way persists `agent`/`baseBranch`;
 > a model/variant selection, however, needs an initial prompt in the
