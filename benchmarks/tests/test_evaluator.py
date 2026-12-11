@@ -4,10 +4,10 @@ Pins ACC-048 (final price matches the oracle; last commit wins;
 agent-reported prices are never trusted), ACC-049 (a trajectory without
 commit_order fails), ACC-050 (a price mismatch reports the oracle
 expected/got prices) and ACC-051 legs 1-5 (frozen cases, expected
-commits and tool profiles; leg 5 pending phase 4.4).
+commits and tool profiles — leg 5 pins the exact paid-tool names of
+every profile; resolution to callables is the composition root's job).
 """
 
-import pytest
 from evaluator import FinalPriceEvaluator
 
 from shared_python import CASES, EXPECTED_COMMITS, PROFILES, CaseMetadata, OrderCommit
@@ -173,6 +173,21 @@ def test_acc051_public_only_profile_declares_no_paid_tools():
     assert PROFILES["public_only"] == []
 
 
-@pytest.mark.xfail(strict=True, reason="ACC-051 leg 5 pending phase 4.4 paid tools (plan 08 §2.3; plan 14 status D, profiles all empty) — remove xfail when PROFILES['all'] holds the three paid tools")
 def test_acc051_all_profile_declares_three_paid_tools():
-    assert len(PROFILES["all"]) == 3
+    assert PROFILES["all"] == [
+        "aggregator_coupons",
+        "store_applicable_coupons",
+        "shipping_quotes",
+    ]
+
+
+def test_acc051_plus_profiles_declare_exactly_one_paid_tool_each():
+    assert PROFILES["plus_aggregator"] == ["aggregator_coupons"]
+    assert PROFILES["plus_applicable"] == ["store_applicable_coupons"]
+    assert PROFILES["plus_shipping"] == ["shipping_quotes"]
+
+
+def test_acc051_all_profile_names_match_buyer_tool_prices():
+    from buyer_api.hooks import TOOL_PRICES_USDC
+
+    assert set(PROFILES["all"]) == set(TOOL_PRICES_USDC)

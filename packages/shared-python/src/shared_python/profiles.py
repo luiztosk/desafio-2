@@ -1,16 +1,19 @@
 """Tool profiles — single-sourced experimental factor for benchmarks.
 
-Each profile is a list of tool callables. Imported by benchmarks/run.py.
+Each profile is the ordered list of paid-tool NAMES available under it
+(Plan 04 §4 order). Resolution from names to callables is the
+composition root's job (buyer composition / benchmarks); shared_python
+never imports buyer_api. Imported by benchmarks/run.py and buyer_api.
 """
 
-from .prompts import SYSTEM_PROMPT  # noqa: F401  (re-exported for convenience)
+from .prompts import SYSTEM_PROMPT
 
-PROFILES: dict[str, list] = {
+PROFILES: dict[str, list[str]] = {
     "public_only": [],
-    "plus_aggregator": [],
-    "plus_applicable": [],
-    "plus_shipping": [],
-    "all": [],
+    "plus_aggregator": ["aggregator_coupons"],
+    "plus_applicable": ["store_applicable_coupons"],
+    "plus_shipping": ["shipping_quotes"],
+    "all": ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"],
 }
 
 __all__ = ["PROFILES", "SYSTEM_PROMPT"]
