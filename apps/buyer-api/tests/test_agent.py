@@ -18,6 +18,7 @@ from driver import (
 )
 
 from buyer_api.agent import build_agent, invocation_state_for
+from buyer_api.tools import clear_product_lock, commit_order, get_checkout_context
 from shared_python.profiles import PROFILES
 from shared_python.prompts import SYSTEM_PROMPT
 
@@ -274,17 +275,53 @@ class _CapturingAgent:
         self.kwargs = kwargs
 
 
+def aggregator_coupons():
+    """Fake paid tool for construction tests; never invoked."""
+    return {}
+
+
+def store_applicable_coupons():
+    """Fake paid tool for construction tests; never invoked."""
+    return {}
+
+
+def shipping_quotes():
+    """Fake paid tool for construction tests; never invoked."""
+    return {}
+
+
+FREE_TRIO = [get_checkout_context, commit_order, clear_product_lock]
+
+
+def _install_counting_agent(monkeypatch):
+    """Patch strands.Agent with a fake recording every construction."""
+    import strands
+
+    constructed: list[dict] = []
+
+    class _CountingAgent:
+        def __init__(self, **kwargs):
+            constructed.append(kwargs)
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(strands, "Agent", _CountingAgent)
+    return constructed
+
+
 def test_build_agent_construction(monkeypatch):
     import strands
 
     from buyer_api.hooks import BudgetGuard as LazyBudgetGuard
 
     monkeypatch.setattr(strands, "Agent", _CapturingAgent)
+    monkeypatch.setitem(PROFILES, "all", ["aggregator_coupons"])
     profiles_before = {k: list(v) for k, v in PROFILES.items()}
-    sentinel_paid = object()
     fake_ledger = object()
     agent = build_agent(
-        fake_ledger, model="fake-model-x", profile="all", paid_tools=[sentinel_paid]
+        fake_ledger,
+        model="fake-model-x",
+        profile="all",
+        paid_tools=[aggregator_coupons],
     )
     assert isinstance(agent, _CapturingAgent)
     kwargs = _CapturingAgent.captured
@@ -292,11 +329,13 @@ def test_build_agent_construction(monkeypatch):
     assert kwargs["system_prompt"] is SYSTEM_PROMPT
     assert len(kwargs["hooks"]) == 1
     assert isinstance(kwargs["hooks"][0], LazyBudgetGuard)
-    tool_names = [getattr(t, "__name__", repr(t)) for t in kwargs["tools"]]
-    assert "commit_order" in tool_names
-    assert "get_checkout_context" in tool_names
-    assert "clear_product_lock" in tool_names
-    assert sentinel_paid in kwargs["tools"]
+    assert kwargs["tools"] == [
+        get_checkout_context,
+        commit_order,
+        clear_product_lock,
+        aggregator_coupons,
+    ]
+    assert not any(isinstance(tool, str) for tool in kwargs["tools"])
     assert kwargs["state"] == {
         "product_id": None,
         "locked_store": None,
@@ -317,3 +356,272 @@ def test_invocation_state_for_has_no_cap_key():
         "usage_limits",
     }
     assert not any("cap" in key for key in state)
+
+
+# ---------------------------------------------------------------------------
+# Profile resolution (Plan 28 §4): PROFILES names resolve via the paid_tools
+# inventory by __name__; extras dropped; missing names fail before construction.
+# ---------------------------------------------------------------------------
+def test_build_agent_resolves_hit_in_profile_order_not_inventory_order(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+    monkeypatch.setitem(PROFILES, "all", ["shipping_quotes", "aggregator_coupons"])
+    build_agent(
+        object(), profile="all", paid_tools=[aggregator_coupons, shipping_quotes]
+    )
+    assert len(constructed) == 1
+    tools = constructed[0]["tools"]
+    assert tools == [*FREE_TRIO, shipping_quotes, aggregator_coupons]
+    assert not any(isinstance(tool, str) for tool in tools)
+
+
+def test_build_agent_profile_subset_governs_and_drops_extras(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+    monkeypatch.setitem(PROFILES, "plus_shipping", ["shipping_quotes"])
+    build_agent(
+        object(),
+        profile="plus_shipping",
+        paid_tools=[aggregator_coupons, store_applicable_coupons, shipping_quotes],
+    )
+    assert len(constructed) == 1
+    tools = constructed[0]["tools"]
+    assert tools == [*FREE_TRIO, shipping_quotes]
+    assert aggregator_coupons not in tools
+    assert store_applicable_coupons not in tools
+
+
+def test_build_agent_public_only_trio_only_with_inventory_and_none(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+    build_agent(
+        object(),
+        profile="public_only",
+        paid_tools=[aggregator_coupons, store_applicable_coupons, shipping_quotes],
+    )
+    build_agent(object(), profile="public_only", paid_tools=None)
+    assert len(constructed) == 2
+    assert constructed[0]["tools"] == FREE_TRIO
+    assert constructed[1]["tools"] == FREE_TRIO
+
+
+def test_build_agent_unknown_tool_name_raises_before_construction(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+    monkeypatch.setitem(PROFILES, "custom_unknown", ["nope_tool"])
+    with pytest.raises(ValueError) as excinfo:
+        build_agent(object(), profile="custom_unknown", paid_tools=[aggregator_coupons])
+    message = str(excinfo.value)
+    assert "unresolved profile tools" in message
+    assert "'custom_unknown'" in message
+    assert "nope_tool" in message
+    assert constructed == []
+
+
+def test_build_agent_two_missing_names_listed_in_profile_order_exact_message(
+    monkeypatch,
+):
+    constructed = _install_counting_agent(monkeypatch)
+    monkeypatch.setitem(
+        PROFILES,
+        "custom_missing",
+        ["zeta_missing", "shipping_quotes", "alpha_missing"],
+    )
+    with pytest.raises(ValueError) as excinfo:
+        build_agent(object(), profile="custom_missing", paid_tools=[shipping_quotes])
+    assert str(excinfo.value) == (
+        "unresolved profile tools for profile 'custom_missing': "
+        "zeta_missing, alpha_missing"
+    )
+    assert constructed == []
+    # One entry per profile occurrence: a duplicated missing name lists twice.
+    monkeypatch.setitem(PROFILES, "custom_missing", ["missing_x", "missing_x"])
+    with pytest.raises(ValueError) as excinfo:
+        build_agent(object(), profile="custom_missing", paid_tools=[shipping_quotes])
+    assert str(excinfo.value) == (
+        "unresolved profile tools for profile 'custom_missing': missing_x, missing_x"
+    )
+    assert constructed == []
+
+
+def test_build_agent_none_and_empty_inventory_with_names_raise(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+    monkeypatch.setitem(
+        PROFILES, "custom_names", ["shipping_quotes", "aggregator_coupons"]
+    )
+    for paid_tools in (None, []):
+        with pytest.raises(ValueError) as excinfo:
+            build_agent(object(), profile="custom_names", paid_tools=paid_tools)
+        assert str(excinfo.value) == (
+            "unresolved profile tools for profile 'custom_names': "
+            "shipping_quotes, aggregator_coupons"
+        )
+    assert constructed == []
+
+
+def test_build_agent_duplicate_inventory_names_first_wins(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+
+    def make_shipping():
+        def shipping_quotes():
+            return {}
+
+        return shipping_quotes
+
+    first_shipping = make_shipping()
+    second_shipping = make_shipping()
+    assert first_shipping is not second_shipping
+    monkeypatch.setitem(PROFILES, "custom_dup", ["shipping_quotes"])
+    build_agent(
+        object(),
+        profile="custom_dup",
+        paid_tools=[first_shipping, second_shipping],
+    )
+    assert len(constructed) == 1
+    tools = constructed[0]["tools"]
+    assert tools == [*FREE_TRIO, first_shipping]
+    assert second_shipping not in tools
+
+
+def test_build_agent_unnamed_inventory_entries_skipped(monkeypatch):
+    from types import SimpleNamespace
+
+    constructed = _install_counting_agent(monkeypatch)
+    odd_named = SimpleNamespace(__name__=123)
+    monkeypatch.setitem(PROFILES, "custom_unnamed", ["shipping_quotes"])
+    with pytest.raises(ValueError) as excinfo:
+        build_agent(
+            object(), profile="custom_unnamed", paid_tools=[object(), odd_named]
+        )
+    assert "unresolved profile tools" in str(excinfo.value)
+    assert "shipping_quotes" in str(excinfo.value)
+    assert constructed == []
+    build_agent(object(), profile="public_only", paid_tools=[object(), odd_named])
+    assert len(constructed) == 1
+    assert constructed[0]["tools"] == FREE_TRIO
+
+
+def test_build_agent_string_in_inventory_never_indexed(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+    monkeypatch.setitem(PROFILES, "custom_strinv", ["shipping_quotes"])
+    with pytest.raises(ValueError) as excinfo:
+        build_agent(object(), profile="custom_strinv", paid_tools=["shipping_quotes"])
+    assert "unresolved profile tools" in str(excinfo.value)
+    assert "shipping_quotes" in str(excinfo.value)
+    assert constructed == []
+
+
+def test_build_agent_non_string_profile_entry_passthrough(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+    sentinel_profile_tool = object()
+    monkeypatch.setitem(
+        PROFILES, "custom_mixed", [sentinel_profile_tool, "shipping_quotes"]
+    )
+    build_agent(object(), profile="custom_mixed", paid_tools=[shipping_quotes])
+    assert len(constructed) == 1
+    assert constructed[0]["tools"] == [
+        *FREE_TRIO,
+        sentinel_profile_tool,
+        shipping_quotes,
+    ]
+
+
+def test_build_agent_unknown_profile_keyerror_before_construction(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+    with pytest.raises(KeyError):
+        build_agent(object(), profile="no_such_profile", paid_tools=[shipping_quotes])
+    assert constructed == []
+
+
+def test_build_agent_resolves_real_bound_paid_tools_identity(monkeypatch):
+    constructed = _install_counting_agent(monkeypatch)
+    stack = make_stack()
+    bound_aggregator = stack.tools.aggregator_coupons
+    bound_shipping = stack.tools.shipping_quotes
+    monkeypatch.setitem(PROFILES, "custom_real", ["aggregator_coupons"])
+    build_agent(
+        stack.ledger,
+        profile="custom_real",
+        paid_tools=[bound_shipping, bound_aggregator],
+    )
+    assert len(constructed) == 1
+    tools = constructed[0]["tools"]
+    assert tools == [*FREE_TRIO, bound_aggregator]
+    assert tools[-1] is bound_aggregator
+    assert bound_shipping not in tools
+
+
+def test_build_agent_real_strands_construction_all_and_public_only(monkeypatch):
+    from strands import Agent as RealAgent
+    from strands import tool
+    from strands.models.model import Model
+
+    from shared_python.in_memory_ledger import InMemoryLedger
+
+    class _FakeModel(Model):
+        def get_config(self):
+            return {"model_id": "fake-model"}
+
+        def update_config(self, **kwargs):
+            pass
+
+        async def stream(self, *args, **kwargs):
+            if False:
+                yield {}
+
+        async def structured_output(self, *args, **kwargs):
+            if False:
+                yield {}
+
+    @tool
+    def aggregator_coupons(product_id: str = "") -> dict:
+        """Fake aggregator tool."""
+        return {}
+
+    @tool
+    def store_applicable_coupons(store: str = "") -> dict:
+        """Fake applicable tool."""
+        return {}
+
+    @tool
+    def shipping_quotes(store: str = "") -> dict:
+        """Fake shipping tool."""
+        return {}
+
+    ledger = InMemoryLedger()
+    monkeypatch.setitem(
+        PROFILES,
+        "all",
+        ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"],
+    )
+    fake_model = _FakeModel()
+    agent = build_agent(
+        ledger,
+        model=fake_model,
+        profile="all",
+        paid_tools=[shipping_quotes, aggregator_coupons, store_applicable_coupons],
+    )
+    assert isinstance(agent, RealAgent)
+    assert agent.model is fake_model
+    paid_names = {"aggregator_coupons", "store_applicable_coupons", "shipping_quotes"}
+    assert paid_names <= set(agent.tool_registry.registry)
+
+    # Real bound PaidTools methods also construct offline (no raw strings).
+    stack = make_stack()
+    bound_model = _FakeModel()
+    bound_agent = build_agent(
+        stack.ledger,
+        model=bound_model,
+        profile="all",
+        paid_tools=[
+            stack.tools.shipping_quotes,
+            stack.tools.aggregator_coupons,
+            stack.tools.store_applicable_coupons,
+        ],
+    )
+    assert isinstance(bound_agent, RealAgent)
+    assert bound_agent.model is bound_model
+
+    public_model = _FakeModel()
+    public_agent = build_agent(
+        ledger, model=public_model, profile="public_only", paid_tools=None
+    )
+    assert isinstance(public_agent, RealAgent)
+    assert public_agent.model is public_model
+    assert not paid_names & set(public_agent.tool_registry.registry)
