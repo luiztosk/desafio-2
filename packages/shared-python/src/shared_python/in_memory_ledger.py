@@ -31,8 +31,9 @@ class InMemoryLedger(Ledger):
     ) -> Tuple[bool, float]:
         amt = Decimal(str(amount))
         with self._lock:
-            cap = self._caps.get(task_id, Decimal("0"))
-            if tool_use_id in self._reservations.get(task_id, {}):
+            # set_cap inserts _caps/_reservations atomically, so direct indexing is safe.
+            cap = self._caps[task_id]
+            if tool_use_id in self._reservations[task_id]:
                 # Idempotent: same tool_use_id already reserved.
                 remaining = cap - self._spent[task_id] - self._reserved[task_id]
                 return True, float(remaining)
@@ -42,7 +43,8 @@ class InMemoryLedger(Ledger):
                 remaining = cap - spent - reserved
                 return False, float(remaining)
             self._reserved[task_id] = reserved + amt
-            self._reservations.setdefault(task_id, {})[tool_use_id] = amt
+            # _caps lookup above guarantees the task entry exists.
+            self._reservations[task_id][tool_use_id] = amt
             remaining = cap - spent - self._reserved[task_id]
             return True, float(remaining)
 
@@ -54,7 +56,11 @@ class InMemoryLedger(Ledger):
         was_cancelled: bool,
     ) -> None:
         with self._lock:
-            reservations = self._reservations.get(task_id, {})
+            # Unknown tasks have no entry; the empty mapping makes amt 0 (no-op below).
+            if task_id in self._reservations:
+                reservations = self._reservations[task_id]
+            else:
+                reservations = {}
             amt = reservations.pop(tool_use_id, Decimal("0"))
             if amt == 0:
                 return
@@ -67,7 +73,10 @@ class InMemoryLedger(Ledger):
 
     def remaining(self, task_id: str) -> float:
         with self._lock:
-            cap = self._caps.get(task_id, Decimal("0"))
-            spent = self._spent.get(task_id, Decimal("0"))
-            reserved = self._reserved.get(task_id, Decimal("0"))
-            return float(cap - spent - reserved)
+            # Unknown tasks have no _caps entry and must return exactly 0.0.
+            if task_id not in self._caps:
+                return 0.0
+            # Known tasks have all entries (see set_cap invariant).
+            return float(
+                self._caps[task_id] - self._spent[task_id] - self._reserved[task_id]
+            )
