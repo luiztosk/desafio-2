@@ -1518,10 +1518,14 @@ def test_build_agent_model_state_and_paid_defaults(monkeypatch):
     kwargs = FakeAgent.instances[-1].kwargs
     assert kwargs["model"] == "custom-model"
     assert kwargs["state"] == {"k": "v"}
-    # paid_tools=None appends nothing; empty state dict is falsy -> default state.
+    # paid_tools=None appends nothing beyond the profile's name strings;
+    # empty state dict is falsy -> default state.
     agent_module.build_agent(ledger, state={})
     kwargs = FakeAgent.instances[-1].kwargs
-    assert kwargs["tools"] == [get_checkout_context, commit_order, clear_product_lock]
+    assert kwargs["tools"] == [
+        get_checkout_context, commit_order, clear_product_lock,
+        "aggregator_coupons", "store_applicable_coupons", "shipping_quotes",
+    ]
     assert kwargs["state"] == {
         "product_id": None, "locked_store": None, "coupon_code": None,
     }

@@ -24,22 +24,22 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "packages", "shared-python", "src"))
 sys.path.insert(0, os.path.join(REPO_ROOT, "packages", "sim-data", "src"))
 sys.path.insert(0, os.path.join(REPO_ROOT, "apps", "buyer-api", "src"))
 
-from shared_python import (  # noqa: E402
+from shared_python import (
     CASES,
     EXPECTED_COMMITS,
+    PROFILES,
     InMemoryLedger,
     InvocationState,
     OrderCommit,
-    PROFILES,
+    RunResult,
     compute_final_price,
 )
 from shared_python.schemas import CaseMetadata
 
 try:
-    from buyer_api import build_agent, invocation_state_for  # noqa: E402
+    from buyer_api import build_agent
 except ImportError:  # pragma: no cover
     build_agent = None  # type: ignore[assignment]
-    invocation_state_for = None  # type: ignore[assignment]
 
 try:
     from strands_evals import Case, Experiment  # noqa: E402
@@ -50,32 +50,31 @@ except ImportError:  # pragma: no cover
 from evaluator import FinalPriceEvaluator  # noqa: E402
 
 
-class RunResult:
-    def __init__(
-        self,
-        output: str,
-        trajectory: list[dict],
-        invocation_state: dict,
-        agent_state: dict,
-        commits: list[OrderCommit],
-        spend_usdc: float,
-        blocked_calls: list[dict],
-    ) -> None:
-        self.output = output
-        self.trajectory = trajectory
-        self.invocation_state = invocation_state
-        self.agent_state = agent_state
-        self.commits = commits
-        self.spend_usdc = spend_usdc
-        self.blocked_calls = blocked_calls
+def _case_fields(case: Any) -> tuple[str, str, dict[str, Any]]:
+    """Normalize a benchmark case to (name, input, metadata).
+
+    Accepts the CASES dict shape ({"name", "input", "metadata"} keys,
+    as in shared_python.cases) or a strands_evals.Case-like object with
+    ``name``/``input``/``metadata`` attributes; the object path reads the
+    same fields exactly as before.
+    """
+    if isinstance(case, dict):
+        return case["name"], case["input"], case["metadata"]
+    return case.name, case.input, case.metadata
+
+
+def _case_name(case: Any) -> str:
+    """Case name only, for callers that need no input/metadata."""
+    return _case_fields(case)[0]
 
 
 def run_case(case: Case, profile: str, ledger: InMemoryLedger) -> RunResult:
     """Unified run_case (§C.7). Returns invocation_state + agent_state + commits + spend."""
-    meta = CaseMetadata(**case.metadata)
+    case_name, case_input, case_metadata = _case_fields(case)
+    meta = CaseMetadata(**case_metadata)
     inv = InvocationState(
-        user_id=f"bench-{case.name}",
-        task_id=f"bench-{case.name}-{profile}",
+        user_id=f"bench-{case_name}",
+        task_id=f"bench-{case_name}-{profile}",
         user_postal_code=meta.postal_code,
         shipping_method=meta.shipping_method,
         customer_profile=meta.customer_profile,
@@ -87,7 +86,7 @@ def run_case(case: Case, profile: str, ledger: InMemoryLedger) -> RunResult:
         raise RuntimeError("buyer_api.build_agent not importable; install deps")
 
     agent = build_agent(ledger=ledger, profile=profile)
-    response = agent(case.input, invocation_state=inv.model_dump())
+    response = agent(case_input, invocation_state=inv.model_dump())
 
     # strands_evals extractor shape: list of {"name","input","tool_result"}
     try:
@@ -127,9 +126,10 @@ def evaluate_result(case: Case, result: RunResult) -> dict[str, Any]:
             self.expected_output = expected_output
             self.metadata = metadata
 
+    case_name = _case_name(case)
     eval_case = _Case(
         actual_trajectory=result.trajectory,
-        expected_output=EXPECTED_COMMITS.get(case.name, {}).model_dump(),
+        expected_output=EXPECTED_COMMITS.get(case_name, {}).model_dump(),
         metadata={"invocation_state": result.invocation_state},
     )
     outs = evaluator.evaluate(eval_case)
@@ -150,7 +150,7 @@ def aggregate(profile: str, results: list[RunResult], cases: list[Case]) -> dict
         commit = result.commits[-1]
         inv = InvocationState(**result.invocation_state)
         actual_prices.append(compute_final_price(commit, inv))
-        expected = EXPECTED_COMMITS.get(case.name)
+        expected = EXPECTED_COMMITS.get(_case_name(case))
         if expected is not None:
             expected_prices.append(compute_final_price(expected, inv))
 
@@ -168,7 +168,7 @@ def aggregate(profile: str, results: list[RunResult], cases: list[Case]) -> dict
         "blocked_call_count": sum(len(r.blocked_calls) for r in results),
         "case_results": [
             {
-                "case": c.name,
+                "case": _case_name(c),
                 "test_pass": p["test_pass"],
                 "score": p["score"],
                 "reason": p["reason"],
