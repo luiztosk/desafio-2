@@ -1510,15 +1510,20 @@ def test_build_agent_wiring_via_fake_agent(monkeypatch):
     ledger = CountingLedger(0.06)
     sentinel_profile_tool = object()
     sentinel_paid_a, sentinel_paid_b = object(), object()
+
+    def shipping_quotes():
+        return {}
+
+    fake_shipping = shipping_quotes
     monkeypatch.setitem(
         __import__("buyer_api.agent", fromlist=["PROFILES"]).PROFILES,
         "custom_profile",
-        [sentinel_profile_tool],
+        [sentinel_profile_tool, "shipping_quotes"],
     )
     agent_module = __import__("buyer_api.agent", fromlist=["build_agent"])
     agent = agent_module.build_agent(
         ledger, profile="custom_profile",
-        paid_tools=[sentinel_paid_a, sentinel_paid_b],
+        paid_tools=[fake_shipping, sentinel_paid_a, sentinel_paid_b],
     )
     kwargs = FakeAgent.instances[-1].kwargs
     assert agent is FakeAgent.instances[-1]
@@ -1526,7 +1531,7 @@ def test_build_agent_wiring_via_fake_agent(monkeypatch):
     assert kwargs["system_prompt"] == SYSTEM_PROMPT
     assert kwargs["tools"] == [
         get_checkout_context, commit_order, clear_product_lock,
-        sentinel_profile_tool, sentinel_paid_a, sentinel_paid_b,
+        sentinel_profile_tool, fake_shipping,
     ]
     assert kwargs["state"] == {
         "product_id": None, "locked_store": None, "coupon_code": None,
@@ -1540,21 +1545,45 @@ def test_build_agent_model_state_and_paid_defaults(monkeypatch):
     monkeypatch.setattr("strands.Agent", FakeAgent)
     agent_module = __import__("buyer_api.agent", fromlist=["build_agent"])
     ledger = CountingLedger(0.06)
-    agent_module.build_agent(ledger, model="custom-model", state={"k": "v"})
+    agent_module.build_agent(
+        ledger, model="custom-model", profile="public_only", state={"k": "v"}
+    )
     kwargs = FakeAgent.instances[-1].kwargs
     assert kwargs["model"] == "custom-model"
     assert kwargs["state"] == {"k": "v"}
-    # paid_tools=None appends nothing beyond the profile's name strings;
+    # Profile "all" names resolve from the paid_tools inventory by __name__;
     # empty state dict is falsy -> default state.
-    agent_module.build_agent(ledger, state={})
+    def aggregator_coupons():
+        return {}
+
+    def store_applicable_coupons():
+        return {}
+
+    def shipping_quotes():
+        return {}
+
+    monkeypatch.setitem(
+        __import__("buyer_api.agent", fromlist=["PROFILES"]).PROFILES,
+        "all",
+        ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"],
+    )
+    agent_module.build_agent(
+        ledger,
+        state={},
+        paid_tools=[aggregator_coupons, store_applicable_coupons, shipping_quotes],
+    )
     kwargs = FakeAgent.instances[-1].kwargs
     assert kwargs["tools"] == [
         get_checkout_context, commit_order, clear_product_lock,
-        "aggregator_coupons", "store_applicable_coupons", "shipping_quotes",
+        aggregator_coupons, store_applicable_coupons, shipping_quotes,
     ]
+    assert not any(isinstance(tool, str) for tool in kwargs["tools"])
     assert kwargs["state"] == {
         "product_id": None, "locked_store": None, "coupon_code": None,
     }
+    agent_module.build_agent(ledger, profile="public_only", paid_tools=None)
+    kwargs = FakeAgent.instances[-1].kwargs
+    assert kwargs["tools"] == [get_checkout_context, commit_order, clear_product_lock]
 
 
 # ---------------------------------------------------------------------------
@@ -3879,11 +3908,11 @@ def test_strandsmirror_session_record_state_nonempty_precondition(monkeypatch):
     monkeypatch.setattr("strands.Agent", FakeAgent)
     FakeAgent.instances.clear()
     ledger = CountingLedger(0.05)
-    _strandsmirror_build_agent(ledger, state=record.agent_state)
+    _strandsmirror_build_agent(ledger, profile="public_only", state=record.agent_state)
     assert FakeAgent.instances[-1].kwargs["state"] is record.agent_state
     # ...while a falsy empty dict falls back to the default lock dict.
     empty_state = {}
-    _strandsmirror_build_agent(ledger, state=empty_state)
+    _strandsmirror_build_agent(ledger, profile="public_only", state=empty_state)
     fallback = FakeAgent.instances[-1].kwargs["state"]
     assert fallback == {
         "product_id": None,
@@ -4041,3 +4070,256 @@ def test_strandsmirror_supplement_011_clear_lock_keeps_history_and_settings():
     }
     assert stack.runner.remaining_at_entry[-1] == pytest.approx(0.05)
     assert stack.settings_store.get("user-a").postal_code == "01310-000"
+
+
+# ---------------------------------------------------------------------------
+# Profile resolution mirrors (Plan 28): string PROFILES entries resolve by
+# __name__ (first inventory entry wins); extras dropped; one ValueError
+# listing every unresolved name in profile order, before construction.
+# ---------------------------------------------------------------------------
+def _profile_agent_module():
+    return __import__("buyer_api.agent", fromlist=["build_agent", "PROFILES"])
+
+
+def test_build_agent_profile_resolution_hit_order_and_extras_dropped(monkeypatch):
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+
+    def aggregator_coupons():
+        return {}
+
+    def store_applicable_coupons():
+        return {}
+
+    def shipping_quotes():
+        return {}
+
+    agent_module = _profile_agent_module()
+    monkeypatch.setitem(
+        agent_module.PROFILES,
+        "custom_order",
+        ["shipping_quotes", "aggregator_coupons"],
+    )
+    agent_module.build_agent(
+        CountingLedger(0.06),
+        profile="custom_order",
+        # Inventory reversed vs profile order, plus a named extra.
+        paid_tools=[aggregator_coupons, store_applicable_coupons, shipping_quotes],
+    )
+    assert len(FakeAgent.instances) == 1
+    tools = FakeAgent.instances[-1].kwargs["tools"]
+    assert tools == [
+        get_checkout_context, commit_order, clear_product_lock,
+        shipping_quotes, aggregator_coupons,
+    ]
+    assert store_applicable_coupons not in tools
+    assert not any(isinstance(tool, str) for tool in tools)
+
+
+def test_build_agent_profile_resolution_duplicate_first_wins(monkeypatch):
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+
+    def make_shipping():
+        def shipping_quotes():
+            return {}
+
+        return shipping_quotes
+
+    first_shipping = make_shipping()
+    second_shipping = make_shipping()
+    assert first_shipping is not second_shipping
+    agent_module = _profile_agent_module()
+    monkeypatch.setitem(
+        agent_module.PROFILES, "custom_dup", ["shipping_quotes"]
+    )
+    agent_module.build_agent(
+        CountingLedger(0.06),
+        profile="custom_dup",
+        paid_tools=[first_shipping, second_shipping],
+    )
+    assert len(FakeAgent.instances) == 1
+    tools = FakeAgent.instances[-1].kwargs["tools"]
+    assert tools == [
+        get_checkout_context, commit_order, clear_product_lock, first_shipping,
+    ]
+    assert second_shipping not in tools
+
+
+def test_build_agent_profile_resolution_single_miss_exact_message(monkeypatch):
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+
+    def shipping_quotes():
+        return {}
+
+    agent_module = _profile_agent_module()
+    monkeypatch.setitem(agent_module.PROFILES, "custom_unknown", ["nope_tool"])
+    with pytest.raises(ValueError) as excinfo:
+        agent_module.build_agent(
+            CountingLedger(0.06),
+            profile="custom_unknown",
+            paid_tools=[shipping_quotes],
+        )
+    assert str(excinfo.value) == (
+        "unresolved profile tools for profile 'custom_unknown': nope_tool"
+    )
+    assert FakeAgent.instances == []
+
+
+def test_build_agent_profile_resolution_multi_miss_exact_message(monkeypatch):
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+
+    def shipping_quotes():
+        return {}
+
+    agent_module = _profile_agent_module()
+    monkeypatch.setitem(
+        agent_module.PROFILES,
+        "custom_missing",
+        ["zeta_missing", "shipping_quotes", "alpha_missing"],
+    )
+    with pytest.raises(ValueError) as excinfo:
+        agent_module.build_agent(
+            CountingLedger(0.06),
+            profile="custom_missing",
+            paid_tools=[shipping_quotes],
+        )
+    assert str(excinfo.value) == (
+        "unresolved profile tools for profile 'custom_missing': "
+        "zeta_missing, alpha_missing"
+    )
+    assert FakeAgent.instances == []
+    # One entry per profile occurrence: a duplicated missing name lists twice.
+    monkeypatch.setitem(
+        agent_module.PROFILES, "custom_missing", ["missing_x", "missing_x"]
+    )
+    with pytest.raises(ValueError) as excinfo:
+        agent_module.build_agent(
+            CountingLedger(0.06),
+            profile="custom_missing",
+            paid_tools=[shipping_quotes],
+        )
+    assert str(excinfo.value) == (
+        "unresolved profile tools for profile 'custom_missing': "
+        "missing_x, missing_x"
+    )
+    assert FakeAgent.instances == []
+
+
+def test_build_agent_profile_resolution_none_and_empty_inventory(monkeypatch):
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+    agent_module = _profile_agent_module()
+    monkeypatch.setitem(
+        agent_module.PROFILES,
+        "custom_names",
+        ["shipping_quotes", "aggregator_coupons"],
+    )
+    for paid_tools in (None, []):
+        with pytest.raises(ValueError) as excinfo:
+            agent_module.build_agent(
+                CountingLedger(0.06),
+                profile="custom_names",
+                paid_tools=paid_tools,
+            )
+        assert str(excinfo.value) == (
+            "unresolved profile tools for profile 'custom_names': "
+            "shipping_quotes, aggregator_coupons"
+        )
+    assert FakeAgent.instances == []
+
+
+def test_build_agent_profile_resolution_unnamed_entries_skipped(monkeypatch):
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+    odd_named = SimpleNamespace(__name__=123)
+    agent_module = _profile_agent_module()
+    monkeypatch.setitem(
+        agent_module.PROFILES, "custom_unnamed", ["shipping_quotes"]
+    )
+    with pytest.raises(ValueError) as excinfo:
+        agent_module.build_agent(
+            CountingLedger(0.06),
+            profile="custom_unnamed",
+            paid_tools=[object(), odd_named],
+        )
+    assert str(excinfo.value) == (
+        "unresolved profile tools for profile 'custom_unnamed': shipping_quotes"
+    )
+    assert FakeAgent.instances == []
+    # Unnamed extras alone never error: public_only still yields the trio.
+    agent_module.build_agent(
+        CountingLedger(0.06),
+        profile="public_only",
+        paid_tools=[object(), odd_named],
+    )
+    assert len(FakeAgent.instances) == 1
+    assert FakeAgent.instances[-1].kwargs["tools"] == [
+        get_checkout_context, commit_order, clear_product_lock,
+    ]
+
+
+def test_build_agent_profile_resolution_string_in_inventory_skipped(monkeypatch):
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+    agent_module = _profile_agent_module()
+    monkeypatch.setitem(
+        agent_module.PROFILES, "custom_strinv", ["shipping_quotes"]
+    )
+    with pytest.raises(ValueError) as excinfo:
+        agent_module.build_agent(
+            CountingLedger(0.06),
+            profile="custom_strinv",
+            paid_tools=["shipping_quotes"],
+        )
+    assert str(excinfo.value) == (
+        "unresolved profile tools for profile 'custom_strinv': shipping_quotes"
+    )
+    assert FakeAgent.instances == []
+
+
+def test_build_agent_profile_resolution_non_string_passthrough_position(
+    monkeypatch,
+):
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+
+    def shipping_quotes():
+        return {}
+
+    sentinel_a, sentinel_b = object(), object()
+    agent_module = _profile_agent_module()
+    monkeypatch.setitem(
+        agent_module.PROFILES,
+        "custom_mixed",
+        [sentinel_a, "shipping_quotes", sentinel_b],
+    )
+    agent_module.build_agent(
+        CountingLedger(0.06),
+        profile="custom_mixed",
+        paid_tools=[shipping_quotes],
+    )
+    assert len(FakeAgent.instances) == 1
+    assert FakeAgent.instances[-1].kwargs["tools"] == [
+        get_checkout_context, commit_order, clear_product_lock,
+        sentinel_a, shipping_quotes, sentinel_b,
+    ]
+
+
+def test_build_agent_profile_resolution_unknown_profile_keyerror(monkeypatch):
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+
+    def shipping_quotes():
+        return {}
+
+    agent_module = _profile_agent_module()
+    with pytest.raises(KeyError):
+        agent_module.build_agent(
+            CountingLedger(0.06),
+            profile="no_such_profile",
+            paid_tools=[shipping_quotes],
+        )
+    assert FakeAgent.instances == []
