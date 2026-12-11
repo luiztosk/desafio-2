@@ -4,15 +4,19 @@ Builds a Strands Agent with:
   - commit_order, get_checkout_context, clear_product_lock tools
   - BudgetGuard hook (spend cap enforcement)
   - agent.state initialized with product_id/locked_store/coupon_code
+
+``strands`` is imported lazily inside ``build_agent`` (Plan 23 D7) so
+importing this module — and therefore the signer/tools/hooks-core test
+surface — never requires the LLM framework.
 """
 
-from strands import Agent
+from typing import Any
 
-from shared_python.schemas import InvocationState
-from shared_python.prompts import SYSTEM_PROMPT
 from shared_python.profiles import PROFILES
+from shared_python.prompts import SYSTEM_PROMPT
+from shared_python.schemas import InvocationState
 
-from .hooks import BudgetGuard
+from .hooks import create_budget_guard
 from .tools import clear_product_lock, commit_order, get_checkout_context
 
 
@@ -21,13 +25,28 @@ def build_agent(
     model: str = "anthropic.claude-haiku-4-5",
     profile: str = "all",
     state: dict | None = None,
-) -> Agent:
+    paid_tools: Any = None,
+) -> Any:
+    """Build the strands Agent (strands imported lazily, here only).
+
+    `paid_tools` are extra (paid) callables injected by the composition
+    root in 4.4b; the shared PROFILES lists stay empty by design.
+    """
+    from strands import Agent  # lazy: LLM framework only in the agent path
+
     return Agent(
         model=model,
-        tools=[get_checkout_context, commit_order, clear_product_lock, *PROFILES[profile]],
+        tools=[
+            get_checkout_context,
+            commit_order,
+            clear_product_lock,
+            *PROFILES[profile],
+            *(paid_tools or []),
+        ],
         system_prompt=SYSTEM_PROMPT,
-        hooks=[BudgetGuard(ledger)],
-        state=state or {
+        hooks=[create_budget_guard(ledger)],
+        state=state
+        or {
             "product_id": None,
             "locked_store": None,
             "coupon_code": None,
