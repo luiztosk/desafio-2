@@ -8,8 +8,6 @@ adapter-side, fail-closed.
 """
 
 import pytest
-import seller_api.main as main_module
-from seller_api.main import HttpFacilitatorAdapter
 from x402 import (
     PaymentPayload,
     PaymentPayloadV1,
@@ -21,6 +19,9 @@ from x402.http import (
     decode_payment_response_header,
     encode_payment_signature_header,
 )
+
+import seller_api.main as main_module
+from seller_api.main import HttpFacilitatorAdapter
 
 SELLER = "0x" + "11" * 20
 REQUIREMENTS = PaymentRequirements(

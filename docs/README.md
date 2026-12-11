@@ -30,6 +30,10 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 | `18-phase4-3-seller-api.md` | Phase 4.3 seller-api spec (x402 quickstarts/PoC, D1–D8) + 4.3a/4.3b exit records | Landed (2026-12-11) |
 | `19-agent-manager-worktrees.md` | Parallel-principal operating rules: when to spawn Agent Manager worktree sessions, task-selection criteria, spawn/track/integrate procedure, live parallel map | Active guidance (2026-12-11) |
 | `20-ledger-hardening.md` | Ledger mutation hardening: 75 tests + behavior-identical refactor of redundant defaults (human decision (a) after QA bounce on 5 equivalent mutants); mutation gate 0/0 | Landed via PR #1 (2026-12-11) |
+| `24-phase4-4c-chat.md` | Phase 4.4c buyer chat front door (`POST /chat`, settings/session stores, `StrandsTurnRunner`): Phase 0 equivalent-mutant retirement + 4.4c-a/4.4c-b specs and exit records | Landed via PR #15 (2026-12-11) |
+| `26-benchmarks-wiring.md` | Phase 4.7 benchmarks wiring: `PROFILES` name strings (ACC-051) + ledger-derived spend in `run_case` (ACC-052), §10 exit record | Landed via PR #13 (2026-12-11) |
+| `27-dynamo-ledger.md` | `DynamoLedger`: DynamoDB-backed `Ledger` observably identical to `InMemoryLedger` (offline fake seam; Dynamo leg of ACC-015…019) | Landed via PR #14 (2026-12-11) |
+| `28-buyer-profile-resolution.md` | Buyer profile resolution: `build_agent` resolves `PROFILES` name strings to bound paid callables; §8 exit record | Landed via PR #16 (2026-12-11) |
 
 ## 3. References (`docs/references/`)
 
