@@ -1,0 +1,161 @@
+"""Turn-runner seam for the buyer chat front door (Plan 24 §2.3/§2.4).
+
+``TurnRunner`` is the injected gate seam: production composition supplies
+``StrandsTurnRunner`` (below, construction-conformance only), while tests
+inject a scripted or test-double runner. The backend (``main``) owns
+cap/identity — it sets the ledger cap and builds the invocation state
+before the runner runs — and the runner owns tool choice. Finalization
+releases every reservation the runner reports in ``unsettled``; reporting
+(not silent internal release) is what makes the release observable and
+testable.
+
+Importing this module never imports ``strands``: ``build_agent`` is
+imported from ``.agent`` at module level, and ``.agent`` imports
+``strands`` lazily inside the function only.
+"""
+
+from collections.abc import Callable, MutableMapping
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
+
+from shared_python.schemas import OrderCommit
+
+from .agent import build_agent
+from .stores import AccountSettings
+
+
+@dataclass(frozen=True)
+class UnsettledReservation:
+    """A reservation the runner reports as not yet settled at turn end."""
+
+    tool: str
+    tool_use_id: str
+
+
+@dataclass
+class TurnRequest:
+    """Everything one turn needs, assembled by the backend before running.
+
+    ``agent_state`` is the session record's own dict object (mutations
+    persist); ``settings_snapshot`` is the fresh per-turn copy of the
+    caller's settings; ``invocation_state`` never carries the cap.
+    """
+
+    message: str
+    task_id: str
+    session_id: str
+    user_id: str
+    invocation_state: dict
+    ledger: Any
+    agent_state: MutableMapping
+    settings_snapshot: AccountSettings
+
+
+@dataclass
+class TurnOutcome:
+    """Runner result mapped by the backend into the ``/chat`` response."""
+
+    status: Literal["completed", "clarification", "cancelled"] = "completed"
+    text: str | None = None
+    clarification: str | None = None
+    commits: list[OrderCommit] = field(default_factory=list)
+    blocked: list[dict] = field(default_factory=list)
+    unsettled: list[UnsettledReservation] = field(default_factory=list)
+
+
+class TurnRunner(Protocol):
+    """Runs one turn and reports its outcome (incl. unsettled reservations)."""
+
+    def run(self, request: TurnRequest) -> TurnOutcome: ...
+
+
+def _result_text(result: Any) -> str:
+    # benchmarks/run.py reads the live agent output as ``str(response)``
+    # (line 110, after calling ``agent(input, invocation_state=...)`` at
+    # line 90) — mirrored exactly, no other shape is guessed at.
+    return str(result)
+
+
+def _commits_from_agent_state(agent_state: MutableMapping) -> list[OrderCommit]:
+    """Read back the commit ``commit_order`` wrote, mirroring the driver.
+
+    One ``OrderCommit`` when both ``locked_store`` and ``product_id``
+    are set (``coupon_code`` may be ``None`` — it is optional on the
+    schema); otherwise no commit.
+    """
+    locked_store = agent_state.get("locked_store")
+    product_id = agent_state.get("product_id")
+    if locked_store is not None and product_id is not None:
+        return [
+            OrderCommit(
+                store=locked_store,
+                product_id=product_id,
+                coupon_code=agent_state.get("coupon_code"),
+            )
+        ]
+    return []
+
+
+class StrandsTurnRunner:
+    """Production strands runner — construction conformance only offline.
+
+    Construction conformance only: gates exercise this runner solely
+    with a fake ``agent_factory``; they never call it with a real agent.
+    Live strands invocation-state injection is unverified offline
+    (Plan 23 risk 5; Plan 24 §7 risk 1) — ``run`` mirrors the
+    ``benchmarks/run.py`` call shape, but equivalence of live LLM
+    behavior is not claimed. Composition is injected by the composition
+    root: this runner constructs no KMS signer, HTTP client, or
+    transport, and ``tools_factory`` (when supplied) is owned by that
+    root (executor/signer/transport live there). ``unsettled`` is
+    always empty: the production strands hook settles per completed
+    call, so the residual window is a turn ending mid-call (Plan 24
+    §7 risk 2) — documented here, not tracked, because the hook cannot
+    report what it never saw complete.
+
+    ``build_agent`` contract: it already owns the free trio
+    (``get_checkout_context``/``commit_order``/``clear_product_lock``)
+    and appends ``paid_tools``; ``tools_factory`` therefore supplies
+    PAID tools only, and no factory means ``paid_tools=[]``. The
+    ``profile`` constructor argument is ``build_agent``'s tool-profile
+    name (default ``"all"``) — never the customer's profile dict, which
+    travels inside ``invocation_state`` at call time. ``model=None``
+    (default) omits the kwarg entirely so ``build_agent``'s own default
+    model applies; a non-None model passes through.
+    """
+
+    def __init__(
+        self,
+        *,
+        model: Any = None,
+        profile: str = "all",
+        tools_factory: Callable[[TurnRequest], list] | None = None,
+        agent_factory: Callable[..., Any] | None = None,
+    ) -> None:
+        self._model = model
+        self._profile = profile
+        self._tools_factory = tools_factory
+        self._agent_factory = (
+            agent_factory if agent_factory is not None else build_agent
+        )
+
+    def run(self, request: TurnRequest) -> TurnOutcome:
+        tools = self._tools_factory(request) if self._tools_factory is not None else []
+        kwargs: dict[str, Any] = {
+            "ledger": request.ledger,
+            "profile": self._profile,
+            "state": request.agent_state,
+            "paid_tools": tools,
+        }
+        if self._model is not None:
+            kwargs["model"] = self._model
+        agent = self._agent_factory(**kwargs)
+        # benchmarks/run.py:90 — agent(message, invocation_state=...).
+        result = agent(request.message, invocation_state=request.invocation_state)
+        # status/clarification/blocked/unsettled rely on the TurnOutcome
+        # dataclass defaults ("completed"/None/fresh lists) — explicit
+        # kwargs equal to the defaults were equivalent mutants.
+        return TurnOutcome(
+            text=_result_text(result),
+            commits=_commits_from_agent_state(request.agent_state),
+        )

@@ -10,10 +10,12 @@ fallback decode, payload digest canonicalization, adapter kwargs). No
 network, KMS, Cognito, or LLM is contacted.
 """
 
+import copy
 import hashlib
 import json
 import subprocess
 import sys
+import uuid
 from dataclasses import dataclass, field
 from decimal import Decimal
 from types import SimpleNamespace
@@ -27,6 +29,28 @@ from x402.http import decode_payment_signature_header, encode_payment_required_h
 from buyer_api import hooks as hooks_module
 from buyer_api import signer as signer_module
 from buyer_api.agent import invocation_state_for
+from buyer_api.main import (
+    ChatRequest,
+    SettingsRequest,
+    _chat_response,
+    _commit_payload,
+    _merged_settings,
+    _present_or,
+    _release_unsettled,
+    _require_sub,
+    _resolve_session,
+    _settings_payload,
+    _settings_snapshot,
+    _unsettled_parts,
+    create_app as buyer_create_app,
+)
+from buyer_api.stores import (
+    AccountSettings,
+    InMemorySessionStore,
+    InMemorySettingsStore,
+    SessionRecord,
+)
+from buyer_api.turn_runner import TurnOutcome, TurnRequest, UnsettledReservation
 from buyer_api.hooks import TOOL_PRICES_USDC, BudgetGuardCore
 from buyer_api.paid import (
     AggregatorCouponsInput,
@@ -39,6 +63,7 @@ from buyer_api.paid import (
     TransportRequest,
     TransportResponse,
     _cart_payload,
+    _dict_json_body,
     _header_value,
     _normalize_accepts,
     _normalize_entry,
@@ -63,6 +88,7 @@ from buyer_api.tools import PaidTools, clear_product_lock, commit_order, get_che
 from seller_api.main import InMemoryReplayStore, SettleResult, VerifyResult, create_app
 from shared_python.in_memory_ledger import InMemoryLedger
 from shared_python.prompts import SYSTEM_PROMPT
+from shared_python.schemas import OrderCommit
 
 TEST_SELLER = "0x" + "11" * 20
 TEST_PAYER = "0x" + "22" * 20
@@ -2117,3 +2143,1901 @@ def test_normalize_entry_object_missing_lambda_attrs():
     assert normalized["amount"] is None
     assert normalized["asset"] == "USDC"
     assert normalized["network"] == "eip155:84532"
+
+
+# ---------------------------------------------------------------------------
+# Round-4 kills (Plan 23 §13 Phase 0): paid.py refactor — _dict_json_body
+# extraction (retires request__mutmut_13) and _normalize_entry per-field
+# getattr/get (retires __normalize_entry__mutmut_42). The lambda-era pins
+# above cover missing scheme/amount/network/pay_to/timeout object attrs;
+# the per-field shape needs missing-asset and dict-missing pins of its own,
+# plus direct helper pins (incl. the falsy empty-dict body).
+# ---------------------------------------------------------------------------
+def test_normalize_entry_object_missing_asset_attr():
+    entry = SimpleNamespace(
+        scheme="exact", amount="20000", network="eip155:84532",
+        pay_to=TEST_SELLER,
+    )
+    assert _normalize_entry(entry) == {
+        "scheme": "exact", "amount": "20000", "asset": None,
+        "network": "eip155:84532", "pay_to": TEST_SELLER,
+    }
+
+
+def test_normalize_entry_dict_missing_fields_all_none():
+    assert _normalize_entry({"scheme": "exact"}) == {
+        "scheme": "exact", "amount": None, "asset": None,
+        "network": None, "pay_to": None,
+    }
+    assert _normalize_entry({}) == {
+        "scheme": None, "amount": None, "asset": None,
+        "network": None, "pay_to": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"ok": True}, {}, ["a", "list"], "text", 42, None],
+)
+def test_dict_json_body_passthrough_only_for_dicts(body):
+    response = FakeHttpResponse(200, body)
+    result = _dict_json_body(response)
+    if isinstance(body, dict):
+        assert result == body
+    else:
+        assert result is None
+
+
+def test_dict_json_body_broken_json_is_none():
+    response = FakeHttpResponse(500, None, json_exc=ValueError("not json"))
+    assert _dict_json_body(response) is None
+
+
+# ---------------------------------------------------------------------------
+# Root mirror: buyer chat front door (Plan 24 slice 4.4c-a)
+#
+# The mutmut runner copies only root ``tests/`` (plus ``src/``), so the
+# killing predicates for ``buyer_api.main`` / ``buyer_api.stores`` /
+# ``buyer_api.turn_runner`` live here over the same public seams as
+# ``apps/buyer-api/tests/test_chat.py`` (fake ``verify_fn``, spy runner
+# recording real ``TurnRequest`` objects, counting ledger), plus
+# white-box pins on the private merge/snapshot/payload helpers. No
+# strands, network, KMS, or LLM is contacted.
+# ---------------------------------------------------------------------------
+
+CHAT_MIRROR_TOKENS = {
+    "chatmirror-token-a": {"sub": "user-a"},
+    "chatmirror-token-b": {"sub": "user-b"},
+    "chatmirror-token-nosub": {"email": "a@example.com"},
+    "chatmirror-token-empty-sub": {"sub": ""},
+}
+CHAT_MIRROR_AUTH_A = {"Authorization": "Bearer chatmirror-token-a"}
+CHAT_MIRROR_AUTH_B = {"Authorization": "Bearer chatmirror-token-b"}
+CHAT_MIRROR_COMMIT = OrderCommit(
+    store="libre_store", product_id="fone-xyz", coupon_code="PRIMEIRA30"
+)
+CHAT_MIRROR_BLOCKED = {
+    "blocked": "budget",
+    "tool": "shipping_quotes",
+    "required": 0.02,
+    "remaining": 0.0,
+}
+
+
+def chatmirror_verify(token):
+    if token not in CHAT_MIRROR_TOKENS:
+        raise ValueError("invalid token")
+    return dict(CHAT_MIRROR_TOKENS[token])
+
+
+class ChatMirrorLedger(InMemoryLedger):
+    def __init__(self):
+        super().__init__()
+        self.set_cap_calls = []
+
+    def set_cap(self, task_id, cap_usdc):
+        self.set_cap_calls.append((task_id, cap_usdc))
+        super().set_cap(task_id, cap_usdc)
+
+
+class ChatMirrorSessionStore(InMemorySessionStore):
+    def __init__(self):
+        super().__init__()
+        self.create_calls = 0
+
+    def create(self, owner_sub):
+        self.create_calls += 1
+        return super().create(owner_sub)
+
+
+class ChatMirrorRunner:
+    def __init__(self, outcome=None, error=None):
+        self.outcome = outcome or TurnOutcome(
+            text="ok",
+            commits=[CHAT_MIRROR_COMMIT],
+            blocked=[dict(CHAT_MIRROR_BLOCKED)],
+        )
+        self.error = error
+        self.requests = []
+        self.remaining_at_entry = []
+        self.during_turn = None
+
+    def run(self, request):
+        self.requests.append(request)
+        self.remaining_at_entry.append(request.ledger.remaining(request.task_id))
+        if self.during_turn is not None:
+            self.during_turn(request)
+        if self.error is not None:
+            raise self.error
+        return self.outcome
+
+
+class ChatMirrorReservingRunner:
+    def __init__(self, unsettled_item, amount):
+        self.unsettled_item = unsettled_item
+        self.amount = amount
+        self.requests = []
+        self.remaining_at_entry = []
+
+    def run(self, request):
+        self.requests.append(request)
+        self.remaining_at_entry.append(request.ledger.remaining(request.task_id))
+        tool_use_id = (
+            self.unsettled_item["tool_use_id"]
+            if isinstance(self.unsettled_item, dict)
+            else self.unsettled_item.tool_use_id
+        )
+        ok, _remaining = request.ledger.reserve(
+            request.task_id, tool_use_id, self.amount
+        )
+        assert ok
+        return TurnOutcome(
+            status="clarification",
+            clarification="Which one?",
+            unsettled=[self.unsettled_item],
+        )
+
+
+def chatmirror_stack(runner=None, remaining_credits=1000):
+    ledger = ChatMirrorLedger()
+    settings_store = InMemorySettingsStore()
+    session_store = ChatMirrorSessionStore()
+    runner = runner if runner is not None else ChatMirrorRunner()
+    app = buyer_create_app(
+        verify_fn=chatmirror_verify,
+        settings_store=settings_store,
+        session_store=session_store,
+        ledger=ledger,
+        turn_runner=runner,
+        remaining_credits=remaining_credits,
+    )
+    return SimpleNamespace(
+        app=app,
+        client=TestClient(app),
+        runner=runner,
+        ledger=ledger,
+        settings_store=settings_store,
+        session_store=session_store,
+    )
+
+
+def chatmirror_put(client, headers, payload):
+    response = client.put("/settings", json=payload, headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def chatmirror_seed_full(client, headers=CHAT_MIRROR_AUTH_A):
+    return chatmirror_put(
+        client,
+        headers,
+        {
+            "postal_code": "01310-000",
+            "shipping_method": "standard",
+            "customer_profile": {"first_purchase": ["libre_store"]},
+            "per_turn_spending_usdc": 0.05,
+        },
+    )
+
+
+# --- stores: defaults, independence, identity -------------------------------
+
+
+def test_chatmirror_account_settings_defaults_and_profile_independence():
+    first = AccountSettings()
+    second = AccountSettings()
+    assert first.postal_code is None
+    assert first.shipping_method is None
+    assert first.customer_profile == {}
+    assert first.per_turn_spending_usdc == 0.0
+    assert isinstance(first.per_turn_spending_usdc, float)
+    first.customer_profile["tier"] = "gold"
+    assert second.customer_profile == {}
+    assert first.customer_profile is not second.customer_profile
+    explicit = AccountSettings(
+        postal_code="20040-020",
+        shipping_method="express",
+        customer_profile={"tier": "b"},
+        per_turn_spending_usdc=0.07,
+    )
+    assert explicit.postal_code == "20040-020"
+    assert explicit.shipping_method == "express"
+    assert explicit.customer_profile == {"tier": "b"}
+    assert explicit.per_turn_spending_usdc == 0.07
+
+
+def test_chatmirror_session_record_defaults_and_independence():
+    first = SessionRecord(owner_sub="user-a")
+    second = SessionRecord(owner_sub="user-b")
+    assert first.owner_sub == "user-a"
+    assert second.owner_sub == "user-b"
+    assert str(uuid.UUID(first.session_id)) == first.session_id
+    assert first.session_id != second.session_id
+    assert first.agent_state == {
+        "product_id": None,
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    assert first.history == []
+    first.agent_state["product_id"] = "fone-xyz"
+    first.history.append({"role": "user", "content": "x"})
+    assert second.agent_state == {
+        "product_id": None,
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    assert second.history == []
+    assert first.agent_state is not second.agent_state
+    assert first.history is not second.history
+    assert first.lock is not second.lock
+    assert first.lock.acquire(blocking=False) is True
+    first.lock.release()
+    explicit = SessionRecord(
+        owner_sub="user-a", session_id="fixed-id", agent_state={"k": 1},
+        history=[{"role": "user", "content": "y"}],
+    )
+    assert explicit.session_id == "fixed-id"
+    assert explicit.agent_state == {"k": 1}
+    assert explicit.history == [{"role": "user", "content": "y"}]
+
+
+def test_chatmirror_settings_store_get_save_identity_and_isolation():
+    store = InMemorySettingsStore()
+    assert store.get("user-a") is None
+    saved_a = AccountSettings(postal_code="01310-000", per_turn_spending_usdc=0.05)
+    returned = store.save("user-a", saved_a)
+    assert returned is saved_a
+    assert store.get("user-a") is saved_a
+    assert store.get("user-b") is None
+    replacement = AccountSettings(postal_code="20040-020")
+    assert store.save("user-a", replacement) is replacement
+    assert store.get("user-a") is replacement
+    assert store.get("user-a").postal_code == "20040-020"
+    saved_b = AccountSettings(postal_code="30140-071")
+    store.save("user-b", saved_b)
+    assert store.get("user-a") is replacement
+    assert store.get("user-b") is saved_b
+
+
+def test_chatmirror_session_store_create_get_identity_and_missing():
+    store = InMemorySessionStore()
+    assert store.get("00000000-0000-4000-8000-000000000000") is None
+    record_a = store.create("user-a")
+    record_b = store.create("user-b")
+    assert record_a.owner_sub == "user-a"
+    assert record_a.session_id != record_b.session_id
+    assert store.get(record_a.session_id) is record_a
+    assert store.get(record_b.session_id) is record_b
+    assert store.get("still-missing") is None
+
+
+def test_chatmirror_turn_outcome_and_unsettled_defaults():
+    first = TurnOutcome()
+    second = TurnOutcome()
+    assert first.status == "completed"
+    assert first.text is None
+    assert first.clarification is None
+    assert first.commits == []
+    assert first.blocked == []
+    assert first.unsettled == []
+    first.commits.append(CHAT_MIRROR_COMMIT)
+    first.blocked.append(dict(CHAT_MIRROR_BLOCKED))
+    assert second.commits == []
+    assert second.blocked == []
+    item = UnsettledReservation(tool="shipping_quotes", tool_use_id="tu-9")
+    assert item.tool == "shipping_quotes"
+    assert item.tool_use_id == "tu-9"
+    positional = UnsettledReservation("aggregator_coupons", "tu-8")
+    assert positional.tool == "aggregator_coupons"
+    assert positional.tool_use_id == "tu-8"
+
+
+# --- private helpers: sub, session resolution, snapshot, merge --------------
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [{}, {"sub": ""}, {"sub": None}, {"sub": 123}, {"sub": ["user-a"]}],
+)
+def test_chatmirror_require_sub_rejects_missing_empty_nonstring(claims):
+    with pytest.raises(HTTPException) as excinfo:
+        _require_sub(claims)
+    assert excinfo.value.status_code == 401
+    assert excinfo.value.detail == "Missing subject claim"
+
+
+def test_chatmirror_require_sub_returns_valid_sub():
+    assert _require_sub({"sub": "user-a", "email": "a@example.com"}) == "user-a"
+    assert _require_sub({"sub": "x"}) == "x"
+
+
+def test_chatmirror_resolve_session_create_continue_foreign_unknown():
+    store = InMemorySessionStore()
+    created = _resolve_session(store, None, "user-a")
+    assert created.owner_sub == "user-a"
+    assert store.get(created.session_id) is created
+    assert _resolve_session(store, created.session_id, "user-a") is created
+    with pytest.raises(HTTPException) as foreign:
+        _resolve_session(store, created.session_id, "user-b")
+    assert foreign.value.status_code == 403
+    assert foreign.value.detail == "Session not accessible"
+    with pytest.raises(HTTPException) as unknown:
+        _resolve_session(store, "00000000-0000-4000-8000-000000000000", "user-a")
+    assert unknown.value.status_code == 404
+    assert unknown.value.detail == "Session not found"
+
+
+def test_chatmirror_settings_snapshot_defaults_and_copy_isolation():
+    store = InMemorySettingsStore()
+    unset = _settings_snapshot(store, "user-a")
+    assert unset == AccountSettings()
+    assert unset.postal_code is None
+    assert unset.shipping_method is None
+    assert unset.customer_profile == {}
+    assert unset.per_turn_spending_usdc == 0.0
+    stored = AccountSettings(
+        postal_code="01310-000",
+        shipping_method="standard",
+        customer_profile={"first_purchase": ["libre_store"]},
+        per_turn_spending_usdc=5,
+    )
+    store.save("user-a", stored)
+    snapshot = _settings_snapshot(store, "user-a")
+    assert snapshot == AccountSettings(
+        postal_code="01310-000",
+        shipping_method="standard",
+        customer_profile={"first_purchase": ["libre_store"]},
+        per_turn_spending_usdc=5.0,
+    )
+    assert isinstance(snapshot.per_turn_spending_usdc, float)
+    assert snapshot is not stored
+    assert snapshot.customer_profile is not stored.customer_profile
+    snapshot.customer_profile["injected"] = True
+    snapshot.postal_code = "99999-000"
+    assert stored.customer_profile == {"first_purchase": ["libre_store"]}
+    assert stored.postal_code == "01310-000"
+
+
+def test_chatmirror_present_or_present_falsy_vs_absent():
+    sentinel = object()
+    fields = {"postal_code", "customer_profile", "per_turn_spending_usdc"}
+    assert _present_or(fields, "postal_code", None, "fallback") is None
+    assert _present_or(fields, "customer_profile", {}, sentinel) == {}
+    assert _present_or(fields, "per_turn_spending_usdc", 0.0, 9.9) == 0.0
+    assert _present_or(fields, "shipping_method", "express", sentinel) is sentinel
+    assert _present_or(set(), "postal_code", "x", sentinel) is sentinel
+
+
+def test_chatmirror_merged_settings_first_save_defaults_and_present_fields():
+    payload = SettingsRequest(
+        postal_code="01310-000",
+        shipping_method="express",
+        customer_profile={"tier": "gold"},
+        per_turn_spending_usdc=0.05,
+    )
+    merged = _merged_settings(None, payload)
+    assert merged == AccountSettings(
+        postal_code="01310-000",
+        shipping_method="express",
+        customer_profile={"tier": "gold"},
+        per_turn_spending_usdc=0.05,
+    )
+    only_spending = _merged_settings(
+        None, SettingsRequest(per_turn_spending_usdc=0.03)
+    )
+    assert only_spending == AccountSettings(per_turn_spending_usdc=0.03)
+    int_spending = _merged_settings(
+        None, SettingsRequest(per_turn_spending_usdc=5)
+    )
+    assert int_spending.per_turn_spending_usdc == 5.0
+    assert isinstance(int_spending.per_turn_spending_usdc, float)
+
+
+def test_chatmirror_merged_settings_absent_keeps_and_falsy_present_replaces():
+    stored = AccountSettings(
+        postal_code="01310-000",
+        shipping_method="standard",
+        customer_profile={"first_purchase": ["libre_store"]},
+        per_turn_spending_usdc=0.05,
+    )
+    kept = _merged_settings(stored, SettingsRequest())
+    assert kept == stored
+    cleared = _merged_settings(
+        stored,
+        SettingsRequest(postal_code=None, shipping_method=None),
+    )
+    assert cleared.postal_code is None
+    assert cleared.shipping_method is None
+    assert cleared.customer_profile == {"first_purchase": ["libre_store"]}
+    assert cleared.per_turn_spending_usdc == 0.05
+    emptied = _merged_settings(
+        stored,
+        SettingsRequest(customer_profile={}, per_turn_spending_usdc=0.0),
+    )
+    assert emptied.customer_profile == {}
+    assert emptied.per_turn_spending_usdc == 0.0
+    assert emptied.postal_code == "01310-000"
+    assert emptied.shipping_method == "standard"
+
+
+def test_chatmirror_merged_settings_profile_copy_isolation():
+    payload_profile = {"tier": "gold"}
+    payload = SettingsRequest(customer_profile=payload_profile)
+    merged = _merged_settings(None, payload)
+    payload_profile["injected"] = True
+    assert merged.customer_profile == {"tier": "gold"}
+    merged.customer_profile["other"] = True
+    assert payload.customer_profile == {"tier": "gold"}
+    stored = AccountSettings(customer_profile={"tier": "stored"})
+    kept = _merged_settings(stored, SettingsRequest())
+    kept.customer_profile["injected"] = True
+    assert stored.customer_profile == {"tier": "stored"}
+
+
+def test_chatmirror_settings_payload_exact_shape_and_profile_copy():
+    settings = AccountSettings(
+        postal_code="01310-000",
+        shipping_method="standard",
+        customer_profile={"first_purchase": ["libre_store"]},
+        per_turn_spending_usdc=5,
+    )
+    payload = _settings_payload(settings)
+    assert payload == {
+        "postal_code": "01310-000",
+        "shipping_method": "standard",
+        "customer_profile": {"first_purchase": ["libre_store"]},
+        "per_turn_spending_usdc": 5.0,
+    }
+    assert set(payload) == {
+        "postal_code",
+        "shipping_method",
+        "customer_profile",
+        "per_turn_spending_usdc",
+    }
+    assert isinstance(payload["per_turn_spending_usdc"], float)
+    payload["customer_profile"]["injected"] = True
+    assert settings.customer_profile == {"first_purchase": ["libre_store"]}
+    empty = _settings_payload(AccountSettings())
+    assert empty == {
+        "postal_code": None,
+        "shipping_method": None,
+        "customer_profile": {},
+        "per_turn_spending_usdc": 0.0,
+    }
+
+
+def test_chatmirror_request_model_defaults_and_profile_independence():
+    first = SettingsRequest()
+    second = SettingsRequest()
+    assert first.postal_code is None
+    assert first.shipping_method is None
+    assert first.customer_profile == {}
+    assert first.per_turn_spending_usdc == 0.0
+    assert isinstance(first.per_turn_spending_usdc, float)
+    assert first.model_fields_set == set()
+    first.customer_profile["tier"] = "gold"
+    assert second.customer_profile == {}
+    chat = ChatRequest(message="hello")
+    assert chat.session_id is None
+    assert chat.message == "hello"
+    chat_null = ChatRequest(session_id=None, message="hello")
+    assert chat_null.session_id is None
+    chat_named = ChatRequest(session_id="sess-1", message="hello")
+    assert chat_named.session_id == "sess-1"
+
+
+def test_chatmirror_unsettled_parts_dict_and_object_shapes():
+    assert _unsettled_parts({"tool": "shipping_quotes", "tool_use_id": "tu-1"}) == (
+        "shipping_quotes",
+        "tu-1",
+    )
+    item = UnsettledReservation(tool="aggregator_coupons", tool_use_id="tu-2")
+    assert _unsettled_parts(item) == ("aggregator_coupons", "tu-2")
+
+
+def test_chatmirror_release_unsettled_both_shapes_restores_balance():
+    ledger = InMemoryLedger()
+    ledger.set_cap("task-rel", 0.05)
+    ok1, _ = ledger.reserve("task-rel", "tu-dict", 0.01)
+    ok2, _ = ledger.reserve("task-rel", "tu-obj", 0.02)
+    assert ok1 and ok2
+    assert ledger.remaining("task-rel") == pytest.approx(0.02)
+    _release_unsettled(
+        ledger,
+        "task-rel",
+        [
+            {"tool": "aggregator_coupons", "tool_use_id": "tu-dict"},
+            UnsettledReservation(tool="shipping_quotes", tool_use_id="tu-obj"),
+        ],
+    )
+    assert ledger.remaining("task-rel") == pytest.approx(0.05)
+    ok3, _ = ledger.reserve("task-rel", "tu-held", 0.01)
+    assert ok3
+    _release_unsettled(ledger, "task-rel", [])
+    assert ledger.remaining("task-rel") == pytest.approx(0.04)
+
+
+def test_chatmirror_commit_payload_dict_copy_and_object_dump():
+    source = {"store": "mara_stores", "product_id": "fone-xyz", "coupon_code": None}
+    copied = _commit_payload(source)
+    assert copied == source
+    assert copied is not source
+    copied["store"] = "changed"
+    assert source["store"] == "mara_stores"
+    dumped = _commit_payload(CHAT_MIRROR_COMMIT)
+    assert dumped == {
+        "store": "libre_store",
+        "product_id": "fone-xyz",
+        "coupon_code": "PRIMEIRA30",
+    }
+    assert set(dumped) == {"store", "product_id", "coupon_code"}
+
+
+def test_chatmirror_chat_response_exact_shapes_and_blocked_copy():
+    outcome = TurnOutcome(
+        text="done",
+        commits=[CHAT_MIRROR_COMMIT, {"store": "mara_stores", "product_id": "p2", "coupon_code": None}],
+        blocked=[dict(CHAT_MIRROR_BLOCKED)],
+    )
+    body = _chat_response("task-abc", "sess-xyz", outcome)
+    assert body == {
+        "task_id": "task-abc",
+        "session_id": "sess-xyz",
+        "status": "completed",
+        "outcome": {
+            "text": "done",
+            "clarification": None,
+            "commits": [
+                {"store": "libre_store", "product_id": "fone-xyz", "coupon_code": "PRIMEIRA30"},
+                {"store": "mara_stores", "product_id": "p2", "coupon_code": None},
+            ],
+            "blocked": [CHAT_MIRROR_BLOCKED],
+        },
+    }
+    body["outcome"]["blocked"].append({"extra": True})
+    assert outcome.blocked == [CHAT_MIRROR_BLOCKED]
+    clarification = _chat_response(
+        "task-c", "sess-c",
+        TurnOutcome(status="clarification", clarification="Which one?"),
+    )
+    assert clarification["status"] == "clarification"
+    assert clarification["outcome"]["text"] is None
+    assert clarification["outcome"]["clarification"] == "Which one?"
+    assert clarification["outcome"]["commits"] == []
+    assert clarification["outcome"]["blocked"] == []
+    cancelled = _chat_response(
+        "task-x", "sess-x", TurnOutcome(status="cancelled")
+    )
+    assert cancelled["status"] == "cancelled"
+    assert cancelled["outcome"] == {
+        "text": None, "clarification": None, "commits": [], "blocked": [],
+    }
+
+
+# --- HTTP surface mirrors (ACC-053..057/066/061 sketches) --------------------
+
+
+def test_chatmirror_no_token_401_zero_side_effects():
+    stack = chatmirror_stack()
+    response = stack.client.post("/chat", json={"message": "buy a phone"})
+    assert response.status_code == 401
+    assert stack.runner.requests == []
+    assert stack.ledger.set_cap_calls == []
+    assert stack.session_store.create_calls == 0
+    assert stack.settings_store.get("user-a") is None
+
+
+def test_chatmirror_invalid_token_401_zero_side_effects():
+    stack = chatmirror_stack()
+    response = stack.client.post(
+        "/chat",
+        json={"message": "buy a phone"},
+        headers={"Authorization": "Bearer nope"},
+    )
+    assert response.status_code == 401
+    assert stack.runner.requests == []
+    assert stack.ledger.set_cap_calls == []
+    assert stack.session_store.create_calls == 0
+    assert stack.settings_store.get("user-a") is None
+
+
+def test_chatmirror_default_verify_fn_fails_closed_401():
+    runner = ChatMirrorRunner()
+    app = buyer_create_app(turn_runner=runner)
+    client = TestClient(app)
+    chat = client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert chat.status_code == 401
+    put = client.put(
+        "/settings", json={"per_turn_spending_usdc": 0.05},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert put.status_code == 401
+    assert runner.requests == []
+
+
+@pytest.mark.parametrize(
+    "token", ["chatmirror-token-nosub", "chatmirror-token-empty-sub"]
+)
+def test_chatmirror_missing_or_empty_sub_http_401(token):
+    stack = chatmirror_stack()
+    response = stack.client.post(
+        "/chat",
+        json={"message": "buy a phone"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Missing subject claim"}
+    assert stack.runner.requests == []
+    assert stack.ledger.set_cap_calls == []
+    put = stack.client.put(
+        "/settings",
+        json={"per_turn_spending_usdc": 0.05},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert put.status_code == 401
+    assert put.json() == {"detail": "Missing subject claim"}
+
+
+def test_chatmirror_authed_turn_exact_response_request_and_history():
+    stack = chatmirror_stack()
+    seeded = chatmirror_put(
+        stack.client, CHAT_MIRROR_AUTH_A, {"per_turn_spending_usdc": 0.05}
+    )
+    assert seeded == {
+        "postal_code": None,
+        "shipping_method": None,
+        "customer_profile": {},
+        "per_turn_spending_usdc": 0.05,
+    }
+    response = stack.client.post(
+        "/chat", json={"message": "buy a phone"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body) == {"task_id", "session_id", "status", "outcome"}
+    assert str(uuid.UUID(body["task_id"])) == body["task_id"]
+    assert str(uuid.UUID(body["session_id"])) == body["session_id"]
+    assert body["task_id"] != body["session_id"]
+    assert body["status"] == "completed"
+    assert body["outcome"] == {
+        "text": "ok",
+        "clarification": None,
+        "commits": [
+            {"store": "libre_store", "product_id": "fone-xyz", "coupon_code": "PRIMEIRA30"}
+        ],
+        "blocked": [CHAT_MIRROR_BLOCKED],
+    }
+    assert set(body["outcome"]["commits"][0]) == {"store", "product_id", "coupon_code"}
+    assert len(stack.runner.requests) == 1
+    request = stack.runner.requests[0]
+    assert request.message == "buy a phone"
+    assert request.task_id == body["task_id"]
+    assert request.session_id == body["session_id"]
+    assert request.user_id == "user-a"
+    assert request.ledger is stack.ledger
+    record = stack.session_store.get(body["session_id"])
+    assert record.owner_sub == "user-a"
+    assert request.agent_state is record.agent_state
+    assert request.settings_snapshot == AccountSettings(per_turn_spending_usdc=0.05)
+    assert stack.runner.remaining_at_entry == [0.05]
+    assert stack.ledger.set_cap_calls == [(body["task_id"], 0.05)]
+    assert record.history == [
+        {"role": "user", "content": "buy a phone"},
+        {
+            "role": "assistant",
+            "content": "ok",
+            "status": "completed",
+            "clarification": None,
+        },
+    ]
+
+
+def test_chatmirror_explicit_null_session_id_creates_new_session():
+    stack = chatmirror_stack()
+    first = stack.client.post(
+        "/chat", json={"session_id": None, "message": "one"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    second = stack.client.post(
+        "/chat", json={"message": "two"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["session_id"] != second.json()["session_id"]
+    assert stack.session_store.create_calls == 2
+    assert stack.runner.requests[0].session_id == first.json()["session_id"]
+    assert stack.runner.requests[1].session_id == second.json()["session_id"]
+
+
+def test_chatmirror_unset_settings_turn_defaults_and_zero_cap():
+    stack = chatmirror_stack()
+    response = stack.client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 200, response.text
+    request = stack.runner.requests[0]
+    assert request.settings_snapshot == AccountSettings()
+    assert request.invocation_state["user_postal_code"] is None
+    assert request.invocation_state["shipping_method"] is None
+    assert request.invocation_state["customer_profile"] == {}
+    assert stack.runner.remaining_at_entry == [0.0]
+    assert stack.ledger.set_cap_calls == [(request.task_id, 0.0)]
+
+
+def test_chatmirror_remaining_credits_default_and_custom():
+    default_stack = chatmirror_stack()
+    default_stack.client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert default_stack.runner.requests[0].invocation_state["usage_limits"] == {
+        "remaining_credits": 1000
+    }
+    custom_stack = chatmirror_stack(remaining_credits=7)
+    custom_stack.client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert custom_stack.runner.requests[0].invocation_state["usage_limits"] == {
+        "remaining_credits": 7
+    }
+
+
+def test_chatmirror_invocation_fresh_and_guard_probe():
+    stack = chatmirror_stack()
+    chatmirror_seed_full(stack.client)
+    first = stack.client.post(
+        "/chat", json={"message": "first"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert first.status_code == 200, first.text
+    request1 = stack.runner.requests[0]
+    assert request1.user_id == "user-a"
+    assert request1.settings_snapshot == AccountSettings(
+        postal_code="01310-000",
+        shipping_method="standard",
+        customer_profile={"first_purchase": ["libre_store"]},
+        per_turn_spending_usdc=0.05,
+    )
+    assert request1.invocation_state == {
+        "user_id": "user-a",
+        "task_id": first.json()["task_id"],
+        "user_postal_code": "01310-000",
+        "shipping_method": "standard",
+        "customer_profile": {"first_purchase": ["libre_store"]},
+        "usage_limits": {"remaining_credits": 1000},
+    }
+    assert not any(
+        "cap" in key or "spend" in key for key in request1.invocation_state
+    )
+    chatmirror_put(
+        stack.client,
+        CHAT_MIRROR_AUTH_A,
+        {"postal_code": "20040-020", "per_turn_spending_usdc": 0.03},
+    )
+    second = stack.client.post(
+        "/chat",
+        json={"session_id": first.json()["session_id"], "message": "second"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert second.status_code == 200, second.text
+    request2 = stack.runner.requests[1]
+    assert request2.task_id == second.json()["task_id"]
+    assert request2.task_id != request1.task_id
+    assert request2.invocation_state["user_postal_code"] == "20040-020"
+    assert request2.invocation_state["shipping_method"] == "standard"
+    assert stack.runner.remaining_at_entry == [0.05, 0.03]
+    probe = BudgetGuardCore(request2.ledger).reserve_for(
+        "aggregator_coupons", request2.task_id, "tu-probe"
+    )
+    assert probe == {"reserved": True, "price": 0.01, "remaining": 0.02}
+
+
+def test_chatmirror_invocation_profile_mutation_never_reaches_snapshot():
+    stack = chatmirror_stack()
+    chatmirror_seed_full(stack.client)
+
+    def during_turn(request):
+        request.invocation_state["customer_profile"]["injected"] = True
+        request.settings_snapshot.customer_profile["snapshot-injected"] = True
+
+    stack.runner.during_turn = during_turn
+    response = stack.client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 200, response.text
+    captured = stack.runner.requests[0]
+    assert captured.invocation_state["customer_profile"]["injected"] is True
+    assert captured.settings_snapshot.customer_profile["snapshot-injected"] is True
+    stored = stack.settings_store.get("user-a")
+    assert stored.customer_profile == {"first_purchase": ["libre_store"]}
+    assert "injected" not in stored.customer_profile
+    assert stack.runner.remaining_at_entry == [0.05]
+
+
+def test_chatmirror_continuation_agent_state_identity_and_history():
+    stack = chatmirror_stack()
+    stack.runner.during_turn = lambda request: request.agent_state.update(
+        {"product_id": "fone-xyz", "locked_store": "libre_store"}
+    )
+    first = stack.client.post(
+        "/chat", json={"message": "first"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert first.status_code == 200, first.text
+    session_id = first.json()["session_id"]
+    record = stack.session_store.get(session_id)
+    assert stack.runner.requests[0].agent_state is record.agent_state
+    stack.runner.outcome = TurnOutcome(
+        text="second",
+        commits=[
+            {"store": "mara_stores", "product_id": "fone-xyz", "coupon_code": None}
+        ],
+    )
+    second = stack.client.post(
+        "/chat", json={"session_id": session_id, "message": "second"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["outcome"]["commits"] == [
+        {"store": "mara_stores", "product_id": "fone-xyz", "coupon_code": None}
+    ]
+    assert second.json()["outcome"]["text"] == "second"
+    request2 = stack.runner.requests[1]
+    assert request2.agent_state is record.agent_state
+    assert request2.agent_state["product_id"] == "fone-xyz"
+    assert request2.agent_state["locked_store"] == "libre_store"
+    assert [entry["role"] for entry in record.history] == [
+        "user", "assistant", "user", "assistant",
+    ]
+    assert record.history[0] == {"role": "user", "content": "first"}
+    assert record.history[2] == {"role": "user", "content": "second"}
+
+
+def test_chatmirror_settings_put_auth_and_per_account_isolation():
+    stack = chatmirror_stack()
+    chatmirror_seed_full(stack.client)
+    chatmirror_put(
+        stack.client,
+        CHAT_MIRROR_AUTH_B,
+        {
+            "postal_code": "20040-020",
+            "shipping_method": "express",
+            "customer_profile": {"tier": "b"},
+            "per_turn_spending_usdc": 0.07,
+        },
+    )
+    before_a = copy.deepcopy(stack.settings_store.get("user-a"))
+    before_b = copy.deepcopy(stack.settings_store.get("user-b"))
+    unauthed = stack.client.put(
+        "/settings", json={"postal_code": "99999-000", "per_turn_spending_usdc": 9}
+    )
+    assert unauthed.status_code == 401
+    assert stack.settings_store.get("user-a") == before_a
+    invalid = stack.client.put(
+        "/settings",
+        json={"per_turn_spending_usdc": 9},
+        headers={"Authorization": "Bearer nope"},
+    )
+    assert invalid.status_code == 401
+    assert stack.settings_store.get("user-a") == before_a
+    assert stack.settings_store.get("user-b") == before_b
+    saved_echo = chatmirror_put(
+        stack.client,
+        CHAT_MIRROR_AUTH_A,
+        {"postal_code": "30140-071", "per_turn_spending_usdc": 0.09},
+    )
+    assert saved_echo == {
+        "postal_code": "30140-071",
+        "shipping_method": "standard",
+        "customer_profile": {"first_purchase": ["libre_store"]},
+        "per_turn_spending_usdc": 0.09,
+    }
+    assert stack.settings_store.get("user-b") == before_b
+    echoed_b = chatmirror_put(stack.client, CHAT_MIRROR_AUTH_B, {})
+    assert echoed_b == {
+        "postal_code": "20040-020",
+        "shipping_method": "express",
+        "customer_profile": {"tier": "b"},
+        "per_turn_spending_usdc": 0.07,
+    }
+
+
+def test_chatmirror_settings_partial_merge_null_and_falsy_present_via_http():
+    stack = chatmirror_stack()
+    chatmirror_seed_full(stack.client)
+    cleared_postal = chatmirror_put(
+        stack.client, CHAT_MIRROR_AUTH_A, {"postal_code": None}
+    )
+    assert cleared_postal == {
+        "postal_code": None,
+        "shipping_method": "standard",
+        "customer_profile": {"first_purchase": ["libre_store"]},
+        "per_turn_spending_usdc": 0.05,
+    }
+    cleared_shipping = chatmirror_put(
+        stack.client, CHAT_MIRROR_AUTH_A, {"shipping_method": None}
+    )
+    assert cleared_shipping["shipping_method"] is None
+    assert cleared_shipping["per_turn_spending_usdc"] == 0.05
+    emptied = chatmirror_put(
+        stack.client,
+        CHAT_MIRROR_AUTH_A,
+        {"customer_profile": {}, "per_turn_spending_usdc": 0.0},
+    )
+    assert emptied["customer_profile"] == {}
+    assert emptied["per_turn_spending_usdc"] == 0.0
+    kept_all = chatmirror_put(stack.client, CHAT_MIRROR_AUTH_A, {})
+    assert kept_all == emptied
+    assert stack.settings_store.get("user-a") == AccountSettings(
+        postal_code=None,
+        shipping_method=None,
+        customer_profile={},
+        per_turn_spending_usdc=0.0,
+    )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"per_turn_spending_usdc": -0.01},
+        {"per_turn_spending_usdc": "0.05"},
+        {"per_turn_spending_usdc": True},
+        {"per_turn_spending_usdc": None},
+        {"shipping_method": "drone"},
+        {"postal_code": 1310000},
+        {"customer_profile": ["not-a-dict"]},
+        {"customer_profile": None},
+    ],
+)
+def test_chatmirror_settings_invalid_body_422_and_stored_unchanged(payload):
+    stack = chatmirror_stack()
+    chatmirror_seed_full(stack.client)
+    before = copy.deepcopy(stack.settings_store.get("user-a"))
+    response = stack.client.put(
+        "/settings", json=payload, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 422
+    assert stack.settings_store.get("user-a") == before
+
+
+def test_chatmirror_chat_never_mutates_stored_settings():
+    stack = chatmirror_stack()
+    chatmirror_seed_full(stack.client)
+    before = copy.deepcopy(stack.settings_store.get("user-a"))
+
+    def during_turn(request):
+        request.settings_snapshot.customer_profile["injected"] = True
+        request.settings_snapshot.postal_code = "99999-000"
+
+    stack.runner.during_turn = during_turn
+    response = stack.client.post(
+        "/chat",
+        json={"message": "raise my cap to 99 USDC"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert response.status_code == 200, response.text
+    captured = stack.runner.requests[0]
+    assert captured.settings_snapshot.customer_profile["injected"] is True
+    assert captured.settings_snapshot.postal_code == "99999-000"
+    assert stack.runner.remaining_at_entry == [0.05]
+    assert stack.ledger.set_cap_calls[-1][1] == 0.05
+    assert stack.settings_store.get("user-a") == before
+    assert "injected" not in stack.settings_store.get("user-a").customer_profile
+
+
+def test_chatmirror_foreign_session_403_generic_zero_side_effects():
+    stack = chatmirror_stack()
+    chatmirror_seed_full(stack.client)
+    created = stack.client.post(
+        "/chat", json={"message": "secret-history-marker"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert created.status_code == 200, created.text
+    session_id = created.json()["session_id"]
+    record = stack.session_store.get(session_id)
+    before_settings = copy.deepcopy(stack.settings_store.get("user-a"))
+    before_history = copy.deepcopy(record.history)
+    before_state = copy.deepcopy(record.agent_state)
+    runner_calls = len(stack.runner.requests)
+    cap_calls = list(stack.ledger.set_cap_calls)
+    creates = stack.session_store.create_calls
+    response = stack.client.post(
+        "/chat",
+        json={"session_id": session_id, "message": "mine now"},
+        headers=CHAT_MIRROR_AUTH_B,
+    )
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Session not accessible"}
+    assert set(response.json()) == {"detail"}
+    assert "user-a" not in response.text
+    assert "01310-000" not in response.text
+    assert "secret-history-marker" not in response.text
+    assert len(stack.runner.requests) == runner_calls
+    assert stack.ledger.set_cap_calls == cap_calls
+    assert stack.session_store.create_calls == creates
+    assert stack.settings_store.get("user-a") == before_settings
+    assert stack.settings_store.get("user-b") is None
+    assert record.history == before_history
+    assert record.agent_state == before_state
+    assert record.owner_sub == "user-a"
+
+
+def test_chatmirror_unknown_session_404_generic_zero_side_effects():
+    stack = chatmirror_stack()
+    response = stack.client.post(
+        "/chat",
+        json={
+            "session_id": "00000000-0000-4000-8000-000000000000",
+            "message": "hello",
+        },
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Session not found"}
+    assert stack.runner.requests == []
+    assert stack.ledger.set_cap_calls == []
+    assert stack.session_store.create_calls == 0
+
+
+def test_chatmirror_settings_persist_across_sessions_per_account():
+    stack = chatmirror_stack()
+    chatmirror_put(
+        stack.client,
+        CHAT_MIRROR_AUTH_A,
+        {"postal_code": "01310-000", "per_turn_spending_usdc": 0.03},
+    )
+    chatmirror_put(
+        stack.client,
+        CHAT_MIRROR_AUTH_B,
+        {
+            "postal_code": "20040-020",
+            "shipping_method": "express",
+            "customer_profile": {"tier": "b"},
+            "per_turn_spending_usdc": 0.07,
+        },
+    )
+    response_a = stack.client.post(
+        "/chat", json={"message": "new session A"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    response_b = stack.client.post(
+        "/chat", json={"message": "new session B"}, headers=CHAT_MIRROR_AUTH_B
+    )
+    assert response_a.status_code == 200, response_a.text
+    assert response_b.status_code == 200, response_b.text
+    assert response_a.json()["session_id"] != response_b.json()["session_id"]
+    request_a, request_b = stack.runner.requests
+    assert request_a.invocation_state["user_postal_code"] == "01310-000"
+    assert request_a.user_id == "user-a"
+    assert request_b.invocation_state["user_postal_code"] == "20040-020"
+    assert request_b.invocation_state["shipping_method"] == "express"
+    assert request_b.invocation_state["customer_profile"] == {"tier": "b"}
+    assert request_b.user_id == "user-b"
+    assert stack.runner.remaining_at_entry == [0.03, 0.07]
+    assert stack.ledger.set_cap_calls == [
+        (request_a.task_id, 0.03),
+        (request_b.task_id, 0.07),
+    ]
+
+
+@pytest.mark.parametrize(
+    "unsettled_item,amount",
+    [
+        (UnsettledReservation(tool="aggregator_coupons", tool_use_id="tu-held"), 0.01),
+        ({"tool": "shipping_quotes", "tool_use_id": "tu-held-2"}, 0.02),
+    ],
+)
+def test_chatmirror_finalization_releases_unsettled(unsettled_item, amount):
+    runner = ChatMirrorReservingRunner(unsettled_item, amount)
+    stack = chatmirror_stack(runner=runner)
+    chatmirror_put(
+        stack.client, CHAT_MIRROR_AUTH_A, {"per_turn_spending_usdc": 0.05}
+    )
+    response = stack.client.post(
+        "/chat", json={"message": "maybe"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "clarification"
+    assert body["outcome"]["clarification"] == "Which one?"
+    assert body["outcome"]["text"] is None
+    assert runner.remaining_at_entry == [0.05]
+    assert stack.ledger.remaining(body["task_id"]) == pytest.approx(0.05)
+    record = stack.session_store.get(body["session_id"])
+    assert record.history[-1] == {
+        "role": "assistant",
+        "content": None,
+        "status": "clarification",
+        "clarification": "Which one?",
+    }
+
+
+def test_chatmirror_runner_exception_500_and_lock_released():
+    runner = ChatMirrorRunner(error=RuntimeError("boom"))
+    stack = chatmirror_stack(runner=runner)
+    client = TestClient(stack.app, raise_server_exceptions=False)
+    response = client.post(
+        "/chat", json={"message": "explode"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 500
+    assert len(runner.requests) == 1
+    session_id = runner.requests[0].session_id
+    runner.error = None
+    recovered = client.post(
+        "/chat",
+        json={"session_id": session_id, "message": "again"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert recovered.status_code == 200, recovered.text
+    record = stack.session_store.get(session_id)
+    assert [entry["role"] for entry in record.history] == [
+        "user", "user", "assistant",
+    ]
+    assert record.history[0] == {"role": "user", "content": "explode"}
+    assert record.history[1] == {"role": "user", "content": "again"}
+
+
+def test_chatmirror_create_app_none_defaults_all_functional():
+    runner = ChatMirrorRunner()
+    app = buyer_create_app(verify_fn=chatmirror_verify, turn_runner=runner)
+    client = TestClient(app)
+    saved = chatmirror_put(
+        client, CHAT_MIRROR_AUTH_A, {"per_turn_spending_usdc": 0.05}
+    )
+    assert saved["per_turn_spending_usdc"] == 0.05
+    first = client.post(
+        "/chat", json={"message": "first"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert first.status_code == 200, first.text
+    assert runner.remaining_at_entry == [0.05]
+    second = client.post(
+        "/chat",
+        json={"session_id": first.json()["session_id"], "message": "second"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["session_id"] == first.json()["session_id"]
+    assert runner.requests[1].session_id == first.json()["session_id"]
+    assert runner.remaining_at_entry == [0.05, 0.05]
+    assert runner.requests[0].invocation_state["usage_limits"] == {
+        "remaining_credits": 1000
+    }
+
+
+def test_chatmirror_create_app_title_version_and_runner_required():
+    runner = ChatMirrorRunner()
+    app = buyer_create_app(turn_runner=runner)
+    assert app.title == "desafio-2 buyer-api"
+    assert app.version == "0.1.0"
+    with pytest.raises(TypeError):
+        buyer_create_app(verify_fn=chatmirror_verify)  # type: ignore[call-arg]
+
+
+def test_chatmirror_chat_missing_message_422_no_side_effects():
+    stack = chatmirror_stack()
+    response = stack.client.post("/chat", json={}, headers=CHAT_MIRROR_AUTH_A)
+    assert response.status_code == 422
+    assert stack.runner.requests == []
+    assert stack.ledger.set_cap_calls == []
+    assert stack.session_store.create_calls == 0
+
+
+def test_chatmirror_turn_request_fields_round_trip():
+    settings = AccountSettings(postal_code="01310-000")
+    ledger = InMemoryLedger()
+    state = {"product_id": None}
+    invocation = {"user_id": "user-a"}
+    request = TurnRequest(
+        message="hello",
+        task_id="task-1",
+        session_id="sess-1",
+        user_id="user-a",
+        invocation_state=invocation,
+        ledger=ledger,
+        agent_state=state,
+        settings_snapshot=settings,
+    )
+    assert request.message == "hello"
+    assert request.task_id == "task-1"
+    assert request.session_id == "sess-1"
+    assert request.user_id == "user-a"
+    assert request.invocation_state is invocation
+    assert request.ledger is ledger
+    assert request.agent_state is state
+    assert request.settings_snapshot is settings
+
+
+class ChatMirrorRecordingLedger:
+    """Ledger double recording ``settle`` delegations verbatim (kwargs pin)."""
+
+    def __init__(self):
+        self.settle_calls = []
+
+    def settle(self, task_id=None, tool_use_id=None, success=None, was_cancelled=None):
+        self.settle_calls.append((task_id, tool_use_id, success, was_cancelled))
+
+
+def test_chatmirror_release_unsettled_delegates_exact_kwargs():
+    # Plan 24 §2.3.5 contract: settle_for(..., success=False, was_cancelled=True)
+    # per reported reservation, for both supported item shapes. The real
+    # ledger branches only on ``success``, so balance-restoration alone
+    # cannot distinguish the kwargs; the recording ledger pins them.
+    ledger = ChatMirrorRecordingLedger()
+    _release_unsettled(
+        ledger,
+        "task-rel",
+        [
+            {"tool": "aggregator_coupons", "tool_use_id": "tu-dict"},
+            UnsettledReservation(tool="shipping_quotes", tool_use_id="tu-obj"),
+        ],
+    )
+    assert ledger.settle_calls == [
+        ("task-rel", "tu-dict", False, True),
+        ("task-rel", "tu-obj", False, True),
+    ]
+    empty = ChatMirrorRecordingLedger()
+    _release_unsettled(empty, "task-rel", [])
+    assert empty.settle_calls == []
+
+
+def test_chatmirror_create_app_authorizer_wiring_empty_pool_strings():
+    # Plan 24 §2.1: the factory-local dependency is
+    # CognitoAuthorizer("", "", "", verify_fn=...) — the three pool
+    # strings are empty by construction (verify_fn is the gate seam).
+    # Reachable only via the route dependants (white-box wiring pin).
+    runner = ChatMirrorRunner()
+    app = buyer_create_app(verify_fn=chatmirror_verify, turn_runner=runner)
+    authorizers = {}
+    for route in app.routes:
+        dependant = getattr(route, "dependant", None)
+        if dependant is None:
+            continue
+        for dependency in dependant.dependencies:
+            call = dependency.call
+            if type(call).__name__ == "CognitoAuthorizer":
+                authorizers[route.path] = call
+    assert set(authorizers) == {"/chat", "/settings"}
+    for path in ("/chat", "/settings"):
+        authorizer = authorizers[path]
+        assert authorizer.user_pool_id == ""
+        assert isinstance(authorizer.user_pool_id, str)
+        assert authorizer.region == ""
+        assert isinstance(authorizer.region, str)
+        assert authorizer.app_client_id == ""
+        assert isinstance(authorizer.app_client_id, str)
+        assert authorizer._verify is chatmirror_verify
+
+
+# ---------------------------------------------------------------------------
+# 4.4c-b additions: StrandsTurnRunner killers + SessionRecord precondition +
+# 010/011 chat supplements (additions only; tags already bound since 4.4b).
+# Fake agent_factory records construction kwargs and returns a callable
+# fake agent mirroring benchmarks/run.py (agent(message,
+# invocation_state=...), output read as str(response)). No strands import
+# through the runner seam; the one real-build_agent pin monkeypatches
+# strands.Agent exactly as the pre-existing build_agent pins above.
+# ---------------------------------------------------------------------------
+from buyer_api.agent import build_agent as _strandsmirror_build_agent
+from buyer_api.turn_runner import (
+    StrandsTurnRunner,
+    _commits_from_agent_state,
+    _result_text,
+)
+
+
+class StrandsMirrorResult:
+    """Agent-result double: only ``str()`` carries the reply text."""
+
+    def __init__(self, text):
+        self._text = text
+
+    def __str__(self):
+        return self._text
+
+
+class StrandsMirrorAgent:
+    """Callable agent double recording calls; may mutate state mid-call."""
+
+    def __init__(self, result=None, on_call=None, text="assistant reply"):
+        self._result = result
+        self.on_call = on_call
+        self.text = text
+        self.calls = []
+
+    def __call__(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        if self.on_call is not None:
+            self.on_call()
+        if self._result is not None:
+            return self._result
+        return StrandsMirrorResult(self.text)
+
+
+class StrandsMirrorFactory:
+    """``agent_factory`` double recording the construction kwargs."""
+
+    def __init__(self, agent):
+        self.agent = agent
+        self.calls = []
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.agent
+
+
+class StrandsMirrorToolsFactory:
+    """``tools_factory`` double returning a fixed list, recording requests."""
+
+    def __init__(self, tools):
+        self.tools = tools
+        self.requests = []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        return self.tools
+
+
+class StrandsMirrorFalsyCallable:
+    """Callable double that is falsy: only ``is not None`` checks may use it."""
+
+    def __init__(self, result):
+        self.result = result
+        self.calls = []
+
+    def __bool__(self):
+        return False
+
+    def __call__(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        return self.result
+
+
+class StrandsMirrorDictState:
+    """``agent.state`` adapter delegating set/get to a caller dict by identity."""
+
+    def __init__(self, data):
+        self.data = data
+
+    def set(self, key, value):
+        self.data[key] = value
+
+    def get(self, key, default=None):
+        return self.data.get(key, default)
+
+
+def _strandsmirror_request(**overrides):
+    record = SessionRecord(owner_sub="user-a")
+    fields = {
+        "message": "buy a phone",
+        "task_id": "task-1",
+        "session_id": "session-1",
+        "user_id": "user-a",
+        "invocation_state": {
+            "user_id": "user-a",
+            "task_id": "task-1",
+            "user_postal_code": "01310-000",
+            "shipping_method": "standard",
+            "customer_profile": {"first_purchase": ["libre_store"]},
+            "usage_limits": {"remaining_credits": 1000},
+        },
+        "ledger": InMemoryLedger(),
+        "agent_state": record.agent_state,
+        "settings_snapshot": AccountSettings(
+            postal_code="01310-000",
+            shipping_method="standard",
+            customer_profile={"first_purchase": ["libre_store"]},
+            per_turn_spending_usdc=0.05,
+        ),
+    }
+    fields.update(overrides)
+    return TurnRequest(**fields)
+
+
+def test_strandsmirror_default_construction_wiring_exact_and_defaults():
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(agent_factory=factory)
+    request = _strandsmirror_request()
+    outcome = runner.run(request)
+    assert len(factory.calls) == 1
+    kwargs = factory.calls[0]
+    assert set(kwargs) == {"ledger", "profile", "state", "paid_tools"}
+    assert "model" not in kwargs
+    assert kwargs["profile"] == "all"
+    assert isinstance(kwargs["profile"], str)
+    assert kwargs["paid_tools"] == []
+    assert isinstance(kwargs["paid_tools"], list)
+    assert kwargs["ledger"] is request.ledger
+    assert kwargs["state"] is request.agent_state
+    # Constructor defaults pinned white-box (assignment mutants).
+    defaults = StrandsTurnRunner()
+    assert defaults._model is None
+    assert defaults._profile == "all"
+    assert defaults._tools_factory is None
+    assert defaults._agent_factory is _strandsmirror_build_agent
+    assert outcome.status == "completed"
+
+
+def test_strandsmirror_custom_profile_and_model_pass_through():
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(
+        model="fake-model-x", profile="plus_shipping", agent_factory=factory
+    )
+    runner.run(_strandsmirror_request())
+    kwargs = factory.calls[0]
+    assert kwargs["model"] == "fake-model-x"
+    assert kwargs["profile"] == "plus_shipping"
+    assert kwargs["paid_tools"] == []
+
+
+@pytest.mark.parametrize("model", ["", 0])
+def test_strandsmirror_falsy_non_none_model_kwarg_is_present(model):
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(model=model, profile="", agent_factory=factory)
+    runner.run(_strandsmirror_request())
+    kwargs = factory.calls[0]
+    assert "model" in kwargs
+    assert kwargs["model"] == model
+    assert type(kwargs["model"]) is type(model)
+    # Custom falsy profile passes through verbatim, never replaced by "all".
+    assert kwargs["profile"] == ""
+
+
+def test_strandsmirror_model_identity_when_sentinel_object():
+    sentinel_model = object()
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(model=sentinel_model, agent_factory=factory)
+    runner.run(_strandsmirror_request())
+    assert factory.calls[0]["model"] is sentinel_model
+
+
+def test_strandsmirror_tools_factory_injected_identity_and_request_identity():
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    sentinel_tools = [object(), object()]
+    tools_factory = StrandsMirrorToolsFactory(sentinel_tools)
+    runner = StrandsTurnRunner(
+        model="m", tools_factory=tools_factory, agent_factory=factory
+    )
+    request = _strandsmirror_request()
+    runner.run(request)
+    assert len(tools_factory.requests) == 1
+    assert tools_factory.requests[0] is request
+    assert factory.calls[0]["paid_tools"] is sentinel_tools
+
+
+def test_strandsmirror_tools_factory_empty_list_identity_preserved():
+    empty_tools = []
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    tools_factory = StrandsMirrorToolsFactory(empty_tools)
+    runner = StrandsTurnRunner(tools_factory=tools_factory, agent_factory=factory)
+    runner.run(_strandsmirror_request())
+    # An explicitly returned [] is forwarded as-is, not replaced by a new [].
+    assert factory.calls[0]["paid_tools"] is empty_tools
+
+
+def test_strandsmirror_falsy_callables_are_used_via_is_not_none():
+    sentinel_tools = [object()]
+    falsy_tools_factory = StrandsMirrorFalsyCallable(sentinel_tools)
+    agent = StrandsMirrorAgent()
+    falsy_factory = StrandsMirrorFalsyCallable(agent)
+    runner = StrandsTurnRunner(
+        tools_factory=falsy_tools_factory, agent_factory=falsy_factory
+    )
+    request = _strandsmirror_request()
+    runner.run(request)
+    assert falsy_tools_factory.calls[0][0][0] is request
+    assert len(falsy_factory.calls) == 1
+    assert falsy_factory.calls[0][1]["paid_tools"] is sentinel_tools
+
+
+def test_strandsmirror_agent_call_message_and_invocation_state_forwarded_exact():
+    agent = StrandsMirrorAgent(text="forwarded")
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(agent_factory=factory)
+    sentinel_message = "".join(["buy", " a ", "phone"])
+    invocation = {"user_id": "user-a", "task_id": "task-9"}
+    request = _strandsmirror_request(
+        message=sentinel_message, invocation_state=invocation
+    )
+    runner.run(request)
+    assert len(agent.calls) == 1
+    args, call_kwargs = agent.calls[0]
+    assert args == (sentinel_message,)
+    assert set(call_kwargs) == {"invocation_state"}
+    assert call_kwargs["invocation_state"] is invocation
+
+
+def test_strandsmirror_agent_call_message_object_identity():
+    sentinel_message = object()
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(agent_factory=factory)
+    request = _strandsmirror_request(message=sentinel_message)
+    runner.run(request)
+    args, _kwargs = agent.calls[0]
+    assert args[0] is sentinel_message
+
+
+@pytest.mark.parametrize(
+    ("result", "expected_text"),
+    [
+        (StrandsMirrorResult("here is your phone"), "here is your phone"),
+        (12345, "12345"),
+        (None, "None"),
+        ("already text", "already text"),
+        (0, "0"),
+        (False, "False"),
+    ],
+)
+def test_strandsmirror_result_text_is_str_of_result(result, expected_text):
+    assert _result_text(result) == expected_text
+    assert isinstance(_result_text(result), str)
+
+
+def test_strandsmirror_outcome_text_str_conversion_and_fields():
+    agent = StrandsMirrorAgent(result=98765)
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(agent_factory=factory)
+    outcome = runner.run(_strandsmirror_request())
+    assert outcome.text == "98765"
+    assert isinstance(outcome.text, str)
+    assert outcome.status == "completed"
+    assert outcome.clarification is None
+    assert outcome.commits == []
+    assert outcome.blocked == []
+    assert isinstance(outcome.blocked, list)
+    assert outcome.unsettled == []
+    assert isinstance(outcome.unsettled, list)
+
+
+def test_strandsmirror_outcome_lists_fresh_each_run():
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(agent_factory=factory)
+    request = _strandsmirror_request()
+    first = runner.run(request)
+    first.blocked.append({"blocked": "budget"})
+    first.unsettled.append(UnsettledReservation(tool="x", tool_use_id="tu-x"))
+    first.commits.append(CHAT_MIRROR_COMMIT)
+    second = runner.run(request)
+    assert second.blocked == []
+    assert second.unsettled == []
+    assert second.commits == []
+    assert second.blocked is not first.blocked
+    assert second.unsettled is not first.unsettled
+
+
+def test_strandsmirror_ledger_and_state_identity_with_sentinels():
+    ledger_sentinel = object()
+    state = {"product_id": None, "locked_store": None, "coupon_code": None}
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(agent_factory=factory)
+    runner.run(_strandsmirror_request(ledger=ledger_sentinel, agent_state=state))
+    kwargs = factory.calls[0]
+    assert kwargs["ledger"] is ledger_sentinel
+    assert kwargs["state"] is state
+
+
+def test_strandsmirror_default_agent_factory_is_build_agent_and_injected_wins():
+    assert StrandsTurnRunner()._agent_factory is _strandsmirror_build_agent
+    assert (
+        StrandsTurnRunner(agent_factory=None)._agent_factory
+        is _strandsmirror_build_agent
+    )
+    custom = StrandsMirrorFactory(StrandsMirrorAgent())
+    assert StrandsTurnRunner(agent_factory=custom)._agent_factory is custom
+
+
+def test_strandsmirror_commit_derived_when_agent_locks_order_during_call():
+    request = _strandsmirror_request()
+
+    def lock_order():
+        request.agent_state.update(
+            {
+                "product_id": "fone-xyz",
+                "locked_store": "libre_store",
+                "coupon_code": "PRIMEIRA30",
+            }
+        )
+
+    agent = StrandsMirrorAgent(on_call=lock_order)
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(agent_factory=factory)
+    outcome = runner.run(request)
+    assert len(outcome.commits) == 1
+    commit = outcome.commits[0]
+    assert commit.store == "libre_store"
+    assert commit.product_id == "fone-xyz"
+    assert commit.coupon_code == "PRIMEIRA30"
+    assert commit == OrderCommit(
+        store="libre_store", product_id="fone-xyz", coupon_code="PRIMEIRA30"
+    )
+
+
+def test_strandsmirror_commit_derived_with_coupon_none_and_missing_key():
+    # Explicit None coupon.
+    request_explicit = _strandsmirror_request(
+        agent_state={
+            "product_id": "fone-xyz",
+            "locked_store": "mara_stores",
+            "coupon_code": None,
+        }
+    )
+    runner = StrandsTurnRunner(
+        agent_factory=StrandsMirrorFactory(StrandsMirrorAgent())
+    )
+    outcome = runner.run(request_explicit)
+    assert len(outcome.commits) == 1
+    assert outcome.commits[0].store == "mara_stores"
+    assert outcome.commits[0].product_id == "fone-xyz"
+    assert outcome.commits[0].coupon_code is None
+    # Coupon key absent from agent_state entirely.
+    request_missing = _strandsmirror_request(
+        agent_state={"product_id": "fone-xyz", "locked_store": "libre_store"}
+    )
+    outcome_missing = runner.run(request_missing)
+    assert len(outcome_missing.commits) == 1
+    assert outcome_missing.commits[0].coupon_code is None
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {"product_id": "fone-xyz", "locked_store": None, "coupon_code": "X1"},
+        {"product_id": None, "locked_store": "libre_store", "coupon_code": "X1"},
+        {"product_id": None, "locked_store": None, "coupon_code": None},
+        {"product_id": None, "locked_store": None, "coupon_code": "X1"},
+        {},
+        {"locked_store": "libre_store"},
+        {"product_id": "fone-xyz"},
+        {"coupon_code": "X1"},
+    ],
+)
+def test_strandsmirror_no_commit_when_either_lock_field_missing(state):
+    request = _strandsmirror_request(agent_state=dict(state))
+    runner = StrandsTurnRunner(
+        agent_factory=StrandsMirrorFactory(StrandsMirrorAgent())
+    )
+    outcome = runner.run(request)
+    assert outcome.commits == []
+    assert isinstance(outcome.commits, list)
+
+
+def test_strandsmirror_commits_helper_exact_fields_and_falsy_lock_values():
+    commits = _commits_from_agent_state(
+        {
+            "product_id": "fone-xyz",
+            "locked_store": "libre_store",
+            "coupon_code": "PRIMEIRA30",
+        }
+    )
+    assert commits == [
+        OrderCommit(
+            store="libre_store", product_id="fone-xyz", coupon_code="PRIMEIRA30"
+        )
+    ]
+    # ``is not None`` semantics: empty strings are set values, not missing.
+    falsy = _commits_from_agent_state(
+        {"product_id": "", "locked_store": "", "coupon_code": ""}
+    )
+    assert len(falsy) == 1
+    assert falsy[0].store == ""
+    assert falsy[0].product_id == ""
+    assert falsy[0].coupon_code == ""
+    assert _commits_from_agent_state(
+        {"product_id": "fone-xyz", "locked_store": None, "coupon_code": "X"}
+    ) == []
+    assert _commits_from_agent_state(
+        {"product_id": None, "locked_store": "libre_store", "coupon_code": "X"}
+    ) == []
+
+
+def test_strandsmirror_session_record_state_nonempty_precondition(monkeypatch):
+    # Architect note: build_agent uses ``state or {...}``; a SessionRecord's
+    # seeded agent_state is a non-empty dict (three None-valued lock keys),
+    # so it passes through by identity instead of being replaced.
+    record = SessionRecord(owner_sub="user-a")
+    assert record.agent_state
+    assert len(record.agent_state) == 3
+    assert record.agent_state == {
+        "product_id": None,
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(agent_factory=factory)
+    request = _strandsmirror_request(agent_state=record.agent_state)
+    assert request.agent_state is record.agent_state
+    runner.run(request)
+    assert factory.calls[0]["state"] is record.agent_state
+    # Real build_agent (fake strands.Agent) keeps the seeded dict by identity...
+    monkeypatch.setattr("strands.Agent", FakeAgent)
+    FakeAgent.instances.clear()
+    ledger = CountingLedger(0.05)
+    _strandsmirror_build_agent(ledger, state=record.agent_state)
+    assert FakeAgent.instances[-1].kwargs["state"] is record.agent_state
+    # ...while a falsy empty dict falls back to the default lock dict.
+    empty_state = {}
+    _strandsmirror_build_agent(ledger, state=empty_state)
+    fallback = FakeAgent.instances[-1].kwargs["state"]
+    assert fallback == {
+        "product_id": None,
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    assert fallback is not empty_state
+
+
+def _strandsmirror_tool_context(request):
+    return SimpleNamespace(
+        invocation_state=request.invocation_state,
+        agent=SimpleNamespace(state=StrandsMirrorDictState(request.agent_state)),
+    )
+
+
+def test_strandsmirror_supplement_010_lock_persists_same_session_and_overwrites():
+    stack = chatmirror_stack()
+    chatmirror_seed_full(stack.client)
+    entry_states = []
+    call_count = {"n": 0}
+
+    def during(request):
+        entry_states.append(copy.deepcopy(dict(request.agent_state)))
+        call_count["n"] += 1
+        if call_count["n"] == 1:
+            message = commit_order(
+                _strandsmirror_tool_context(request),
+                OrderCommit(
+                    store="libre_store",
+                    product_id="fone-xyz",
+                    coupon_code="PRIMEIRA30",
+                ),
+            )
+            assert message == (
+                "Committed order: fone-xyz from libre_store with coupon PRIMEIRA30"
+            )
+        else:
+            commit_order(
+                _strandsmirror_tool_context(request),
+                OrderCommit(
+                    store="mara_stores", product_id="fone-abc", coupon_code=None
+                ),
+            )
+
+    stack.runner.during_turn = during
+    first = stack.client.post(
+        "/chat", json={"message": "first lock turn"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert first.status_code == 200, first.text
+    session_id = first.json()["session_id"]
+    record = stack.session_store.get(session_id)
+    assert record.agent_state == {
+        "product_id": "fone-xyz",
+        "locked_store": "libre_store",
+        "coupon_code": "PRIMEIRA30",
+    }
+    second = stack.client.post(
+        "/chat",
+        json={"session_id": session_id, "message": "second lock turn"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert second.status_code == 200, second.text
+    assert entry_states[0] == {
+        "product_id": None,
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    # Lock committed in turn 1 is visible at turn 2 runner entry (same session).
+    assert entry_states[1] == {
+        "product_id": "fone-xyz",
+        "locked_store": "libre_store",
+        "coupon_code": "PRIMEIRA30",
+    }
+    assert stack.runner.requests[1].agent_state is record.agent_state
+    assert record.agent_state == {
+        "product_id": "fone-abc",
+        "locked_store": "mara_stores",
+        "coupon_code": None,
+    }
+    assert [entry["role"] for entry in record.history] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+
+
+def test_strandsmirror_supplement_011_clear_lock_keeps_history_and_settings():
+    stack = chatmirror_stack()
+    chatmirror_seed_full(stack.client)
+    entry_states = []
+    call_count = {"n": 0}
+
+    def during(request):
+        entry_states.append(copy.deepcopy(dict(request.agent_state)))
+        call_count["n"] += 1
+        if call_count["n"] == 1:
+            commit_order(
+                _strandsmirror_tool_context(request),
+                OrderCommit(
+                    store="libre_store",
+                    product_id="fone-xyz",
+                    coupon_code="PRIMEIRA30",
+                ),
+            )
+        elif call_count["n"] == 2:
+            cleared = clear_product_lock(_strandsmirror_tool_context(request))
+            assert cleared == "Product lock cleared."
+
+    stack.runner.during_turn = during
+    first = stack.client.post(
+        "/chat", json={"message": "lock turn"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert first.status_code == 200, first.text
+    session_id = first.json()["session_id"]
+    record = stack.session_store.get(session_id)
+    history_before_clear = copy.deepcopy(record.history)
+    second = stack.client.post(
+        "/chat",
+        json={"session_id": session_id, "message": "clear turn"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert second.status_code == 200, second.text
+    assert record.agent_state == {
+        "product_id": None,
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    # History from before the clear is preserved verbatim (only appended to).
+    assert record.history[: len(history_before_clear)] == history_before_clear
+    assert [entry["role"] for entry in record.history] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    third = stack.client.post(
+        "/chat",
+        json={"session_id": session_id, "message": "after clear"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert third.status_code == 200, third.text
+    assert entry_states[2] == {
+        "product_id": None,
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    # Settings are re-read fresh on the next task: postal still available.
+    request3 = stack.runner.requests[-1]
+    assert request3.invocation_state["user_postal_code"] == "01310-000"
+    assert request3.invocation_state["shipping_method"] == "standard"
+    assert request3.invocation_state["customer_profile"] == {
+        "first_purchase": ["libre_store"]
+    }
+    assert stack.runner.remaining_at_entry[-1] == pytest.approx(0.05)
+    assert stack.settings_store.get("user-a").postal_code == "01310-000"

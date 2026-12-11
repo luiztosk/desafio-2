@@ -84,34 +84,60 @@ open-ended investigations longer than one slice.
 
 ## 3. Spawning procedure (coordinator)
 
+> **Proven path (empirical, 2026-12-11 — recorded in `.kilo/AGENTS.md`
+> §5.4.2, incl. failure-mode table F1–F6 and the spawn evidence
+> snapshot).** After ~10 coordinator spawns the sequence that worked
+> 8/8 was: `list` → start with a **single-field branch-only task**
+> `[{"branchName": "slice/<topic>"}]` (all other top-level fields
+> `null`) → `list` again for the new session id → `action: "prompt"`
+> with the full self-contained brief → `list` again and confirm
+> `activity: "busy"` before reporting success. Steps 1–5 below remain
+> the binding rules; this note aligns their mechanics with what
+> actually survived this environment.
+
 1. `agent_manager` with `action: "list"` first — read section/worktree/
    session ids from the result; never invent ids, never edit
    `.kilo/agent-manager.json` by hand.
-2. Start one worktree session per slice: mode `worktree`, `baseBranch`
-   = `main` (or the explicit base), `branchName` = `slice/<topic>`,
-   and **`agent: gauntlet_main` set explicitly in the task** — never
-   rely on the workspace default happening to be the principal
-   (human instruction 2026-12-11; `.kilo/AGENTS.md` §5.3/§5.4.1 has the
-   exact `agent_manager{}` shapes). **Known quirk (2026-12-11):**
+2. Start one worktree session per slice: mode `worktree`,
+   `versions: false`, `branchName` = `slice/<topic>` (or
+   `docs/<topic>` for docs-only slices), `baseBranch` = `main` (or the
+   explicit base). **Required intent: `agent: gauntlet_main` set
+   explicitly in the task** — never rely on the workspace default
+   happening to be the principal (human instruction 2026-12-11;
+   `.kilo/AGENTS.md` §5.3/§5.4.1 has the exact `agent_manager{}` shapes,
+   §5.4.2 the empirical record). **Known quirk (2026-12-11):**
    multi-field task objects had their nested keys corrupted
-   (`prompt` → `prompt_uint`) and were rejected; the verified-working
-   path is a branch-only prepared session (try carrying `agent` with
-   `branchName`; verify the card shows `gauntlet_main`) followed
-   immediately by a `prompt` action with the full brief.
+   (`prompt` → `prompt_uint`, and `name`/`branchName` likewise;
+   `{prompt, name, branchName, baseBranch}`, `{prompt, name}`, and
+   `{agent, branchName}` were all rejected with "Each task must include
+   prompt, name, or branchName"). Do not retry multi-field blindly:
+   the proven workaround is the single-field branch-only prepared
+   session above, followed immediately by a `prompt` action with the
+   full brief. **Caveat, stated honestly:** with a branch-only start
+   the session inherits the workspace `default_agent` (`gauntlet_main`
+   in this repo's `kilo.json`) rather than an explicit `agent` field —
+   try carrying `agent` with `branchName` first, and verify the card /
+   early behavior shows `gauntlet_main` before trusting the session;
+   a wrong-agent session is stopped and re-spawned, never briefed.
 3. The prompt must be self-contained: role (`gauntlet_main`), docs to
    read, expected base commit, scope guards (forbidden paths, the other
    in-flight branches to avoid), gauntlet sequence and human-gate rule,
    hard constraints, exit criteria, and the delivery authorization
    scope for that slice (commit branch + push branch + open PR; never
    `main`; never merge — or explicitly no PR if not authorized).
-4. Verify with `list` that `activity` turns `busy`. `idle` with zero
-   additions shortly after an accepted prompt means the turn never
-   started — suspect model/default settings on that session (check the
-   card) before re-prompting.
+4. Verify with `list` that `activity` turns `busy` before reporting
+   success. `idle` with zero additions shortly after an accepted prompt
+   means the turn never started — suspect model/default settings on
+   that session (check the card); fix the settings and recreate the
+   session rather than re-prompting (observed on the first 4.4
+   session; §5.4.2 F2).
 5. Model selection: omit `model`/`provider`/`variant` so the session
-   inherits the current turn's configuration. Specify a model only on
-   explicit human request, chosen via `agent_manager_models` search —
-   never guessed, never changed just because work is fanned out.
+   inherits the current turn's configuration (every successful
+   2026-12-11 spawn did this). Specify a model only on explicit human
+   request, chosen via `agent_manager_models` search — never guessed,
+   never changed just because work is fanned out; note a picked
+   model/variant needs an initial prompt in the start call to persist,
+   which the branch-only start does not carry (§5.4.2).
 
 ## 4. While sessions run (coordinator)
 

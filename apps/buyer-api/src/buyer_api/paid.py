@@ -73,6 +73,15 @@ class SellerTransport(Protocol):
     ) -> TransportResponse: ...
 
 
+def _dict_json_body(response: Any) -> dict[str, Any] | None:
+    """Response JSON body when it is a dict; ``None`` otherwise/on error."""
+    try:
+        body = response.json()
+    except Exception:  # noqa: BLE001  (non-JSON body -> None; status decides)
+        return None
+    return body if isinstance(body, dict) else None
+
+
 class HttpxSellerTransport:
     """Production transport over ``httpx`` (lazy import, cached client)."""
 
@@ -98,13 +107,10 @@ class HttpxSellerTransport:
         response = self._http_client().request(
             method, path, params=params, json=json_body, headers=headers
         )
-        try:
-            body = response.json()
-        except Exception:  # noqa: BLE001  (non-JSON body -> None; status decides)
-            body = None
+        json_body = _dict_json_body(response)
         return TransportResponse(
             status_code=response.status_code,
-            json_body=body if isinstance(body, dict) else None,
+            json_body=json_body,
             headers=dict(response.headers),
         )
 
@@ -212,19 +218,24 @@ def shipping_request(inp: ShippingQuoteInput) -> TransportRequest:
 def _normalize_entry(entry: Any) -> dict[str, Any]:
     """Map one accepts entry (dict or lib object) to the canonical dict."""
     if isinstance(entry, dict):
-        get = entry.get
-        pay_to = get("pay_to") or get("payTo")
-        timeout = get("max_timeout_seconds", get("maxTimeoutSeconds"))
+        pay_to = entry.get("pay_to") or entry.get("payTo")
+        timeout = entry.get("max_timeout_seconds", entry.get("maxTimeoutSeconds"))
+        amount = entry.get("amount")
+        scheme = entry.get("scheme")
+        asset = entry.get("asset")
+        network = entry.get("network")
     else:
         pay_to = getattr(entry, "pay_to", None)
         timeout = getattr(entry, "max_timeout_seconds", None)
-        get = lambda key, default=None: getattr(entry, key, default)
-    amount = get("amount")
+        amount = getattr(entry, "amount", None)
+        scheme = getattr(entry, "scheme", None)
+        asset = getattr(entry, "asset", None)
+        network = getattr(entry, "network", None)
     normalized: dict[str, Any] = {
-        "scheme": get("scheme"),
+        "scheme": scheme,
         "amount": str(amount) if amount is not None else None,
-        "asset": get("asset"),
-        "network": get("network"),
+        "asset": asset,
+        "network": network,
         "pay_to": pay_to,
     }
     if timeout is not None:

@@ -52,9 +52,12 @@ BOUND_ACC_TAGS = {
     "ACC-005",
     "ACC-006",
     "ACC-007",
+    "ACC-008",
     "ACC-009",
     "ACC-010",
     "ACC-011",
+    "ACC-012",
+    "ACC-013",
     "ACC-014",
     "ACC-016",
     "ACC-019",
@@ -82,20 +85,34 @@ BOUND_ACC_TAGS = {
     "ACC-044",
     "ACC-045",
     "ACC-047",
+    "ACC-053",
+    "ACC-054",
+    "ACC-055",
+    "ACC-056",
+    "ACC-057",
+    "ACC-058",
+    "ACC-059",
+    "ACC-060",
+    "ACC-061",
     "ACC-062",
     "ACC-065",
+    "ACC-066",
 }
 ORACLE_FEATURE = "006-oracle_commit_and_evaluation.feature"
 SELLER_FEATURE = "005-x402_seller_and_signer.feature"
 SPEND_CAP_FEATURE = "004-spend_cap.feature"
 CHECKOUT_FLOW_FEATURE = "001-checkout_flow.feature"
 STATE_CONTEXT_FEATURE = "003-state_and_context.feature"
+TASK_TURNS_FEATURE = "002-task_turns.feature"
+CHAT_ACCESS_FEATURE = "007-chat_access.feature"
 BOUND_FEATURES = {
     ORACLE_FEATURE,
     SELLER_FEATURE,
     SPEND_CAP_FEATURE,
     CHECKOUT_FLOW_FEATURE,
     STATE_CONTEXT_FEATURE,
+    TASK_TURNS_FEATURE,
+    CHAT_ACCESS_FEATURE,
 }
 SKIP_REASON = (
     "Plan 16 pilot slice (sub-slice 4.1b) scope: {acc} is not bound in this "
