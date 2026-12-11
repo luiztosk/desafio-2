@@ -5,6 +5,8 @@ one signed retry carrying BOTH proof headers, seller fake verify+settle
 once each, and the reservation settled as spend.
 """
 
+from types import SimpleNamespace
+
 import pytest
 from conftest import (
     TASK_ID,
@@ -22,6 +24,7 @@ from buyer_api.paid import (
     CartItem,
     ShippingQuoteInput,
     TransportResponse,
+    _normalize_entry,
 )
 
 
@@ -316,6 +319,29 @@ def test_unparseable_402_is_mismatch_not_sign(stack):
     assert stack.kms.calls == 0
     assert stack.recorder.count == 1
     assert stack.ledger.remaining(TASK_ID) == pytest.approx(1.00)
+
+
+# ---------------------------------------------------------------------------
+# 402 normalization: missing object attributes (Phase 0 mutant retirement)
+# ---------------------------------------------------------------------------
+def test_normalize_entry_object_missing_asset_attr():
+    # The root hardening mirror pins missing scheme/amount/network/pay_to/
+    # timeout object attrs, but no collected test fed _normalize_entry an
+    # object without ``asset`` — with the shared ``get`` lambda gone, the
+    # per-field getattr default for "asset" needs its own killing pin.
+    entry = SimpleNamespace(
+        scheme="exact",
+        amount="20000",
+        network="eip155:84532",
+        pay_to="0x" + "11" * 20,
+    )
+    assert _normalize_entry(entry) == {
+        "scheme": "exact",
+        "amount": "20000",
+        "asset": None,
+        "network": "eip155:84532",
+        "pay_to": "0x" + "11" * 20,
+    }
 
 
 # ---------------------------------------------------------------------------

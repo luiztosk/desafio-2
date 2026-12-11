@@ -1,0 +1,268 @@
+"""Buyer chat front door (Plan 24 §2, sub-slice 4.4c-a).
+
+App factory + ``POST /chat`` + ``PUT /settings``. The auth dependency is
+built inside the factory from the injected ``verify_fn`` (never the
+module-level dummy ``require_auth``); production default ``verify_fn=None``
+fails closed with 401. Auth runs before any store/ledger/runner touch.
+
+Turn flow per ``POST /chat`` (order is normative, §2.3): resolve/create
+the session (foreign ⇒ 403 generic, unknown ⇒ 404 generic, D3), take the
+per-session lock, re-read settings fresh, mint a ``task_id``, copy the
+cap into the ledger **before** the runner, build the invocation state
+(no cap key, ever), append the user message, run the injected
+``TurnRunner`` with the session record's own ``agent_state`` dict, then
+finalize: release each reported unsettled reservation via
+``BudgetGuardCore.settle_for(..., was_cancelled=True)``, append the
+assistant outcome, and release the lock (``with`` — also on runner
+exception, which propagates as 500).
+
+Importing this module never imports ``strands``: the production runner
+is injected by composition and lands in sub-slice 4.4c-b.
+"""
+
+from collections.abc import Callable
+from typing import Any, Literal
+from uuid import uuid4
+
+from fastapi import Depends, FastAPI, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from shared_python.in_memory_ledger import InMemoryLedger
+
+from .agent import invocation_state_for
+from .auth import CognitoAuthorizer
+from .hooks import BudgetGuardCore
+from .stores import (
+    AccountSettings,
+    InMemorySessionStore,
+    InMemorySettingsStore,
+    SessionRecord,
+    SessionStore,
+    SettingsStore,
+)
+from .turn_runner import TurnRequest, TurnRunner
+
+
+class ChatRequest(BaseModel):
+    session_id: str | None = None
+    message: str
+
+
+class SettingsRequest(BaseModel):
+    """Partial-merge settings body: present fields replace, absent keep.
+
+    Strict types: ``per_turn_spending_usdc`` is a JSON-number float ≥ 0
+    (D7) — a numeric string, bool, or negative value is a 422 with the
+    stored settings unchanged. ``postal_code``/``shipping_method`` may be
+    explicitly ``null`` to clear. ``customer_profile`` is a dict replace.
+    """
+
+    model_config = ConfigDict(strict=True)
+
+    postal_code: str | None = None
+    shipping_method: Literal["pickup", "standard", "express"] | None = None
+    customer_profile: dict[str, Any] = Field(default_factory=dict)
+    per_turn_spending_usdc: float = Field(default=0.0, ge=0)
+
+
+def _require_sub(claims: dict[str, Any]) -> str:
+    """Return the token ``sub`` or raise 401 (missing/empty/non-string)."""
+    sub = claims.get("sub")
+    if not isinstance(sub, str) or not sub:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing subject claim",
+        )
+    return sub
+
+
+def _resolve_session(
+    session_store: SessionStore, session_id: str | None, owner_sub: str
+) -> SessionRecord:
+    """Create (absent/null id), continue (owned), or reject (403/404).
+
+    Both rejection bodies are generic: no owner, settings, or history
+    field is ever revealed (ACC-066).
+    """
+    if session_id is None:
+        return session_store.create(owner_sub)
+    record = session_store.get(session_id)
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
+    if record.owner_sub != owner_sub:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Session not accessible"
+        )
+    return record
+
+
+def _settings_snapshot(settings_store: SettingsStore, sub: str) -> AccountSettings:
+    """Fresh per-turn settings copy; D5 defaults when unset.
+
+    The ``customer_profile`` dict is copied so a runner mutating the
+    snapshot can never mutate the stored settings.
+    """
+    stored = settings_store.get(sub)
+    if stored is None:
+        return AccountSettings()
+    return AccountSettings(
+        postal_code=stored.postal_code,
+        shipping_method=stored.shipping_method,
+        customer_profile=dict(stored.customer_profile),
+        per_turn_spending_usdc=float(stored.per_turn_spending_usdc),
+    )
+
+
+def _present_or(fields: set[str], name: str, value: Any, fallback: Any) -> Any:
+    """``value`` when ``name`` was present in the request, else ``fallback``."""
+    return value if name in fields else fallback
+
+
+def _merged_settings(
+    stored: AccountSettings | None, payload: SettingsRequest
+) -> AccountSettings:
+    """Partial merge from the stored settings (or D5 defaults) + payload."""
+    base = stored if stored is not None else AccountSettings()
+    fields = payload.model_fields_set
+    return AccountSettings(
+        postal_code=_present_or(
+            fields, "postal_code", payload.postal_code, base.postal_code
+        ),
+        shipping_method=_present_or(
+            fields, "shipping_method", payload.shipping_method, base.shipping_method
+        ),
+        customer_profile=_present_or(
+            fields,
+            "customer_profile",
+            dict(payload.customer_profile),
+            dict(base.customer_profile),
+        ),
+        per_turn_spending_usdc=_present_or(
+            fields,
+            "per_turn_spending_usdc",
+            float(payload.per_turn_spending_usdc),
+            float(base.per_turn_spending_usdc),
+        ),
+    )
+
+
+def _settings_payload(settings: AccountSettings) -> dict[str, Any]:
+    return {
+        "postal_code": settings.postal_code,
+        "shipping_method": settings.shipping_method,
+        "customer_profile": dict(settings.customer_profile),
+        "per_turn_spending_usdc": float(settings.per_turn_spending_usdc),
+    }
+
+
+def _unsettled_parts(item: Any) -> tuple[str, str]:
+    """``(tool, tool_use_id)`` from a reservation mapping or object."""
+    if isinstance(item, dict):
+        return item["tool"], item["tool_use_id"]
+    return item.tool, item.tool_use_id
+
+
+def _release_unsettled(ledger: Any, task_id: str, unsettled: list) -> None:
+    """Finalization release: settle each reported reservation cancelled."""
+    core = BudgetGuardCore(ledger)
+    for item in unsettled:
+        tool, tool_use_id = _unsettled_parts(item)
+        core.settle_for(tool, task_id, tool_use_id, success=False, was_cancelled=True)
+
+
+def _commit_payload(commit: Any) -> dict[str, Any]:
+    if isinstance(commit, dict):
+        return dict(commit)
+    return commit.model_dump()
+
+
+def _chat_response(task_id: str, session_id: str, outcome: Any) -> dict[str, Any]:
+    return {
+        "task_id": task_id,
+        "session_id": session_id,
+        "status": outcome.status,
+        "outcome": {
+            "text": outcome.text,
+            "clarification": outcome.clarification,
+            "commits": [_commit_payload(commit) for commit in outcome.commits],
+            "blocked": list(outcome.blocked),
+        },
+    }
+
+
+def create_app(
+    *,
+    verify_fn: Callable[[str], dict[str, Any]] | None = None,
+    settings_store: SettingsStore | None = None,
+    session_store: SessionStore | None = None,
+    ledger: Any = None,
+    turn_runner: TurnRunner,
+    remaining_credits: int = 1000,
+) -> FastAPI:
+    """Build the buyer chat app around injected seams (no implicit LLM)."""
+    resolved_settings: SettingsStore = (
+        settings_store if settings_store is not None else InMemorySettingsStore()
+    )
+    resolved_sessions: SessionStore = (
+        session_store if session_store is not None else InMemorySessionStore()
+    )
+    resolved_ledger = ledger if ledger is not None else InMemoryLedger()
+    authorizer = CognitoAuthorizer("", "", "", verify_fn=verify_fn)
+    # Factory-local dependency singleton (ruff B008), never module-level.
+    auth_dependency = Depends(authorizer)
+
+    app = FastAPI(title="desafio-2 buyer-api")
+
+    @app.post("/chat")
+    def chat(
+        payload: ChatRequest, claims: dict[str, Any] = auth_dependency
+    ) -> dict[str, Any]:
+        sub = _require_sub(claims)
+        record = _resolve_session(resolved_sessions, payload.session_id, sub)
+        with record.lock:
+            snapshot = _settings_snapshot(resolved_settings, sub)
+            task_id = str(uuid4())
+            resolved_ledger.set_cap(task_id, float(snapshot.per_turn_spending_usdc))
+            invocation_state = invocation_state_for(
+                user_id=sub,
+                task_id=task_id,
+                user_postal_code=snapshot.postal_code,
+                shipping_method=snapshot.shipping_method,
+                customer_profile=dict(snapshot.customer_profile),
+                remaining_credits=remaining_credits,
+            )
+            record.history.append({"role": "user", "content": payload.message})
+            request = TurnRequest(
+                message=payload.message,
+                task_id=task_id,
+                session_id=record.session_id,
+                user_id=sub,
+                invocation_state=invocation_state,
+                ledger=resolved_ledger,
+                agent_state=record.agent_state,
+                settings_snapshot=snapshot,
+            )
+            outcome = turn_runner.run(request)
+            _release_unsettled(resolved_ledger, task_id, outcome.unsettled)
+            record.history.append(
+                {
+                    "role": "assistant",
+                    "content": outcome.text,
+                    "status": outcome.status,
+                    "clarification": outcome.clarification,
+                }
+            )
+            return _chat_response(task_id, record.session_id, outcome)
+
+    @app.put("/settings")
+    def put_settings(
+        payload: SettingsRequest, claims: dict[str, Any] = auth_dependency
+    ) -> dict[str, Any]:
+        sub = _require_sub(claims)
+        stored = resolved_settings.get(sub)
+        saved = resolved_settings.save(sub, _merged_settings(stored, payload))
+        return _settings_payload(saved)
+
+    return app
