@@ -11,13 +11,14 @@ from dataclasses import dataclass, field
 
 import pytest
 from fastapi.testclient import TestClient
+from x402 import PaymentRequirements
+
 from seller_api.main import (
     InMemoryReplayStore,
     SettleResult,
     VerifyResult,
     create_app,
 )
-from x402 import PaymentRequirements
 
 TEST_SELLER = "0x" + "11" * 20
 

@@ -5,7 +5,7 @@ the three real store profiles (china_libre_mara, libre_store, mara_stores).
 Generic "Store A/B" smoke tests are retained only as smoke tests.
 """
 
-from .schemas import CaseMetadata, OrderCommit
+from .schemas import OrderCommit
 
 EXPECTED_COMMITS: dict[str, OrderCommit] = {
     "china-vs-libre-standard-01310": OrderCommit(
