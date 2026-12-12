@@ -66,13 +66,14 @@ class Challenge2Stack extends Stack {
   }
 }
 
-const app = new App({ outdir: 'cdk.out' });
+const app = new App({ outdir: process.env.CDK_OUTDIR ?? 'cdk.out' });
 new Challenge2Stack(app, 'Challenge2Stack');
 const secretsStack = new SecretsManagerStack(app, 'SecretsManagerStack');
 const cognitoStack = new CognitoStack(app, 'CognitoStack');
 const kmsStack = new KmsStack(app, 'KmsStack');
 const sellerApiStack = new SellerApiStack(app, 'SellerApiStack', {
   sellerAddressSecret: secretsStack.sellerAddressSecret,
+  cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
 });
 new BuyerApiStack(app, 'BuyerApiStack', {
   cognitoStack,
