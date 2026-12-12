@@ -1,0 +1,13 @@
+# LOCAL-ONLY web image (Plan 36 D5). Never used in production/AWS.
+# Build context is apps/web (see docker-compose.yml); this Dockerfile
+# lives in infra/local/ and is referenced from that context.
+FROM node:20-slim
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm install
+COPY . .
+
+EXPOSE 5173
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]

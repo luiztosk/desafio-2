@@ -1,0 +1,21 @@
+# LOCAL-ONLY buyer image (Plan 36 D4). Never used in production/AWS.
+FROM python:3.13-slim
+
+WORKDIR /app
+
+COPY packages/shared-python/src /app/packages/shared-python/src
+COPY apps/buyer-api/src/buyer_api /app/apps/buyer-api/src/buyer_api
+COPY infra/local/buyer_app.py /app/infra/local/buyer_app.py
+
+RUN pip install --no-cache-dir \
+    "fastapi>=0.165,<1" \
+    "strands-agents>=1.69,<2" \
+    "boto3>=1.35,<2" \
+    "x402==2.31.0" \
+    "httpx>=0.27,<1" \
+    "pydantic>=2.10,<3"
+
+ENV PYTHONPATH=/app/packages/shared-python/src:/app/apps/buyer-api/src:/app/infra/local
+
+EXPOSE 8000
+CMD ["uvicorn", "buyer_app:app", "--host", "0.0.0.0", "--port", "8000"]

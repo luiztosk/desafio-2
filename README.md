@@ -86,6 +86,25 @@ python -m benchmarks.run
 
 ---
 
+## Run locally (Docker, LOCAL-ONLY)
+
+The local stack under `infra/local/` boots DynamoDB Local, the seller API,
+the buyer API, and the web dev server with dummy local credentials and
+in-process fakes (no Sepolia money movement, no LLM):
+
+```bash
+docker compose -f infra/local/docker-compose.yml up -d dynamodb-local seller-api buyer-api web
+docker compose -f infra/local/docker-compose.yml run --rm init   # create tables + seed
+docker compose -f infra/local/docker-compose.yml down            # teardown
+```
+
+Then run the Plan 36 D8 curl smoke (`docs/plans/36-local-stack.md`):
+offers on `localhost:8001`, unpaid 402, locally-faked paid resource, buyer
+chat/settings with `Bearer local-token` on `localhost:8000`, web on
+`localhost:5173`.
+
+---
+
 ## x402 (Base Sepolia)
 
 The seller exposes 3 paid routes on the **Purchases** track:

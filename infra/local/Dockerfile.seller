@@ -1,0 +1,20 @@
+# LOCAL-ONLY seller image (Plan 36 D3). Never used in production/AWS.
+FROM python:3.13-slim
+
+WORKDIR /app
+
+COPY packages/shared-python/src /app/packages/shared-python/src
+COPY packages/sim-data/src /app/packages/sim-data/src
+COPY apps/seller-api/src/seller_api /app/apps/seller-api/src/seller_api
+COPY infra/local/seller_app.py /app/infra/local/seller_app.py
+
+RUN pip install --no-cache-dir \
+    "fastapi>=0.165,<1" \
+    "uvicorn>=0.56,<1" \
+    "x402[fastapi]==2.31.0" \
+    "pydantic>=2.10,<3"
+
+ENV PYTHONPATH=/app/packages/shared-python/src:/app/packages/sim-data/src:/app/apps/seller-api/src:/app/infra/local
+
+EXPOSE 8001
+CMD ["uvicorn", "seller_app:app", "--host", "0.0.0.0", "--port", "8001"]
