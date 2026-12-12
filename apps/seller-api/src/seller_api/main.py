@@ -119,17 +119,22 @@ class CatalogSource(Protocol):
         """Return every coupon keyed by coupon code, in source order."""
 
 
-class DynamoClient(Protocol):
-    """Duck-typed low-level DynamoDB client; ``boto3.client`` satisfies it."""
+class DynamoTable(Protocol):
+    """Duck-typed resource Table; a boto3 resource ``Table`` satisfies it."""
 
-    def get_item(self, *, TableName: str, Key: dict, ConsistentRead: bool) -> dict: ...
+    def get_item(self, *, Key: dict, ConsistentRead: bool) -> dict: ...
     def scan(
         self,
         *,
-        TableName: str,
         ConsistentRead: bool,
         ExclusiveStartKey: dict | None = None,
     ) -> dict: ...
+
+
+class DynamoResource(Protocol):
+    """Duck-typed boto3 resource; ``boto3.resource("dynamodb", …)`` satisfies it."""
+
+    def Table(self, name: str) -> DynamoTable: ...
 
 
 class SimDataCatalogSource:
@@ -153,7 +158,7 @@ _SIMDATA_SOURCE = SimDataCatalogSource()
 class DynamoCatalogSource:
     """Catalog source over the seeded DynamoDB tables (Plan 34 D2/D4).
 
-    The client is injected in tests (a hand-written fake); in production it
+    The resource is injected in tests (a hand-written fake); in production it
     is built lazily on the first read, mirroring ``HttpFacilitatorAdapter``
     — importing this module or constructing the source never imports
     ``boto3``. Items arrive in native shape (Decimal numerics) and are
@@ -164,24 +169,43 @@ class DynamoCatalogSource:
 
     def __init__(
         self,
-        client: DynamoClient | None = None,
+        resource: DynamoResource | None = None,
         product_catalog_table: str = "product-catalog",
         coupons_table: str = "coupons",
     ) -> None:
-        self._client = client
-        self._product_catalog_table = product_catalog_table
-        self._coupons_table = coupons_table
+        self._resource = resource
+        self._product_catalog_table_name = product_catalog_table
+        self._coupons_table_name = coupons_table
+        self._product_table_obj: DynamoTable | None = None
+        self._coupons_table_obj: DynamoTable | None = None
 
-    def _dynamo_client(self) -> DynamoClient:
-        if self._client is None:
+    def _dynamo_resource(self) -> DynamoResource:
+        if self._resource is None:
             import boto3
 
-            self._client = boto3.client("dynamodb")
-        return self._client
+            self._resource = boto3.resource(
+                "dynamodb",
+                region_name=os.getenv("AWS_REGION") or None,
+                endpoint_url=os.getenv("DYNAMODB_ENDPOINT_URL") or None,
+            )
+        return self._resource
+
+    def _product_table(self) -> DynamoTable:
+        if self._product_table_obj is None:
+            self._product_table_obj = self._dynamo_resource().Table(
+                self._product_catalog_table_name
+            )
+        return self._product_table_obj
+
+    def _coupons_table(self) -> DynamoTable:
+        if self._coupons_table_obj is None:
+            self._coupons_table_obj = self._dynamo_resource().Table(
+                self._coupons_table_name
+            )
+        return self._coupons_table_obj
 
     def get_product(self, product_id: str) -> dict | None:
-        response = self._dynamo_client().get_item(
-            TableName=self._product_catalog_table,
+        response = self._product_table().get_item(
             Key={"product_id": product_id},
             ConsistentRead=True,
         )
@@ -202,12 +226,11 @@ class DynamoCatalogSource:
         exclusive_start_key: dict | None = None
         while True:
             scan_kwargs: dict[str, Any] = {
-                "TableName": self._coupons_table,
                 "ConsistentRead": True,
             }
             if exclusive_start_key is not None:
                 scan_kwargs["ExclusiveStartKey"] = exclusive_start_key
-            response = self._dynamo_client().scan(**scan_kwargs)
+            response = self._coupons_table().scan(**scan_kwargs)
             items.extend(response.get("Items", []))
             exclusive_start_key = response.get("LastEvaluatedKey")
             if not exclusive_start_key:
@@ -646,14 +669,14 @@ def _resolve_table_name(table: str | None, env_var: str, default: str) -> str:
 
 def _build_catalog_source(
     catalog_backend: str | None,
-    dynamo_client: DynamoClient | None,
+    dynamo_resource: DynamoResource | None,
     product_catalog_table: str | None,
     coupons_table: str | None,
 ) -> CatalogSource:
     resolved_backend = _resolve_catalog_backend(catalog_backend)
-    if dynamo_client is not None and resolved_backend != "dynamo":
+    if dynamo_resource is not None and resolved_backend != "dynamo":
         raise ValueError(
-            "dynamo_client requires the dynamo catalog backend "
+            "dynamo_resource requires the dynamo catalog backend "
             f"(resolved backend: {resolved_backend})"
         )
     resolved_product_catalog_table = _resolve_table_name(
@@ -665,7 +688,7 @@ def _build_catalog_source(
     if resolved_backend != "dynamo":
         return _SIMDATA_SOURCE
     return DynamoCatalogSource(
-        dynamo_client, resolved_product_catalog_table, resolved_coupons_table
+        dynamo_resource, resolved_product_catalog_table, resolved_coupons_table
     )
 
 
@@ -676,7 +699,7 @@ def create_app(
     replay_store: ReplayStore | None = None,
     facilitator_url: str | None = None,
     catalog_backend: str | None = None,
-    dynamo_client: DynamoClient | None = None,
+    dynamo_resource: DynamoResource | None = None,
     product_catalog_table: str | None = None,
     coupons_table: str | None = None,
 ) -> FastAPI:
@@ -694,7 +717,7 @@ def create_app(
         replay_store if replay_store is not None else InMemoryReplayStore()
     )
     catalog_source = _build_catalog_source(
-        catalog_backend, dynamo_client, product_catalog_table, coupons_table
+        catalog_backend, dynamo_resource, product_catalog_table, coupons_table
     )
 
     app = FastAPI(title="desafio-2 seller-api", version="0.1.0")
