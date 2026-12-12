@@ -30,9 +30,15 @@ class FakeFacilitator:
     verify_valid: bool = True
     verify_requirements: PaymentRequirements | None = None
     verify_exc: Exception | None = None
+    verify_none_result: bool = False
     settle_success: bool = True
     settle_header: str | None = None
     settle_exc: Exception | None = None
+    settle_none_result: bool = False
+    invalid_reason: str | None = None
+    invalid_message: str | None = None
+    error_reason: str | None = None
+    error_message: str | None = None
     verify_calls: list[tuple[str, PaymentRequirements]] = field(default_factory=list)
     settle_calls: list[tuple[str, PaymentRequirements]] = field(default_factory=list)
 
@@ -40,25 +46,39 @@ class FakeFacilitator:
         self.verify_calls.append((payload, requirements))
         if self.verify_exc is not None:
             raise self.verify_exc
+        if self.verify_none_result:
+            return None
         returned = (
             self.verify_requirements
             if self.verify_requirements is not None
             else requirements
         )
+        # Explicit scripted reasons win verbatim regardless of the valid
+        # flag; unset fields keep the legacy defaults byte-for-byte.
+        invalid_reason = self.invalid_reason
+        if invalid_reason is None and not self.verify_valid:
+            invalid_reason = "forged_proof"
         return VerifyResult(
             is_valid=self.verify_valid,
             requirements=returned,
-            invalid_reason=None if self.verify_valid else "forged_proof",
+            invalid_reason=invalid_reason,
+            invalid_message=self.invalid_message,
         )
 
     def settle(self, payload: str, requirements: PaymentRequirements) -> SettleResult:
         self.settle_calls.append((payload, requirements))
         if self.settle_exc is not None:
             raise self.settle_exc
+        if self.settle_none_result:
+            return None
+        error_reason = self.error_reason
+        if error_reason is None and not self.settle_success:
+            error_reason = "settle_failed"
         return SettleResult(
             success=self.settle_success,
             response_header=self.settle_header if self.settle_success else None,
-            error_reason=None if self.settle_success else "settle_failed",
+            error_reason=error_reason,
+            error_message=self.error_message,
         )
 
 

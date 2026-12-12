@@ -15,6 +15,7 @@ lives in the production adapter / remote facilitator (hybrid, D1).
 """
 
 import hashlib
+import logging
 import os
 import time
 from collections.abc import Callable
@@ -45,6 +46,8 @@ from sim_data.postal_code_distance import (
     SHIPPING_BASE,
     SHIPPING_COST_PER_KM,
 )
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Configuration (env / Secrets Manager in prod; defaults for local smoke tests)
@@ -642,6 +645,29 @@ def _requirements_match(
     )
 
 
+def _gate_log_extra(
+    route_name: str,
+    gate_event: str,
+    invalid_reason: str | None = None,
+    invalid_message: str | None = None,
+    error_reason: str | None = None,
+    error_message: str | None = None,
+    exc: Exception | None = None,
+) -> dict[str, Any]:
+    extra: dict[str, Any] = {
+        "route_name": route_name,
+        "gate_event": gate_event,
+        "invalid_reason": invalid_reason,
+        "invalid_message": invalid_message,
+        "error_reason": error_reason,
+        "error_message": error_message,
+    }
+    if exc is not None:
+        extra["exc_type"] = type(exc).__name__
+        extra["exc_message"] = str(exc)
+    return extra
+
+
 def _check_payment(
     route_name: str,
     request: Request,
@@ -658,13 +684,55 @@ def _check_payment(
         return _x402_response(route_name, seller_address)
     try:
         result = facilitator.verify(proof, expected)
-    except Exception:  # noqa: BLE001  (fail closed: any facilitator error is unpaid, ACC-063)
+    except Exception as exc:  # noqa: BLE001  (fail closed: any facilitator error is unpaid, ACC-063)
+        logger.warning(
+            "payment gate verify exception route_name=%s gate_event=%s exc_type=%s exc_message=%s",
+            route_name,
+            "verify_exception",
+            type(exc).__name__,
+            str(exc),
+            extra=_gate_log_extra(route_name, "verify_exception", exc=exc),
+        )
         return _x402_response(route_name, seller_address)
-    if (
-        result is None
-        or not result.is_valid
-        or not _requirements_match(result.requirements, expected)
-    ):
+    if result is None:
+        logger.warning(
+            "payment gate verify rejected route_name=%s gate_event=%s invalid_reason=%s invalid_message=%s",
+            route_name,
+            "verify_no_result",
+            None,
+            None,
+            extra=_gate_log_extra(route_name, "verify_no_result"),
+        )
+        return _x402_response(route_name, seller_address)
+    if not result.is_valid:
+        logger.warning(
+            "payment gate verify rejected route_name=%s gate_event=%s invalid_reason=%s invalid_message=%s",
+            route_name,
+            "verify_invalid",
+            result.invalid_reason,
+            result.invalid_message,
+            extra=_gate_log_extra(
+                route_name,
+                "verify_invalid",
+                invalid_reason=result.invalid_reason,
+                invalid_message=result.invalid_message,
+            ),
+        )
+        return _x402_response(route_name, seller_address)
+    if not _requirements_match(result.requirements, expected):
+        logger.warning(
+            "payment gate verify rejected route_name=%s gate_event=%s invalid_reason=%s invalid_message=%s",
+            route_name,
+            "verify_requirements_mismatch",
+            result.invalid_reason,
+            result.invalid_message,
+            extra=_gate_log_extra(
+                route_name,
+                "verify_requirements_mismatch",
+                invalid_reason=result.invalid_reason,
+                invalid_message=result.invalid_message,
+            ),
+        )
         return _x402_response(route_name, seller_address)
     return proof, expected
 
@@ -678,9 +746,40 @@ def _settle_or_402(
 ) -> SettleResult | JSONResponse:
     try:
         result = facilitator.settle(proof, expected)
-    except Exception:  # noqa: BLE001  (fail closed: no settle, no resource, §2.3 step 4)
+    except Exception as exc:  # noqa: BLE001  (fail closed: no settle, no resource, §2.3 step 4)
+        logger.warning(
+            "payment gate settle exception route_name=%s gate_event=%s exc_type=%s exc_message=%s",
+            route_name,
+            "settle_exception",
+            type(exc).__name__,
+            str(exc),
+            extra=_gate_log_extra(route_name, "settle_exception", exc=exc),
+        )
         return _x402_response(route_name, seller_address)
-    if result is None or not result.success:
+    if result is None:
+        logger.warning(
+            "payment gate settle rejected route_name=%s gate_event=%s error_reason=%s error_message=%s",
+            route_name,
+            "settle_no_result",
+            None,
+            None,
+            extra=_gate_log_extra(route_name, "settle_no_result"),
+        )
+        return _x402_response(route_name, seller_address)
+    if not result.success:
+        logger.warning(
+            "payment gate settle rejected route_name=%s gate_event=%s error_reason=%s error_message=%s",
+            route_name,
+            "settle_failed",
+            result.error_reason,
+            result.error_message,
+            extra=_gate_log_extra(
+                route_name,
+                "settle_failed",
+                error_reason=result.error_reason,
+                error_message=result.error_message,
+            ),
+        )
         return _x402_response(route_name, seller_address)
     return result
 
