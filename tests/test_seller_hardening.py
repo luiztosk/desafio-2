@@ -9,6 +9,7 @@ requirements) are pinned with direct calls. No network is contacted.
 """
 
 import hashlib
+import logging
 from dataclasses import dataclass, field
 from decimal import Decimal
 from types import SimpleNamespace
@@ -23,6 +24,8 @@ from x402 import (
     VerifyResponse,
 )
 from x402.http import (
+    DEFAULT_FACILITATOR_URL,
+    FacilitatorConfig,
     decode_payment_response_header,
     encode_payment_signature_header,
 )
@@ -1804,3 +1807,277 @@ def test_requirements_match_extra_leg_refuses_any_non_exact_extra(extra):
         extra={"name": "USDC", "version": "2"},
     )
     assert _requirements_match(exact, expected) is True
+
+
+# ---------------------------------------------------------------------------
+# Plan 42 root mirror (M*): CDP selection precedence + partial-env fail
+# closed + sentinel absence. Reuses FakeSyncClient above via a recording
+# factory harness; no second fake class is introduced. Mutants killed here:
+# and->or on both-set, CDP-vs-FACILITATOR_URL flip, explicit-arg flip,
+# raise->fallback, dict->url-only config, eager construction, and
+# error-message value interpolation.
+# ---------------------------------------------------------------------------
+_CDP_ID = "sentinel-hardening-id-41ac"
+_CDP_SECRET = "sentinel-hardening-secret-41ac"
+
+
+def _cdp_env(monkeypatch, key_id=None, key_secret=None, facilitator_url=None):
+    values = {
+        "CDP_API_KEY_ID": key_id,
+        "CDP_API_KEY_SECRET": key_secret,
+        "FACILITATOR_URL": facilitator_url,
+    }
+    for name, value in values.items():
+        monkeypatch.delenv(name, raising=False)
+        if value is not None:
+            monkeypatch.setenv(name, value)
+
+
+def _selection_harness():
+    seen = SimpleNamespace(
+        config={
+            "url": "https://api.cdp.coinbase.com/platform/v2/x402",
+            "create_headers": None,
+        },
+        cdp_calls=[],
+        header_calls=[],
+        http_seen=[],
+        exc=None,
+    )
+
+    def _headers(*args, **kwargs):
+        seen.header_calls.append((args, kwargs))
+        return {}
+
+    def _cdp_factory():
+        seen.cdp_calls.append(True)
+        if seen.exc is not None:
+            raise seen.exc
+        return seen.config
+
+    def _http_factory(config):
+        client = FakeSyncClient(config)
+        seen.http_seen.append((config, client))
+        return client
+
+    seen.config["create_headers"] = _headers
+    seen.cdp_factory = _cdp_factory
+    seen.http_factory = _http_factory
+    return seen
+
+
+def _selection_adapter(seen, **kwargs):
+    return HttpFacilitatorAdapter(
+        cdp_config_factory=seen.cdp_factory,
+        http_client_factory=seen.http_factory,
+        **kwargs,
+    )
+
+
+def test_cdp_both_set_dict_identity_lazy_and_cached(monkeypatch):
+    _cdp_env(monkeypatch, key_id=_CDP_ID, key_secret=_CDP_SECRET)
+    seen = _selection_harness()
+    adapter = _selection_adapter(seen)
+    assert seen.cdp_calls == [] and seen.http_seen == []
+
+    assert adapter.verify(_encoded(), REQUIREMENTS).is_valid is True
+    assert adapter.settle(_encoded(), REQUIREMENTS).success is True
+
+    assert len(seen.cdp_calls) == 1
+    assert len(seen.http_seen) == 1
+    assert seen.http_seen[0][0] is seen.config
+    assert seen.http_seen[0][0]["create_headers"] is seen.config["create_headers"]
+    assert seen.header_calls == []
+    assert len(seen.http_seen[0][1].verify_calls) == 1
+    assert len(seen.http_seen[0][1].settle_calls) == 1
+
+
+def test_cdp_beats_facilitator_url_env(monkeypatch):
+    _cdp_env(
+        monkeypatch,
+        key_id=_CDP_ID,
+        key_secret=_CDP_SECRET,
+        facilitator_url="http://env-facilitator.example",
+    )
+    seen = _selection_harness()
+    adapter = _selection_adapter(seen)
+    assert adapter._url == "http://env-facilitator.example"
+
+    assert adapter.verify(_encoded(), REQUIREMENTS).is_valid is True
+
+    assert len(seen.cdp_calls) == 1
+    assert seen.http_seen[0][0] is seen.config
+
+
+def test_explicit_url_beats_cdp_env_and_empty_arg_does_not(monkeypatch):
+    _cdp_env(monkeypatch, key_id=_CDP_ID, key_secret=_CDP_SECRET)
+    seen = _selection_harness()
+    explicit = _selection_adapter(
+        seen, facilitator_url="http://explicit.example"
+    )
+
+    assert explicit.verify(_encoded(), REQUIREMENTS).is_valid is True
+
+    assert seen.cdp_calls == []
+    assert isinstance(seen.http_seen[0][0], FacilitatorConfig)
+    assert seen.http_seen[0][0].url == "http://explicit.example"
+
+    seen_empty = _selection_harness()
+    empty = _selection_adapter(seen_empty, facilitator_url="")
+
+    assert empty.verify(_encoded(), REQUIREMENTS).is_valid is True
+
+    assert len(seen_empty.cdp_calls) == 1
+    assert seen_empty.http_seen[0][0] is seen_empty.config
+
+
+@pytest.mark.parametrize(
+    ("facilitator_url", "expected_url"),
+    [
+        ("http://env-facilitator.example", "http://env-facilitator.example"),
+        (None, DEFAULT_FACILITATOR_URL),
+    ],
+)
+def test_cdp_absent_uses_env_url_then_lib_default(
+    monkeypatch, facilitator_url, expected_url
+):
+    _cdp_env(monkeypatch, facilitator_url=facilitator_url)
+    seen = _selection_harness()
+    adapter = _selection_adapter(seen)
+    assert adapter._url == expected_url
+
+    assert adapter.verify(_encoded(), REQUIREMENTS).is_valid is True
+
+    assert seen.cdp_calls == []
+    assert isinstance(seen.http_seen[0][0], FacilitatorConfig)
+    assert seen.http_seen[0][0].url == expected_url
+
+
+@pytest.mark.parametrize(
+    ("key_id", "key_secret"),
+    [("   ", "   "), ("\t", "  "), ("", ""), (None, None)],
+)
+def test_cdp_whitespace_only_treated_absent(monkeypatch, key_id, key_secret):
+    _cdp_env(
+        monkeypatch,
+        key_id=key_id,
+        key_secret=key_secret,
+        facilitator_url="http://env-facilitator.example",
+    )
+    seen = _selection_harness()
+    adapter = _selection_adapter(seen)
+
+    assert adapter.verify(_encoded(), REQUIREMENTS).is_valid is True
+
+    assert seen.cdp_calls == []
+    assert seen.http_seen[0][0].url == "http://env-facilitator.example"
+
+
+@pytest.mark.parametrize(
+    ("key_id", "key_secret"),
+    [(_CDP_ID, _CDP_SECRET), (_CDP_ID, None), (None, _CDP_SECRET)],
+)
+def test_injected_client_bypasses_cdp_env_and_factories(
+    monkeypatch, key_id, key_secret
+):
+    _cdp_env(monkeypatch, key_id=key_id, key_secret=key_secret)
+    seen = _selection_harness()
+    injected = FakeSyncClient()
+    adapter = _selection_adapter(seen, client=injected)
+
+    assert adapter.verify(_encoded(), REQUIREMENTS).is_valid is True
+    assert adapter.settle(_encoded(), REQUIREMENTS).success is True
+
+    assert seen.cdp_calls == [] and seen.http_seen == []
+    assert len(injected.verify_calls) == 1
+    assert len(injected.settle_calls) == 1
+
+
+_PARTIAL_HARDENING_CASES = [
+    (_CDP_ID, None),
+    (None, _CDP_SECRET),
+    (_CDP_ID, "   "),
+    ("   ", _CDP_SECRET),
+]
+
+
+@pytest.mark.parametrize(("key_id", "key_secret"), _PARTIAL_HARDENING_CASES)
+def test_partial_cdp_env_raises_names_only_no_fallback(
+    monkeypatch, caplog, key_id, key_secret
+):
+    _cdp_env(
+        monkeypatch,
+        key_id=key_id,
+        key_secret=key_secret,
+        facilitator_url="http://env-facilitator.example",
+    )
+    seen = _selection_harness()
+    adapter = _selection_adapter(seen)
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(ValueError) as excinfo:
+        adapter.verify(_encoded(), REQUIREMENTS)
+
+    message = str(excinfo.value)
+    assert message == (
+        "CDP_API_KEY_ID and CDP_API_KEY_SECRET must both be set "
+        "(or both unset)"
+    )
+    assert "CDP_API_KEY_ID" in message
+    assert "CDP_API_KEY_SECRET" in message
+    assert _CDP_ID not in message
+    assert _CDP_SECRET not in message
+    assert _CDP_ID not in repr(adapter)
+    assert _CDP_SECRET not in repr(adapter)
+    assert _CDP_ID not in caplog.text
+    assert _CDP_SECRET not in caplog.text
+    assert seen.cdp_calls == [] and seen.http_seen == []
+    for value in vars(adapter).values():
+        assert value != _CDP_ID
+        assert value != _CDP_SECRET
+        assert value is not seen.config
+
+
+@pytest.mark.parametrize(("key_id", "key_secret"), _PARTIAL_HARDENING_CASES)
+def test_partial_cdp_env_create_app_offers_up_paid_402(
+    monkeypatch, key_id, key_secret
+):
+    _cdp_env(
+        monkeypatch,
+        key_id=key_id,
+        key_secret=key_secret,
+        facilitator_url="http://env-facilitator.example",
+    )
+    client = TestClient(create_app(seller_address=TEST_SELLER))
+
+    offers = client.get("/offers")
+    assert offers.status_code == 200
+    assert offers.json()["seller"] == TEST_SELLER
+
+    accepted = payment_requirements_for("aggregator_coupons", TEST_SELLER)
+    paid = client.get(
+        AGGREGATOR, headers={"X-PAYMENT": _encoded(accepted=accepted)}
+    )
+
+    assert_402_without_resource(paid)
+    assert paid.json()["accepts"][0]["amount"] == "10000"
+    assert _CDP_ID not in paid.text
+    assert _CDP_SECRET not in paid.text
+
+
+def test_cdp_factory_exception_propagates_without_sentinel(monkeypatch, caplog):
+    _cdp_env(monkeypatch, key_id=_CDP_ID, key_secret=_CDP_SECRET)
+    seen = _selection_harness()
+    seen.exc = RuntimeError("cdp factory failed")
+    adapter = _selection_adapter(seen)
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(
+        RuntimeError, match="cdp factory failed"
+    ):
+        adapter.verify(_encoded(), REQUIREMENTS)
+
+    assert _CDP_ID not in caplog.text
+    assert _CDP_SECRET not in caplog.text
+    for value in vars(adapter).values():
+        assert value != _CDP_ID
+        assert value != _CDP_SECRET
+        assert value is not seen.config
