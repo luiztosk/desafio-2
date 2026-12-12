@@ -1,9 +1,11 @@
 # 38 — x402.org facilitator as live facilitator for Base Sepolia (investigation)
 
 > **Status: INVESTIGATION COMPLETE — verdict GO-WITH-WIRING (not GO as-is,
-> not NO-GO).** Awaiting human gate on the wiring decisions in §7 before any
-> follow-up slice is coded. This document is the only deliverable of this
-> slice: no production code, no settlement attempt, no wallet handling.
+> not NO-GO).** Human decisions D1–D5 recorded 2026-12-12 (§7); the
+> wiring follow-up slice may now be specified — no wiring is authorized
+> by this document itself. This document remains the only deliverable of
+> this investigation slice: no production code, no settlement attempt, no
+> wallet handling.
 > Authority: ADR 0005 (pinned gates are the only truth; frozen human
 > acceptance before coding), ADR 0003 (KMS signer seam, no raw private
 > keys; signer refuses before signing), ADR 0001 (oracle sole price truth),
@@ -435,7 +437,35 @@ test for the CF7c typo), DER→v derivation vectors for option (b).
    via seller logs — fail-closed is correct behaviour, not a pass.
 5. Replay check: re-send the same signed retry → seller 402 (replay
    store), no second settle.
-## 7. Human decisions required before wiring (recommendation-first)
+## 7. Human decisions (recorded 2026-12-12) + original recommendations
+
+> **Recorded 2026-12-12** (human answers given in the main coordinator
+> session, relayed verbatim-adjacent; all five recommendations below were
+> **accepted as written** — decision labels quoted from the human's
+> answers):
+>
+> - **D1 — DECIDED: "Script-local EIP-712 signer (Recommended)"** —
+>   script-local env-key signer for the smoke-proof wiring slice (key
+>   only in human-local `.env` at runtime, never repo/tests), recorded
+>   ADR 0003/Plan 35-D5 deviation scoped to the manual testnet script;
+>   KMS EIP-712 production signer is follow-on.
+> - **D2 — DECIDED: "Contract constant + freeze delta (Recommended)"** —
+>   wire asset =
+>   `0x036CbD53842c5426634e7929541eC2318f3dCF7e` + freeze delta for the
+>   ACC-026/032 `"USDC"` pin in the wiring slice.
+> - **D3 — DECIDED: "Seller emits extra (Recommended)"** — seller emits
+>   `extra={"name":"USDC","version":"2"}` single-sourced with the asset
+>   constant; buyer refuses accepts missing it before signing.
+> - **D4 — DECIDED: "Cheapest route only (Recommended)"** — first settle
+>   proof = `aggregator_coupons` 0.01 only.
+> - **D5 — DECIDED: "Append names now"** — the wiring slice appends the
+>   §5.3 env NAMES (empty values, no secrets ever) to `.env.example`
+>   (the dedupe note for the doubled `SELLER_ADDRESS` in the human's
+>   other project applies to their copy, not ours).
+>
+> The wiring slice is now unblocked for specifier work on D1–D5 as
+> recorded; no other decision in §6 changes. Original recommendation
+> text follows verbatim for the record:
 
 - **D1 — Signer path.** *Recommend:* (a) script-local EIP-712 signer for
   the smoke-proof slice, (b) KMS EIP-712 as the follow-on production
@@ -538,7 +568,8 @@ verdict: GO-WITH-WIRING — facilitator live+keyless+exact/84532 probed;
   B1 buyer payload shape, B2 asset literal, B3 missing domain extra each
   probed as blockers; C6 supplied USDC address corrected (CF7c→CF7e)
 loops: 0
-pending: human gate on D1-D5 (§7) before any wiring slice is specified
+pending: D1-D5 DECIDED by human 2026-12-12 (§7 recorded block); ACC-026/032
+  freeze delta (D2) and wiring slice specification are the next steps
 risks: testnet-only; settle execution inferred until §6.3 runbook;
   frozen asset pin; ADR 0003 deviation needed for option (a)
 ```
