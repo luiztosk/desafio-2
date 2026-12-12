@@ -109,17 +109,139 @@ class _UnknownReference(ValueError):
     """A cart/store/postal reference absent from the catalog data (422)."""
 
 
-def _catalog_subtotal(cart: Any) -> float:
+class CatalogSource(Protocol):
+    """Read seam for catalog/coupon data (Plan 34 D2)."""
+
+    def get_product(self, product_id: str) -> dict | None:
+        """Return the sim-data-shaped product record, or None when absent."""
+
+    def list_coupons(self) -> dict[str, dict]:
+        """Return every coupon keyed by coupon code, in source order."""
+
+
+class DynamoClient(Protocol):
+    """Duck-typed low-level DynamoDB client; ``boto3.client`` satisfies it."""
+
+    def get_item(self, *, TableName: str, Key: dict, ConsistentRead: bool) -> dict: ...
+    def scan(
+        self,
+        *,
+        TableName: str,
+        ConsistentRead: bool,
+        ExclusiveStartKey: dict | None = None,
+    ) -> dict: ...
+
+
+class SimDataCatalogSource:
+    """Default source reading the module globals on every call (D6).
+
+    Reads go through the ``CATALOG``/``COUPON_DB`` globals per call (never a
+    construction-time snapshot), so mutations of those dicts stay visible
+    to already-built apps exactly as under the legacy direct reads.
+    """
+
+    def get_product(self, product_id: str) -> dict | None:
+        return CATALOG.get(product_id)
+
+    def list_coupons(self) -> dict[str, dict]:
+        return COUPON_DB
+
+
+_SIMDATA_SOURCE = SimDataCatalogSource()
+
+
+class DynamoCatalogSource:
+    """Catalog source over the seeded DynamoDB tables (Plan 34 D2/D4).
+
+    The client is injected in tests (a hand-written fake); in production it
+    is built lazily on the first read, mirroring ``HttpFacilitatorAdapter``
+    — importing this module or constructing the source never imports
+    ``boto3``. Items arrive in native shape (Decimal numerics) and are
+    normalized here, the single Decimal-to-float site, into the plain
+    dicts the legacy helpers already consume. Coupons are returned in
+    ``coupon_code`` ascending order (D3); scan order is undefined.
+    """
+
+    def __init__(
+        self,
+        client: DynamoClient | None = None,
+        product_catalog_table: str = "product-catalog",
+        coupons_table: str = "coupons",
+    ) -> None:
+        self._client = client
+        self._product_catalog_table = product_catalog_table
+        self._coupons_table = coupons_table
+
+    def _dynamo_client(self) -> DynamoClient:
+        if self._client is None:
+            import boto3
+
+            self._client = boto3.client("dynamodb")
+        return self._client
+
+    def get_product(self, product_id: str) -> dict | None:
+        response = self._dynamo_client().get_item(
+            TableName=self._product_catalog_table,
+            Key={"product_id": product_id},
+            ConsistentRead=True,
+        )
+        item = response.get("Item")
+        if item is None:
+            return None
+        return {
+            "name": item["name"],
+            "brand": item["brand"],
+            "price_brl": float(item["price_brl"]),
+            "weight_kg": float(item["weight_kg"]),
+            "category": item["category"],
+            "stores": item["stores"],
+        }
+
+    def list_coupons(self) -> dict[str, dict]:
+        items: list[dict] = []
+        exclusive_start_key: dict | None = None
+        while True:
+            scan_kwargs: dict[str, Any] = {
+                "TableName": self._coupons_table,
+                "ConsistentRead": True,
+            }
+            if exclusive_start_key is not None:
+                scan_kwargs["ExclusiveStartKey"] = exclusive_start_key
+            response = self._dynamo_client().scan(**scan_kwargs)
+            items.extend(response.get("Items", []))
+            exclusive_start_key = response.get("LastEvaluatedKey")
+            if not exclusive_start_key:
+                break
+        coupons: dict[str, dict] = {}
+        for item in sorted(items, key=lambda entry: entry["coupon_code"]):
+            coupons[item["coupon_code"]] = {
+                "store": item["store"],
+                "discount_pct": float(item["discount_pct"]),
+                "first_purchase_only": item["first_purchase_only"],
+                "min_total_brl": float(item["min_total_brl"]),
+                "category": item.get("category"),
+            }
+        return coupons
+
+
+def _resolve_source(source: CatalogSource | None) -> CatalogSource:
+    return source if source is not None else _SIMDATA_SOURCE
+
+
+def _catalog_subtotal(cart: Any, source: CatalogSource | None = None) -> float:
     """Pre-discount cart subtotal from sim_data catalog prices, round2.
 
     Empty cart -> 0.0. Unknown product (or non-list cart) -> 422 signal.
     """
     if not isinstance(cart, list):
         raise _UnknownReference("cart must be a list of items")
+    resolved = _resolve_source(source)
     subtotal = 0.0
     for item in cart:
         product_id = item.get("product_id") if isinstance(item, dict) else None
-        product = CATALOG.get(product_id) if isinstance(product_id, str) else None
+        product = (
+            resolved.get_product(product_id) if isinstance(product_id, str) else None
+        )
         if product is None:
             raise _UnknownReference(f"unknown product_id: {product_id}")
         subtotal += float(product["price_brl"]) * int(item.get("qty", 1))
@@ -134,9 +256,12 @@ def _effective_limit(raw_limit: Any) -> int:
     return max(0, min(requested, AGGREGATOR_LIMIT_CAP))
 
 
-def _aggregator_items(product_id: Any, raw_limit: Any) -> list[dict[str, Any]]:
-    """§2.6: all coupons, or those for the product's stores, in COUPON_DB
-    insertion order. Unknown product -> empty list (still a paid 200)."""
+def _aggregator_items(
+    product_id: Any, raw_limit: Any, source: CatalogSource | None = None
+) -> list[dict[str, Any]]:
+    """§2.6: all coupons, or those for the product's stores, in source
+    order. Unknown product -> empty list (still a paid 200)."""
+    resolved = _resolve_source(source)
     items = [
         {
             "store": coupon["store"],
@@ -145,10 +270,10 @@ def _aggregator_items(product_id: Any, raw_limit: Any) -> list[dict[str, Any]]:
             "valid_until": VALID_UNTIL,
             "first_purchase_only": coupon["first_purchase_only"],
         }
-        for code, coupon in COUPON_DB.items()
+        for code, coupon in resolved.list_coupons().items()
     ]
     if product_id is not None:
-        product = CATALOG.get(product_id)
+        product = resolved.get_product(product_id)
         if product is None:
             return []
         allowed_stores = set(product["stores"])
@@ -156,11 +281,15 @@ def _aggregator_items(product_id: Any, raw_limit: Any) -> list[dict[str, Any]]:
     return items[: _effective_limit(raw_limit)]
 
 
-def _category_matches(coupon_category: Any, cart: list) -> bool:
+def _category_matches(
+    coupon_category: Any, cart: list, source: CatalogSource | None = None
+) -> bool:
     if coupon_category is None:
         return True
+    resolved = _resolve_source(source)
     return all(
-        CATALOG[item["product_id"]]["category"] == coupon_category for item in cart
+        resolved.get_product(item["product_id"])["category"] == coupon_category
+        for item in cart
     )
 
 
@@ -170,12 +299,13 @@ def _coupon_eligible(
     subtotal: float,
     cart: list,
     first_purchase_stores: Any,
+    source: CatalogSource | None = None,
 ) -> bool:
     if coupon["store"] != store:
         return False
     if subtotal < float(coupon["min_total_brl"]):
         return False
-    if not _category_matches(coupon.get("category"), cart):
+    if not _category_matches(coupon.get("category"), cart, source=source):
         return False
     return not (
         coupon["first_purchase_only"] and store not in (first_purchase_stores or [])
@@ -183,29 +313,45 @@ def _coupon_eligible(
 
 
 def _select_best_coupon(
-    store: str, subtotal: float, cart: list, first_purchase_stores: Any
+    store: str,
+    subtotal: float,
+    cart: list,
+    first_purchase_stores: Any,
+    source: CatalogSource | None = None,
 ) -> tuple[str | None, dict | None]:
-    """Highest discount_pct wins; ties keep COUPON_DB insertion order
+    """Highest discount_pct wins; ties keep the source mapping order
     (strict ``>`` replacement, never a sort — Plan 18 §2.4)."""
+    resolved = _resolve_source(source)
     best_code: str | None = None
     best_coupon: dict | None = None
-    for code, coupon in COUPON_DB.items():
-        if not _coupon_eligible(coupon, store, subtotal, cart, first_purchase_stores):
+    for code, coupon in resolved.list_coupons().items():
+        if not _coupon_eligible(
+            coupon, store, subtotal, cart, first_purchase_stores, source=resolved
+        ):
             continue
         if best_coupon is None or coupon["discount_pct"] > best_coupon["discount_pct"]:
             best_code, best_coupon = code, coupon
     return best_code, best_coupon
 
 
-def _applicable_resource(body: dict) -> dict[str, Any]:
+def _applicable_resource(
+    body: dict, source: CatalogSource | None = None
+) -> dict[str, Any]:
     store = body.get("store", "")
     cart = body.get("cart", [])
     profile = body.get("customer_profile") or {}
     first_purchase = (
         profile.get("first_purchase", []) if isinstance(profile, dict) else []
     )
-    subtotal = _catalog_subtotal(cart)
-    code, coupon = _select_best_coupon(store, subtotal, cart, first_purchase)
+    subtotal = _catalog_subtotal(cart, source=source)
+    if source is None or isinstance(source, SimDataCatalogSource):
+        # Legacy 4-argument call shape on the sim-data path (D6): spies and
+        # direct callers bound to the old signature keep working untouched.
+        code, coupon = _select_best_coupon(store, subtotal, cart, first_purchase)
+    else:
+        code, coupon = _select_best_coupon(
+            store, subtotal, cart, first_purchase, source=source
+        )
     if coupon is None:
         return {
             "best_coupon": None,
@@ -239,10 +385,12 @@ def _shipping_cost(store: str, postal_code: str, subtotal: float) -> float:
     )
 
 
-def _shipping_resource(body: dict) -> dict[str, Any]:
+def _shipping_resource(
+    body: dict, source: CatalogSource | None = None
+) -> dict[str, Any]:
     store = body.get("store", "")
     postal_code = body.get("postal_code", "")
-    subtotal = _catalog_subtotal(body.get("cart", []))
+    subtotal = _catalog_subtotal(body.get("cart", []), source=source)
     cost = _shipping_cost(store, postal_code, subtotal)
     return {
         "store": store,
@@ -477,12 +625,60 @@ def _paid_response(resource: dict[str, Any], settled: SettleResult) -> JSONRespo
 # ---------------------------------------------------------------------------
 # App factory: construction-injection seam for tests (fakes, no env hacks).
 # ---------------------------------------------------------------------------
+def _resolve_catalog_backend(catalog_backend: str | None) -> str:
+    resolved = (
+        catalog_backend
+        if catalog_backend is not None
+        else (os.getenv("SELLER_CATALOG_BACKEND") or "simdata")
+    )
+    if resolved not in ("simdata", "dynamo"):
+        raise ValueError(
+            f"unknown catalog backend: {resolved} (expected 'simdata' or 'dynamo')"
+        )
+    return resolved
+
+
+def _resolve_table_name(table: str | None, env_var: str, default: str) -> str:
+    if table is not None:
+        return table
+    return os.getenv(env_var) or default
+
+
+def _build_catalog_source(
+    catalog_backend: str | None,
+    dynamo_client: DynamoClient | None,
+    product_catalog_table: str | None,
+    coupons_table: str | None,
+) -> CatalogSource:
+    resolved_backend = _resolve_catalog_backend(catalog_backend)
+    if dynamo_client is not None and resolved_backend != "dynamo":
+        raise ValueError(
+            "dynamo_client requires the dynamo catalog backend "
+            f"(resolved backend: {resolved_backend})"
+        )
+    resolved_product_catalog_table = _resolve_table_name(
+        product_catalog_table, "DYNAMODB_PRODUCT_CATALOG_TABLE", "product-catalog"
+    )
+    resolved_coupons_table = _resolve_table_name(
+        coupons_table, "DYNAMODB_COUPONS_TABLE", "coupons"
+    )
+    if resolved_backend != "dynamo":
+        return _SIMDATA_SOURCE
+    return DynamoCatalogSource(
+        dynamo_client, resolved_product_catalog_table, resolved_coupons_table
+    )
+
+
 def create_app(
     *,
     seller_address: str | None = None,
     facilitator: FacilitatorPort | None = None,
     replay_store: ReplayStore | None = None,
     facilitator_url: str | None = None,
+    catalog_backend: str | None = None,
+    dynamo_client: DynamoClient | None = None,
+    product_catalog_table: str | None = None,
+    coupons_table: str | None = None,
 ) -> FastAPI:
     resolved_seller = (
         seller_address
@@ -496,6 +692,9 @@ def create_app(
     )
     resolved_store: ReplayStore = (
         replay_store if replay_store is not None else InMemoryReplayStore()
+    )
+    catalog_source = _build_catalog_source(
+        catalog_backend, dynamo_client, product_catalog_table, coupons_table
     )
 
     app = FastAPI(title="desafio-2 seller-api", version="0.1.0")
@@ -533,6 +732,7 @@ def create_app(
             "coupons": _aggregator_items(
                 request.query_params.get("product_id"),
                 request.query_params.get("limit"),
+                source=catalog_source,
             )
         }
         settled = _settle_or_402(
@@ -556,7 +756,7 @@ def create_app(
         proof, expected = gate
         body = await request.json()
         try:
-            resource = _applicable_resource(body)
+            resource = _applicable_resource(body, source=catalog_source)
         except ValueError as exc:  # unknown product -> 422, never priced at 0
             return _unprocessable(str(exc))
         settled = _settle_or_402(
@@ -584,7 +784,7 @@ def create_app(
         proof, expected = gate
         body = await request.json()
         try:
-            resource = _shipping_resource(body)
+            resource = _shipping_resource(body, source=catalog_source)
         except ValueError as exc:  # unknown store/postal/product -> 422
             return _unprocessable(str(exc))
         settled = _settle_or_402(
