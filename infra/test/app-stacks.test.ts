@@ -9,11 +9,11 @@ import { SellerApiStack } from '../src/stacks/seller-api';
 import { BuyerApiStack } from '../src/stacks/buyer-api';
 import { WebStack } from '../src/stacks/web';
 
-// Pinned synth placeholder image (Plan 31 D2/D6): the exact string the
-// shared Fargate helper puts in every API container until the infra-local
-// Dockerfile lands. A silent swap fails the image assertions below.
-const PLACEHOLDER_IMAGE =
-  'public.ecr.aws/amazonlinux/amazonlinux:2023-minimal';
+// Production images are built from the repo-root Docker context at
+// synth (Plan 45 D1): the container Image is an intrinsic Fn::Sub to
+// the bootstrap container-assets repository with a content-hash tag
+// (lib 2.279.0 shape — no per-stack ECR repository resource; probed in
+// cdk.out + *.assets.json at synth).
 
 // One App wired exactly as main.ts wires the six new stacks. Stack modules
 // only are imported here — never main.ts, which would synth to disk.
@@ -23,6 +23,7 @@ const cognitoStack = new CognitoStack(app, 'CognitoStack');
 const kmsStack = new KmsStack(app, 'KmsStack');
 const sellerApiStack = new SellerApiStack(app, 'SellerApiStack', {
   sellerAddressSecret: secretsStack.sellerAddressSecret,
+  cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
 });
 const buyerApiStack = new BuyerApiStack(app, 'BuyerApiStack', {
   cognitoStack,
@@ -145,14 +146,94 @@ describe('seller-api stack (D6.2)', () => {
     assert.equal(listener.Properties?.Protocol, 'HTTP');
   });
 
-  it('pins the placeholder image, container name and port', () => {
+  it('pins the asset-built image (Fn::Sub container-assets intrinsic), container name and port', () => {
     const container = containerOf(template);
     assert.equal(container.Name, 'seller-api');
-    assert.equal(container.Image, PLACEHOLDER_IMAGE);
+    // Lib 2.279.0 fromAsset publishes to the bootstrap container-assets
+    // repo: zero per-stack ECR repositories (probed shape, Plan 45 D1).
+    assert.equal(countOfType(template, 'AWS::ECR::Repository'), 0);
+    assert.equal(typeof container.Image, 'object', 'Image must be an intrinsic');
+    const imageJson = JSON.stringify(container.Image);
+    assert.ok(
+      imageJson.includes('container-assets') &&
+        /[0-9a-f]{64}/.test(imageJson),
+      'Image must be the asset Fn::Sub (container-assets repo + hash tag)',
+    );
+    assert.equal(
+      JSON.stringify(template).includes('amazonlinux'),
+      false,
+      'seller template must not contain the placeholder registry image',
+    );
     assert.deepEqual(
       (container.PortMappings ?? []).map((p: any) => p.ContainerPort),
       [8080],
     );
+  });
+
+  it('pins the D4 env/secrets tables: CDP fields, dynamo catalog, zero tables, IAM', () => {
+    const container = containerOf(template);
+    const env = envMap(container);
+    assert.deepEqual(Object.keys(env).sort(), [
+      'AWS_REGION',
+      'DYNAMODB_COUPONS_TABLE',
+      'DYNAMODB_PRODUCT_CATALOG_TABLE',
+      'SELLER_CATALOG_BACKEND',
+    ]);
+    assert.equal(env.SELLER_CATALOG_BACKEND, 'dynamo');
+    assert.equal(env.DYNAMODB_PRODUCT_CATALOG_TABLE, 'product-catalog');
+    assert.equal(env.DYNAMODB_COUPONS_TABLE, 'coupons');
+    assert.ok(
+      JSON.stringify(env.AWS_REGION).includes('AWS::Region'),
+      'AWS_REGION must be the Stack region pseudo-parameter intrinsic',
+    );
+    assert.equal('SELLER_ADDRESS' in env, false);
+    assert.equal('FACILITATOR_URL' in env, false);
+
+    const secrets = secretMap(container);
+    assert.deepEqual(Object.keys(secrets).sort(), [
+      'CDP_API_KEY_ID',
+      'CDP_API_KEY_SECRET',
+      'SELLER_ADDRESS',
+    ]);
+    // Each CDP entry must import the cdp-credentials secret export AND
+    // carry its own field name (a field-swap mutant must fail).
+    for (const field of ['CDP_API_KEY_ID', 'CDP_API_KEY_SECRET']) {
+      const valueFrom = JSON.stringify(secrets[field] ?? {});
+      assert.ok(
+        valueFrom.includes('CdpCredentials'),
+        `${field} must come from the cdp-credentials secret`,
+      );
+      assert.ok(
+        valueFrom.includes(field),
+        `${field} valueFrom must carry its own JSON field name`,
+      );
+    }
+
+    // fromTableName only: no table resources in the seller template.
+    assert.equal(countOfType(template, 'AWS::DynamoDB::Table'), 0);
+    // Catalog read grants land on the task role (Plan 45 D4).
+    const policies = resourcesOfType(template, 'AWS::IAM::Policy').map(
+      ([, r]) => JSON.stringify(r.Properties?.PolicyDocument ?? {}),
+    );
+    const policyJson = policies.join('\n');
+    for (const needle of [
+      'product-catalog',
+      'coupons',
+      'dynamodb:GetItem',
+      'dynamodb:Scan',
+    ]) {
+      assert.ok(policyJson.includes(needle), `seller IAM must contain ${needle}`);
+    }
+    assert.equal('FACILITATOR_URL' in secrets, false);
+  });
+
+  it('health-checks the free /offers route with matcher 200', () => {
+    const [, targetGroup] = onlyResource(
+      template,
+      'AWS::ElasticLoadBalancingV2::TargetGroup',
+    );
+    assert.equal(targetGroup.Properties?.HealthCheckPath, '/offers');
+    assert.equal(targetGroup.Properties?.Matcher?.HttpCode, '200');
   });
 
   it('sources SELLER_ADDRESS from the secrets stack, never as env', () => {
@@ -168,9 +249,8 @@ describe('seller-api stack (D6.2)', () => {
     );
 
     const env = envMap(container);
-    // D3 seller table: zero plain env vars (SELLER_ADDRESS is secret-only,
-    // FACILITATOR_URL omitted) — exact emptiness kills extra-env mutants.
-    assert.deepEqual(Object.keys(env).sort(), []);
+    // Plan 45 D4 seller table: dynamo catalog envs only (SELLER_ADDRESS
+    // and the CDP pair are secret-only) — exact set kills extra-env mutants.
     assert.equal('SELLER_ADDRESS' in env, false);
     assert.equal('FACILITATOR_URL' in env, false);
     assert.equal('FACILITATOR_URL' in secrets, false);
@@ -288,10 +368,24 @@ describe('buyer-api stack (D6.3)', () => {
     }
   });
 
-  it('pins the D3 env table verbatim and SELLER_ADDRESS as secret only', () => {
+  it('pins the D4 env table (7 keys incl. COGNITO_*), asset image and SELLER_ADDRESS as secret only', () => {
     const container = containerOf(template);
     assert.equal(container.Name, 'buyer-api');
-    assert.equal(container.Image, PLACEHOLDER_IMAGE);
+    // Lib 2.279.0 fromAsset publishes to the bootstrap container-assets
+    // repo: zero per-stack ECR repositories (probed shape, Plan 45 D1).
+    assert.equal(countOfType(template, 'AWS::ECR::Repository'), 0);
+    assert.equal(typeof container.Image, 'object', 'Image must be an intrinsic');
+    const imageJson = JSON.stringify(container.Image);
+    assert.ok(
+      imageJson.includes('container-assets') &&
+        /[0-9a-f]{64}/.test(imageJson),
+      'Image must be the asset Fn::Sub (container-assets repo + hash tag)',
+    );
+    assert.equal(
+      JSON.stringify(template).includes('amazonlinux'),
+      false,
+      'buyer template must not contain the placeholder registry image',
+    );
     assert.deepEqual(
       (container.PortMappings ?? []).map((p: any) => p.ContainerPort),
       [8080],
@@ -299,13 +393,22 @@ describe('buyer-api stack (D6.3)', () => {
 
     const env = envMap(container);
     assert.deepEqual(Object.keys(env).sort(), [
+      'AWS_REGION',
+      'COGNITO_USER_POOL_CLIENT_ID',
+      'COGNITO_USER_POOL_ID',
+      'DYNAMODB_TASK_LEDGER_TABLE',
+      'LEDGER_BACKEND',
       'SELLER_API_URL',
-      'TASK_LEDGER_TABLE',
-      'USER_SETTINGS_TABLE',
       'X402_KMS_KEY_ID',
     ]);
-    assert.equal(env.TASK_LEDGER_TABLE, 'task-ledger');
-    assert.equal(env.USER_SETTINGS_TABLE, 'user-settings');
+    assert.equal(env.LEDGER_BACKEND, 'dynamo');
+    assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');
+    assert.equal('TASK_LEDGER_TABLE' in env, false);
+    assert.equal('USER_SETTINGS_TABLE' in env, false);
+    assert.ok(
+      JSON.stringify(env.AWS_REGION).includes('AWS::Region'),
+      'AWS_REGION must be the Stack region pseudo-parameter intrinsic',
+    );
     assert.equal(typeof env.X402_KMS_KEY_ID, 'object');
     // Source-specific export names (not generic Fn::ImportValue): a swap
     // mutant (key ARN instead of key id, or seller URL here) previously
@@ -324,6 +427,37 @@ describe('buyer-api stack (D6.3)', () => {
       ) && sellerApiUrlJson.includes('http://'),
       'SELLER_API_URL must be the seller ALB URL (Join http:// + imported LB DNS export)',
     );
+    // Cognito envs: pool id vs client id exports distinguished (a swap
+    // mutant must fail, same hardening style as the authorizer above).
+    assert.ok(
+      JSON.stringify(env.COGNITO_USER_POOL_ID).includes(
+        'CognitoStack:ExportsOutputRefUserPool',
+      ),
+      'COGNITO_USER_POOL_ID must import the user-pool id export',
+    );
+    assert.ok(
+      JSON.stringify(env.COGNITO_USER_POOL_CLIENT_ID).includes(
+        'CognitoStack:ExportsOutputRefUserPoolClient',
+      ),
+      'COGNITO_USER_POOL_CLIENT_ID must import the user-pool-client id export',
+    );
+
+    // Plan 45 D4: the buyer-payment role is the task role, and the
+    // ledger grant lands on it (grantReadWriteData action set). The
+    // role lives in KmsStack, so the attached policy synthesizes there.
+    const [, taskDef] = onlyResource(template, 'AWS::ECS::TaskDefinition');
+    assert.ok(
+      JSON.stringify(taskDef.Properties?.TaskRoleArn ?? {}).includes(
+        'KmsStack:ExportsOutputFnGetAttBuyerPaymentRole',
+      ),
+      'TaskRoleArn must reference the buyer-payment role export from KmsStack',
+    );
+    const policyJson = resourcesOfType(templates.kms, 'AWS::IAM::Policy')
+      .map(([, r]) => JSON.stringify(r.Properties?.PolicyDocument ?? {}))
+      .join('\n');
+    assert.ok(policyJson.includes('task-ledger'), 'buyer IAM must reference the ledger table');
+    assert.ok(policyJson.includes('dynamodb:PutItem'), 'buyer IAM must grant PutItem on the ledger');
+    assert.ok(policyJson.includes('dynamodb:GetItem'), 'buyer IAM must grant GetItem on the ledger');
 
     const secrets = secretMap(container);
     assert.deepEqual(Object.keys(secrets), ['SELLER_ADDRESS']);
@@ -337,6 +471,15 @@ describe('buyer-api stack (D6.3)', () => {
     assert.equal('SELLER_ADDRESS' in env, false);
   });
 
+  it('health-checks GET /chat with matcher 405 (routing layer live, no auth needed)', () => {
+    const [, targetGroup] = onlyResource(
+      template,
+      'AWS::ElasticLoadBalancingV2::TargetGroup',
+    );
+    assert.equal(targetGroup.Properties?.HealthCheckPath, '/chat');
+    assert.equal(targetGroup.Properties?.Matcher?.HttpCode, '405');
+  });
+
   it('exposes the BuyerApiUrl output', () => {
     assert.ok(template.Outputs?.BuyerApiUrl);
   });
@@ -345,7 +488,7 @@ describe('buyer-api stack (D6.3)', () => {
 describe('web stack (D6.4)', () => {
   const template = templates.web;
 
-  it('has one bucket, one distribution, one OAC and no bucket deployment', () => {
+  it('has one bucket, one distribution, one OAC and exactly one bucket deployment', () => {
     assert.equal(countOfType(template, 'AWS::S3::Bucket'), 1);
     assert.equal(countOfType(template, 'AWS::CloudFront::Distribution'), 1);
     assert.equal(
@@ -356,7 +499,7 @@ describe('web stack (D6.4)', () => {
       Object.values(template.Resources ?? {}).filter((r) =>
         r.Type.startsWith('Custom::CDKBucketDeployment'),
       ).length,
-      0,
+      1,
     );
   });
 
@@ -516,11 +659,12 @@ describe('secrets stack (D6.7)', () => {
 });
 
 describe('cross-cutting (D6.8)', () => {
-  it('no template carries secret values, /tasks routes or VPC lookup context keys', () => {
+  it('no template carries secret values, /tasks routes, placeholder image or VPC lookup context keys', () => {
     for (const [name, template] of Object.entries(templates)) {
       const json = JSON.stringify(template);
       assert.equal(json.includes('SecretString'), false, `${name}: SecretString`);
       assert.equal(json.includes('/tasks'), false, `${name}: /tasks`);
+      assert.equal(json.includes('amazonlinux'), false, `${name}: amazonlinux`);
       assert.equal(json.includes('vpc-id'), false, `${name}: vpc-id context`);
       assert.equal(
         json.includes('availability-zones'),

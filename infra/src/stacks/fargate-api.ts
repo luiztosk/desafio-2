@@ -1,10 +1,48 @@
+import * as path from 'node:path';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import { Construct } from 'constructs';
 
+// Repository root from the compiled output location (Plan 45 D1):
+// infra/dist/src/stacks/fargate-api.js -> four levels up = repo root.
+export const REPO_ROOT = path.join(__dirname, '..', '..', '..', '..');
+
+// Baseline excludes for the repo-root Docker build context (Plan 45 D1).
+// Add-only: entries may be appended, never removed. Without them the
+// synth asset hash churns on every node_modules/.venv change and the
+// staging copy swallows the whole tree.
+export const RUNTIME_ASSET_EXCLUDES: string[] = [
+  '.git',
+  '.kilo',
+  '.venv',
+  '**/node_modules',
+  'infra/node_modules',
+  'infra/cdk.out',
+  'infra/dist',
+  'mutants',
+  '**/__pycache__',
+  'apps/web/dist',
+  'apps/web/node_modules',
+  'scripts/gates/artifacts',
+  // Loop 1 (generated-tree gate poisoning): test/benchmark/doc trees are
+  // outside the Dockerfile COPY closure; staging them lets root pytest
+  // collect staged test copies from infra/cdk.out. Add-only (Plan 45 D1).
+  'tests',
+  '**/tests',
+  'scripts',
+  'features',
+  'benchmarks',
+  'docs',
+  'src',
+];
+
 export interface FargateApiProps {
   containerName: string;
+  image: ecs.ContainerImage;
+  healthCheck: { path: string; matcher: string };
+  taskRole?: iam.Role;
   environment?: { [key: string]: string };
   secrets?: { [key: string]: ecs.Secret };
 }
@@ -45,17 +83,12 @@ export function createFargateApi(
   const taskDefinition = new ecs.FargateTaskDefinition(scope, 'TaskDefinition', {
     cpu: 256,
     memoryLimitMiB: 512,
+    ...(props.taskRole ? { taskRole: props.taskRole } : {}),
   });
 
   taskDefinition.addContainer(props.containerName, {
     containerName: props.containerName,
-    // SYNTH PLACEHOLDER ONLY — MUST NOT be deployed as the application.
-    // This stock OS image stands in until the infra-local Dockerfile
-    // lands (Plan 31 D2/§5); deploying it would front a bare OS image,
-    // not the API. fromRegistry stages nothing at synth.
-    image: ecs.ContainerImage.fromRegistry(
-      'public.ecr.aws/amazonlinux/amazonlinux:2023-minimal',
-    ),
+    image: props.image,
     portMappings: [{ containerPort: 8080 }],
     ...(props.environment ? { environment: props.environment } : {}),
     ...(props.secrets ? { secrets: props.secrets } : {}),
@@ -87,6 +120,10 @@ export function createFargateApi(
   });
   listener.addTargets('ServiceTargets', {
     port: 8080,
+    healthCheck: {
+      path: props.healthCheck.path,
+      healthyHttpCodes: props.healthCheck.matcher,
+    },
     targets: [
       service.loadBalancerTarget({
         containerName: props.containerName,

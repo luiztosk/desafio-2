@@ -1,4 +1,5 @@
 import { CfnOutput, Stack, StackProps } from 'aws-cdk-lib';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
@@ -9,7 +10,7 @@ import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import { CognitoStack } from './cognito';
 import { KmsStack } from './kms';
-import { createFargateApi } from './fargate-api';
+import { createFargateApi, REPO_ROOT, RUNTIME_ASSET_EXCLUDES } from './fargate-api';
 
 export interface BuyerApiStackProps extends StackProps {
   cognitoStack: CognitoStack;
@@ -21,6 +22,8 @@ export interface BuyerApiStackProps extends StackProps {
 // Buyer API: Fargate service behind an ALB, fronted by an HTTP API with a
 // JWT authorizer bound to the Cognito pool (Plan 31 D1–D3). The landed
 // buyer contract is POST /chat + PUT /settings; no /tasks routes exist.
+// Production image built from the repo-root context (Plan 45 D1/D3);
+// env per the Plan 45 D4 table; the buyer-payment role is the task role.
 export class BuyerApiStack extends Stack {
   public readonly vpc: ec2.Vpc;
   public readonly cluster: ecs.Cluster;
@@ -38,19 +41,23 @@ export class BuyerApiStack extends Stack {
   constructor(scope: Construct, id: string, props: BuyerApiStackProps) {
     super(scope, id, props);
 
-    // SYNTH PLACEHOLDER ONLY via the shared helper — MUST NOT be deployed
-    // as the application (Plan 31 D2/§5; loud pin in fargate-api.ts).
     const api = createFargateApi(this, {
       containerName: 'buyer-api',
+      image: ecs.ContainerImage.fromAsset(REPO_ROOT, {
+        file: 'infra/runtime/buyer-api/Dockerfile',
+        exclude: RUNTIME_ASSET_EXCLUDES,
+      }),
+      healthCheck: { path: '/chat', matcher: '405' },
+      taskRole: props.kmsStack.buyerPaymentRole,
       environment: {
-        // Cross-stack generated id (Plan 31 D3).
         X402_KMS_KEY_ID: props.kmsStack.key.keyId,
-        // Future-wiring placeholders read by nothing today: literals match
-        // the code defaults byte-for-byte (Plan 31 D3, Plan 27).
-        TASK_LEDGER_TABLE: 'task-ledger',
-        USER_SETTINGS_TABLE: 'user-settings',
-        // Future-wiring placeholder read by nothing today (Plan 31 D3).
+        LEDGER_BACKEND: 'dynamo',
+        DYNAMODB_TASK_LEDGER_TABLE: 'task-ledger',
         SELLER_API_URL: props.sellerApiUrl,
+        COGNITO_USER_POOL_ID: props.cognitoStack.userPool.userPoolId,
+        COGNITO_USER_POOL_CLIENT_ID:
+          props.cognitoStack.userPoolClient.userPoolClientId,
+        AWS_REGION: Stack.of(this).region,
       },
       secrets: {
         SELLER_ADDRESS: ecs.Secret.fromSecretsManager(props.sellerAddressSecret),
@@ -62,6 +69,11 @@ export class BuyerApiStack extends Stack {
     this.service = api.service;
     this.loadBalancer = api.loadBalancer;
     this.listener = api.listener;
+
+    // Ledger reads/writes (Plan 27/32). fromTableName creates no table
+    // resource here — Challenge2Stack stays untouched.
+    dynamodb.Table.fromTableName(this, 'TaskLedgerTable', 'task-ledger')
+      .grantReadWriteData(this.taskDefinition.taskRole);
 
     this.httpApi = new apigwv2.HttpApi(this, 'HttpApi');
 
