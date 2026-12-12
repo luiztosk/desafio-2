@@ -1,9 +1,11 @@
-# Additive suppression for the documented dummy token only (Plan 44 §3.1,
-# amended loop 1).
+# Additive suppression for the documented dummy and sentinel tokens only
+# (Plan 44 §3.1, amended loop 1).
 #
 # Extends the default gitleaks rule set unchanged (defaults retained; the
-# sentinel probe in Plan 44 §6.3 is the binding proof) and adds a single
-# allowlist entry with one anchored regex and no paths field.
+# sentinel probe in Plan 44 §6.3 is the binding proof) and adds two
+# allowlist entries, each with one anchored regex and no paths field.
+# A second entry (Plan 44 §10) suppresses the two documented never-real-key
+# sentinel fixtures from Plan 42 that generic-api-key flags in full history.
 #
 # Rationale (amended §3.1): in gitleaks 8.30.1, conditions within one
 # [[allowlists]] entry are OR-ed, not AND-ed (verified empirically), so a
@@ -19,3 +21,7 @@ useDefault = true
 [[allowlists]]
 description = "Documented dummy Authorization: Bearer local-token (Plan 36 local-stack smoke steps)"
 regexes = ['''^local-token$''']
+
+[[allowlists]]
+description = "Documented never-real-key test sentinel secrets (Plan 42 seller fixtures)"
+regexes = ['''^sentinel-(cdp|hardening)-secret-[0-9a-f]+$''']

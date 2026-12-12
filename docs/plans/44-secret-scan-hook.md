@@ -180,3 +180,85 @@ loops: 0/specifier
 pending: human freezes §8; then coder implements §4 scope, runs §6 probes + full gates
 risks: §9 (config semantics, ancestry cost, --no-verify residual, scratch-tools untracked)
 ```
+
+## 10. Follow-up amendment 2026-12-12 — sentinel allowlist (SA-001…006)
+
+> **Status: FROZEN 2026-12-12 by gauntlet_main (specifier-lite inline, per coordinator brief
+> proportionality) under the human's 2026-12-12 authorization (coordinator brief: commit + push +
+> PR authorized for this slice; never `main`, never merge). Author ≠ reviewer is preserved by the
+> clean-context QA verdict on diff + raw evidence (SA-006 protocol below). This is a Plan 44
+> follow-up amendment — no new plan number, no renumbering. ACC-001…066 and SS-001…011 untouched.**
+
+**Root cause.** §5 scans a new branch's full ancestry. After PR #34 merged commit `2975040`
+(Plan 42 CDP facilitator), history contains two documented never-real-key test sentinels that the
+`generic-api-key` rule flags: `apps/seller-api/tests/test_facilitator_adapter.py:240` and
+`tests/test_seller_hardening.py:1821` (principal-verified 2026-12-12: full-history scan exit 1,
+exactly 2 `generic-api-key` findings at those lines; captured Secrets are the full quoted values,
+e.g. the `sentinel-…-secret-…` shape — fake fixtures, comments in both files say so explicitly).
+Every new-branch push therefore blocks, and sibling slices already needed disclosed `--no-verify`
+pushes. The fixtures are correct tests; the allowlist must learn their exact shape (§3.1's dummy
+handling was written before Plan 42 existed).
+
+**Decision.** Add **one** `[[allowlists]]` entry to `.gitleaks.toml` with **one** regex and **no
+`paths` field** (§3.1: conditions are OR-ed in 8.30.1, so a path+regex conjunction is
+inexpressible; a paths field would only widen suppression):
+
+```toml
+[[allowlists]]
+description = "Documented never-real-key test sentinel secrets (Plan 42 seller fixtures)"
+regexes = ['''^sentinel-(cdp|hardening)-secret-[0-9a-f]+$''']
+```
+
+Anchored both ends: leading/trailing extra characters, a different context word
+(`sentinel-other-secret-…`), an uppercase or non-hex suffix, and any non-`sentinel-` literal all
+still flag. The context alternation `(cdp|hardening)` enumerates only the two merged fixture
+contexts; the `[0-9a-f]+` suffix admits same-shape fixture variants in those contexts without
+admitting a real credential format (no real CDP secret has this English `sentinel-…-secret-…`
+shape). Rejected: exact-two-literals (brittle — the next same-shape fixture would re-block every
+push and recreate this root cause); broad `^sentinel-.*$` (would suppress the
+`sentinel-value-never-printed-…` class and any future `sentinel-` literal, wider than the two
+flagged shapes); `paths` entries (OR-ed, widening only); editing the fixtures (out of scope —
+another slice owns seller tests, and weakening test sentinels to dodge the scanner inverts §3's
+evidence order); `.gitleaksignore` fingerprints (rejected in §3.1 for the same SHA/line
+brittleness). `[extend] useDefault = true` and the `^local-token$` entry stay byte-unchanged; no
+rule is redefined or disabled.
+
+**Acceptance (QA verdicts from diff + raw evidence only).**
+
+- **SA-001** Full-history clean: `gitleaks git -c .gitleaks.toml --redact=100 --log-opts="--all" .`
+  exits 0 with no leaks found (baseline at freeze: exit 1, 2 findings, §10 root cause).
+- **SA-002** Narrow suppression: diff adds exactly the §10 entry above — one entry, one regex,
+  no `paths`/`commits`/`tags`/stop-words, defaults retained; nothing else in `.gitleaks.toml`
+  changes.
+- **SA-003** Different literals still flag under the committed config (direct scan, each variant
+  verified to flag at baseline): `sentinel-other-secret-9f27d1 assigned to a secret-named var`,
+  `sentinel-cdp-secret-9f27d1x` (trailing non-hex), `xsentinel-cdp-secret-9f27d1` (leading char),
+  and a non-sentinel generic-api-key literal (proves defaults survived).
+- **SA-004** Hook blocks synthetic: Plan 44 §6-pattern probe — scratch bare remote in an untracked
+  in-worktree dir, probe branch from the slice tip, commit with a different-literal
+  secret-shaped string → push exits 1 with the Plan 44 block message, scratch ref unchanged,
+  output redacted (no literal in transcript); probe branch/remote deleted after, probe commit
+  reachable from no branch, never pushed to origin.
+- **SA-005** Own push unaided: the delivery push of this slice's branch to origin succeeds
+  **without** `--no-verify` (exit 0) — the full-ancestry new-branch scan passes the hook itself.
+  Verified by the principal at delivery and reported in the PR; a block loops back (max 2).
+- **SA-006** Scope + QA independence: diff ⊆ {`.gitleaks.toml`, this plan}; fixtures,
+  `apps/**`, `benchmarks/**`, `infra/**`, `features/**`, `pyproject.toml`/`uv.lock` untouched;
+  full `./scripts/gates/check.sh` raw output recorded in the handoff/PR (config/docs sit outside
+  every Python gate scope per §7, so the summary must not move vs the §7 baseline posture); QA
+  renders PASS/BOUNCE from diff + SA-001…004 evidence + gates output only, never a coder summary.
+
+**Outcome (principal-verified 2026-12-12, pre-commit probes).** Binary `/usr/bin/gitleaks`, rpm
+`gitleaks-8.30.1-1.5.x86_64` (`gitleaks version` prints a packaging placeholder; the package
+identity is the pin evidence and the behavior proofs below are binding). **SA-001:** full-history
+scan exit 0 — `65 commits scanned … no leaks found` (baseline at freeze: exit 1, 2 findings).
+**SA-003:** both exact fixtures exit 0; the four different-literal variants (other-context,
+trailing-nonhex, leading-char, non-sentinel generic-api-key) each exit 1, with the literal absent
+from `--redact=100` output — the hardender-equivalent discriminators for this config-only slice
+(each variant verified flagging at baseline; cleaner pass was comment-only, architect surface is
+empty: no import/dependency file touched, diff = `.gitleaks.toml` + this plan). **SA-004:**
+scratch-remote push of the synthetic different-literal commit exits 1 (`leaks found: 1` + Plan 44
+block message), `git ls-remote scratch-probe` empty; probe branch, remote, and bare dir deleted
+afterwards, probe commit reachable from no branch, `git status --porcelain` = §10 scope only.
+**SA-005:** delivery push evidence in the PR (see handoff). **SA-006:** QA verdict + raw
+`check.sh` summary recorded in the PR/handoff.
