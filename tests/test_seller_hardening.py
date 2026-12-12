@@ -72,6 +72,10 @@ class FakeFacilitator:
     settle_header: str | None = None
     settle_exc: Exception | None = None
     settle_none_result: bool = False
+    invalid_reason: str | None = None
+    invalid_message: str | None = None
+    error_reason: str | None = None
+    error_message: str | None = None
     verify_calls: list = field(default_factory=list)
     settle_calls: list = field(default_factory=list)
 
@@ -81,8 +85,18 @@ class FakeFacilitator:
             raise self.verify_exc
         if self.verify_none_result:
             return None
+        # Explicit scripted reasons win verbatim regardless of the valid
+        # flag; unset fields keep the legacy defaults byte-for-byte.
+        invalid_reason = self.invalid_reason
+        if invalid_reason is None and not self.verify_valid:
+            invalid_reason = "forged_proof"
         if self.verify_none_requirements:
-            return VerifyResult(is_valid=True, requirements=None)
+            return VerifyResult(
+                is_valid=True,
+                requirements=None,
+                invalid_reason=invalid_reason,
+                invalid_message=self.invalid_message,
+            )
         returned = (
             self.verify_requirements
             if self.verify_requirements is not None
@@ -91,7 +105,8 @@ class FakeFacilitator:
         return VerifyResult(
             is_valid=self.verify_valid,
             requirements=returned,
-            invalid_reason=None if self.verify_valid else "forged_proof",
+            invalid_reason=invalid_reason,
+            invalid_message=self.invalid_message,
         )
 
     def settle(self, payload, requirements):
@@ -100,10 +115,14 @@ class FakeFacilitator:
             raise self.settle_exc
         if self.settle_none_result:
             return None
+        error_reason = self.error_reason
+        if error_reason is None and not self.settle_success:
+            error_reason = "settle_failed"
         return SettleResult(
             success=self.settle_success,
             response_header=self.settle_header if self.settle_success else None,
-            error_reason=None if self.settle_success else "settle_failed",
+            error_reason=error_reason,
+            error_message=self.error_message,
         )
 
 
@@ -2081,3 +2100,286 @@ def test_cdp_factory_exception_propagates_without_sentinel(monkeypatch, caplog):
         assert value != _CDP_ID
         assert value != _CDP_SECRET
         assert value is not seen.config
+
+
+# ---------------------------------------------------------------------------
+# Plan 47 §5 root mirror (M1-M7 + N2): seller gate logging mutation
+# killers over the local extended FakeFacilitator. Each leg asserts
+# exactly one WARNING record on seller_api.main with the exact
+# gate_event and verbatim reason/exc fields, proof-sentinel absence,
+# and the identical bare 402 on the wire.
+# ---------------------------------------------------------------------------
+_LOG_PROOF = "sentinel-proof-do-not-log-47"
+_LOG_PROOF_HASH = hashlib.sha256(_LOG_PROOF.encode("utf-8")).hexdigest()
+_LOG_INVALID_REASON = "sentinel_invalid_reason_47"
+_LOG_INVALID_MESSAGE = "sentinel-invalid-message-47"
+_LOG_ERROR_REASON = "sentinel_error_reason_47"
+_LOG_ERROR_MESSAGE = "sentinel-error-message-47"
+_LOG_VERIFY_EXC = "sentinel-exc-message-verify-47"
+_LOG_SETTLE_EXC = "sentinel-exc-message-settle-47"
+_LOG_REASON_FIELDS = (
+    "invalid_reason",
+    "invalid_message",
+    "error_reason",
+    "error_message",
+)
+
+
+def _log_records(caplog):
+    return [r for r in caplog.records if r.name == "seller_api.main"]
+
+
+def _single_log_record(caplog):
+    records = _log_records(caplog)
+    assert len(records) == 1
+    record = records[0]
+    assert record.name == "seller_api.main"
+    assert record.levelno == logging.WARNING
+    assert record.exc_info is None
+    return record
+
+
+def _assert_log_fields_none(record, *fields):
+    for field_name in fields:
+        assert hasattr(record, field_name)
+        assert getattr(record, field_name) is None
+
+
+def _assert_log_no_exc_keys(record):
+    assert not hasattr(record, "exc_type")
+    assert not hasattr(record, "exc_message")
+
+
+def _assert_log_proof_absent(caplog, records):
+    assert _LOG_PROOF not in caplog.text
+    assert _LOG_PROOF_HASH not in caplog.text
+    for record in records:
+        assert _LOG_PROOF not in record.getMessage()
+        assert _LOG_PROOF_HASH not in record.getMessage()
+        for value in record.__dict__.values():
+            assert _LOG_PROOF not in str(value)
+            assert _LOG_PROOF_HASH not in str(value)
+
+
+def _assert_log_wire_402(response, sentinels=()):
+    assert_402_without_resource(response)
+    body = response.json()
+    assert body["error"] == "Payment required"
+    assert len(body["accepts"]) == 1
+    assert body["accepts"][0]["amount"] == "20000"
+    assert body["extensions"] == {"seller": TEST_SELLER, "network": "eip155:84532"}
+    for sentinel in (_LOG_PROOF, *sentinels):
+        assert sentinel not in response.text
+        for header_value in response.headers.values():
+            assert sentinel not in header_value
+
+
+def test_m1_gate_log_verify_exception(caplog):
+    fake = FakeFacilitator(verify_exc=RuntimeError(_LOG_VERIFY_EXC))
+    client, fake, _store = build_client(fake)
+
+    with caplog.at_level(logging.WARNING, logger="seller_api.main"):
+        response = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+
+    _assert_log_wire_402(response, (_LOG_VERIFY_EXC,))
+    record = _single_log_record(caplog)
+    assert record.getMessage() == (
+        "payment gate verify exception route_name=shipping_quotes "
+        "gate_event=verify_exception exc_type=RuntimeError "
+        f"exc_message={_LOG_VERIFY_EXC}"
+    )
+    assert record.route_name == "shipping_quotes"
+    assert record.gate_event == "verify_exception"
+    assert record.exc_type == "RuntimeError"
+    assert record.exc_message == _LOG_VERIFY_EXC
+    _assert_log_fields_none(record, *_LOG_REASON_FIELDS)
+    _assert_log_proof_absent(caplog, [record])
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+def test_m2_gate_log_verify_no_result(caplog):
+    fake = FakeFacilitator(verify_none_result=True)
+    client, fake, _store = build_client(fake)
+
+    with caplog.at_level(logging.WARNING, logger="seller_api.main"):
+        response = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+
+    _assert_log_wire_402(response)
+    record = _single_log_record(caplog)
+    assert record.getMessage() == (
+        "payment gate verify rejected route_name=shipping_quotes "
+        "gate_event=verify_no_result invalid_reason=None invalid_message=None"
+    )
+    assert record.route_name == "shipping_quotes"
+    assert record.gate_event == "verify_no_result"
+    _assert_log_fields_none(record, *_LOG_REASON_FIELDS)
+    _assert_log_no_exc_keys(record)
+    _assert_log_proof_absent(caplog, [record])
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+def test_m3_gate_log_verify_invalid(caplog):
+    fake = FakeFacilitator(
+        verify_valid=False,
+        invalid_reason=_LOG_INVALID_REASON,
+        invalid_message=_LOG_INVALID_MESSAGE,
+    )
+    client, fake, _store = build_client(fake)
+
+    with caplog.at_level(logging.WARNING, logger="seller_api.main"):
+        response = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+
+    _assert_log_wire_402(response, (_LOG_INVALID_REASON, _LOG_INVALID_MESSAGE))
+    record = _single_log_record(caplog)
+    assert record.getMessage() == (
+        "payment gate verify rejected route_name=shipping_quotes "
+        "gate_event=verify_invalid "
+        f"invalid_reason={_LOG_INVALID_REASON} "
+        f"invalid_message={_LOG_INVALID_MESSAGE}"
+    )
+    assert record.route_name == "shipping_quotes"
+    assert record.gate_event == "verify_invalid"
+    assert record.invalid_reason == _LOG_INVALID_REASON
+    assert record.invalid_message == _LOG_INVALID_MESSAGE
+    _assert_log_fields_none(record, "error_reason", "error_message")
+    _assert_log_no_exc_keys(record)
+    _assert_log_proof_absent(caplog, [record])
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+def test_m4_gate_log_requirements_mismatch_scripted_reasons(caplog):
+    fake = FakeFacilitator(
+        verify_valid=True,
+        verify_requirements=mismatched(amount="9999"),
+        invalid_reason=_LOG_INVALID_REASON,
+        invalid_message=_LOG_INVALID_MESSAGE,
+    )
+    client, fake, _store = build_client(fake)
+
+    with caplog.at_level(logging.WARNING, logger="seller_api.main"):
+        response = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+
+    _assert_log_wire_402(response, (_LOG_INVALID_REASON, _LOG_INVALID_MESSAGE))
+    record = _single_log_record(caplog)
+    assert record.getMessage() == (
+        "payment gate verify rejected route_name=shipping_quotes "
+        "gate_event=verify_requirements_mismatch "
+        f"invalid_reason={_LOG_INVALID_REASON} "
+        f"invalid_message={_LOG_INVALID_MESSAGE}"
+    )
+    assert record.route_name == "shipping_quotes"
+    assert record.gate_event == "verify_requirements_mismatch"
+    assert record.invalid_reason == _LOG_INVALID_REASON
+    assert record.invalid_message == _LOG_INVALID_MESSAGE
+    _assert_log_fields_none(record, "error_reason", "error_message")
+    _assert_log_no_exc_keys(record)
+    _assert_log_proof_absent(caplog, [record])
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+def test_m4_gate_log_none_requirements_mismatch(caplog):
+    fake = FakeFacilitator(verify_none_requirements=True)
+    client, fake, _store = build_client(fake)
+
+    with caplog.at_level(logging.WARNING, logger="seller_api.main"):
+        response = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+
+    _assert_log_wire_402(response)
+    record = _single_log_record(caplog)
+    assert record.getMessage() == (
+        "payment gate verify rejected route_name=shipping_quotes "
+        "gate_event=verify_requirements_mismatch "
+        "invalid_reason=None invalid_message=None"
+    )
+    assert record.route_name == "shipping_quotes"
+    assert record.gate_event == "verify_requirements_mismatch"
+    _assert_log_fields_none(record, *_LOG_REASON_FIELDS)
+    _assert_log_no_exc_keys(record)
+    _assert_log_proof_absent(caplog, [record])
+    assert len(fake.verify_calls) == 1 and fake.settle_calls == []
+
+
+def test_m5_gate_log_settle_exception(caplog):
+    fake = FakeFacilitator(settle_exc=RuntimeError(_LOG_SETTLE_EXC))
+    client, fake, _store = build_client(fake)
+
+    with caplog.at_level(logging.WARNING, logger="seller_api.main"):
+        response = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+
+    _assert_log_wire_402(response, (_LOG_SETTLE_EXC,))
+    record = _single_log_record(caplog)
+    assert record.getMessage() == (
+        "payment gate settle exception route_name=shipping_quotes "
+        "gate_event=settle_exception exc_type=RuntimeError "
+        f"exc_message={_LOG_SETTLE_EXC}"
+    )
+    assert record.route_name == "shipping_quotes"
+    assert record.gate_event == "settle_exception"
+    assert record.exc_type == "RuntimeError"
+    assert record.exc_message == _LOG_SETTLE_EXC
+    _assert_log_fields_none(record, *_LOG_REASON_FIELDS)
+    _assert_log_proof_absent(caplog, [record])
+    assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
+
+
+def test_m6_gate_log_settle_no_result(caplog):
+    fake = FakeFacilitator(settle_none_result=True)
+    client, fake, _store = build_client(fake)
+
+    with caplog.at_level(logging.WARNING, logger="seller_api.main"):
+        response = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+
+    _assert_log_wire_402(response)
+    record = _single_log_record(caplog)
+    assert record.getMessage() == (
+        "payment gate settle rejected route_name=shipping_quotes "
+        "gate_event=settle_no_result error_reason=None error_message=None"
+    )
+    assert record.route_name == "shipping_quotes"
+    assert record.gate_event == "settle_no_result"
+    _assert_log_fields_none(record, *_LOG_REASON_FIELDS)
+    _assert_log_no_exc_keys(record)
+    _assert_log_proof_absent(caplog, [record])
+    assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
+
+
+def test_m7_gate_log_settle_failed(caplog):
+    fake = FakeFacilitator(
+        settle_success=False,
+        error_reason=_LOG_ERROR_REASON,
+        error_message=_LOG_ERROR_MESSAGE,
+    )
+    client, fake, _store = build_client(fake)
+
+    with caplog.at_level(logging.WARNING, logger="seller_api.main"):
+        response = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+
+    _assert_log_wire_402(response, (_LOG_ERROR_REASON, _LOG_ERROR_MESSAGE))
+    record = _single_log_record(caplog)
+    assert record.getMessage() == (
+        "payment gate settle rejected route_name=shipping_quotes "
+        "gate_event=settle_failed "
+        f"error_reason={_LOG_ERROR_REASON} error_message={_LOG_ERROR_MESSAGE}"
+    )
+    assert record.route_name == "shipping_quotes"
+    assert record.gate_event == "settle_failed"
+    assert record.error_reason == _LOG_ERROR_REASON
+    assert record.error_message == _LOG_ERROR_MESSAGE
+    _assert_log_fields_none(record, "invalid_reason", "invalid_message")
+    _assert_log_no_exc_keys(record)
+    _assert_log_proof_absent(caplog, [record])
+    assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
+
+
+def test_n2_gate_log_replay_logs_nothing(caplog):
+    client, fake, _store = build_client()
+
+    with caplog.at_level(logging.WARNING, logger="seller_api.main"):
+        first = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+        second = post_shipping(client, SHIPPING_BODY, proof=_LOG_PROOF)
+
+    assert first.status_code == 200
+    _assert_log_wire_402(second)
+    assert _log_records(caplog) == []
+    assert _LOG_PROOF not in caplog.text
+    assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
