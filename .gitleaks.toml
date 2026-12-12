@@ -1,0 +1,21 @@
+# Additive suppression for the documented dummy token only (Plan 44 §3.1,
+# amended loop 1).
+#
+# Extends the default gitleaks rule set unchanged (defaults retained; the
+# sentinel probe in Plan 44 §6.3 is the binding proof) and adds a single
+# allowlist entry with one anchored regex and no paths field.
+#
+# Rationale (amended §3.1): in gitleaks 8.30.1, conditions within one
+# [[allowlists]] entry are OR-ed, not AND-ed (verified empirically), so a
+# path+regex conjunction is inexpressible in one entry. The narrowest
+# expressible form is the anchored literal alone: the curl-auth-header
+# rule captures the bare token as its Secret (verified empirically:
+# Secret is "local-token" for the documented "Authorization: Bearer
+# local-token" lines), so ^local-token$ suppresses the exact public dummy
+# while a longer token containing it (e.g. local-token2) still flags.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented dummy Authorization: Bearer local-token (Plan 36 local-stack smoke steps)"
+regexes = ['''^local-token$''']
