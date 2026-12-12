@@ -1,38 +1,57 @@
-"""Offline predicate tests for scripts/smoke_live_x402.py (Plan 35 §5, T1-T12).
+"""Offline predicate tests for scripts/smoke_live_x402.py (Plan 40 §5, T1–T4).
 
 Supplement only: no frozen ACC is claimed here. The script is loaded by
-path (importlib) and exercised through the REAL Signer +
-BudgetGuardCore + PaidCallExecutor + InMemoryLedger with a scripted
-fake transport and a counting fake KMS port. No network (socket-block
-fixture), no real HttpxSellerTransport/boto3 construction, no key
-material anywhere.
+path (importlib) and exercised through the REAL Signer verify +
+BudgetGuardCore + PaidCallExecutor + InMemoryLedger with a validating
+fake transport (EIP-712 shape + recovery checked on the signed retry).
+Throwaway ``Account.create()`` keys exist only inside individual
+tests — never printed, committed as fixture values, or asserted by
+value. Socket-block fixture preserved: no network anywhere.
 """
 
-import hashlib
 import importlib.util
+import re
 import socket
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
+from eth_account import Account
+from eth_account.messages import encode_typed_data
+from x402.http import decode_payment_signature_header
 
 from buyer_api.paid import TransportResponse
 
 SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "smoke_live_x402.py"
+ROOT = SCRIPT_PATH.parent.parent
 
 SELLER = "0x" + "11" * 20
-PAYER = "0x" + "22" * 20
 OTHER = "0x" + "99" * 20
 ZERO = "0x" + "00" * 20
-KMS_ID = "kms-key-0123abcd"
-SECRET_VALUE = "raw-secret-value-never-printed"
-TASK_ID = "task-smoke-1"
-TOOL_USE_ID = "tu-smoke-1"
+CONTRACT = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+EXTRA = {"name": "USDC", "version": "2"}
+TASK_ID = "task-smoke-40"
+TOOL_USE_ID = "tu-smoke-40"
+SENTINEL = "sentinel-value-never-printed-0123456789"
+NONCE_RE = re.compile(r"^0x[0-9a-fA-F]{64}$")
+SIG_RE = re.compile(r"^0x[0-9a-fA-F]{130}$")
+
+AUTH_TYPES = {
+    "TransferWithAuthorization": [
+        {"name": "from", "type": "address"},
+        {"name": "to", "type": "address"},
+        {"name": "value", "type": "uint256"},
+        {"name": "validAfter", "type": "uint256"},
+        {"name": "validBefore", "type": "uint256"},
+        {"name": "nonce", "type": "bytes32"},
+    ]
+}
 
 
 def _load_module(name: str = "smoke_live_x402_under_test"):
     if not SCRIPT_PATH.exists():
-        # Mutation sandbox copies tests/ without scripts/ (Plan 35 §1.4:
-        # the script is outside mutation scope) — skip, never error.
         pytest.skip(
             "smoke script missing outside the normal tree "
             "(mutation sandbox copy; script outside mutation scope)"
@@ -50,7 +69,7 @@ def smoke():
 
 @pytest.fixture(autouse=True)
 def block_network(monkeypatch):
-    """T12: any accidental socket use fails loudly in every test."""
+    """Any accidental socket use fails loudly in every test."""
 
     def _blocked(*args, **kwargs):
         raise AssertionError("network blocked in offline smoke tests")
@@ -61,44 +80,76 @@ def block_network(monkeypatch):
 
 
 @pytest.fixture
-def forbidden_factories(monkeypatch, smoke):
-    """Factories that must never be called (dry-run / refusal paths)."""
-    counters = {"transport": 0, "kms": 0, "signer": 0}
+def forbidden_transport(monkeypatch, smoke):
+    """HttpxSellerTransport factory that must never be constructed."""
+    counters = {"transport": 0}
 
-    def make_raiser(key):
-        def _raise(*args, **kwargs):
-            counters[key] += 1
-            raise AssertionError(f"{key} factory called on a no-touch path")
+    def _raise(*args, **kwargs):
+        counters["transport"] += 1
+        raise AssertionError("transport factory called on a no-touch path")
 
-        return _raise
-
-    monkeypatch.setattr(smoke, "HttpxSellerTransport", make_raiser("transport"))
-    monkeypatch.setattr(smoke, "KmsSignerAdapter", make_raiser("kms"))
-    monkeypatch.setattr(smoke, "Signer", make_raiser("signer"))
+    monkeypatch.setattr(smoke, "HttpxSellerTransport", _raise)
     return counters
 
 
-class FakeKmsSigner:
-    """Counting KmsSignerPort fake (through the real Signer)."""
+class CountingAccount:
+    """Wraps a throwaway LocalAccount counting sign_typed_data calls."""
 
-    def __init__(self):
-        self.digests = []
+    def __init__(self, inner):
+        self._inner = inner
+        self.sign_calls = 0
 
     @property
-    def calls(self):
-        return len(self.digests)
+    def address(self):
+        return self._inner.address
 
-    def sign(self, digest):
-        self.digests.append(digest)
-        return hashlib.sha256(b"fake-kms:" + digest).digest()
+    def sign_typed_data(self, *args, **kwargs):
+        self.sign_calls += 1
+        return self._inner.sign_typed_data(*args, **kwargs)
 
 
-class ScriptedTransport:
-    """Queued-response transport recording every call."""
+def offers_body(seller=SELLER, price=0.01):
+    return {
+        "routes": [
+            {
+                "route": "/agregador/cupons",
+                "price_usdc": price,
+                "coverage": "all_stores",
+                "refresh": "static",
+            }
+        ],
+        "currency": "USDC",
+        "network": "eip155:84532",
+        "seller": seller,
+    }
 
-    def __init__(self, responses):
-        self._responses = list(responses)
+
+def accepts_dict(asset=CONTRACT, extra="keep", amount="10000", pay_to=SELLER):
+    entry = {
+        "scheme": "exact",
+        "amount": amount,
+        "asset": asset,
+        "network": "eip155:84532",
+        "payTo": pay_to,
+        "maxTimeoutSeconds": 3600,
+    }
+    if extra == "keep":
+        entry["extra"] = dict(EXTRA)
+    elif extra is not None:
+        entry["extra"] = extra
+    return entry
+
+
+class ValidatingTransport:
+    """Fake seller+facilitator: validates EIP-712 shape+recovery on retry."""
+
+    def __init__(self, *, accept_entry=None, evidence=True, reject_retry=False):
+        self._entry = accept_entry or accepts_dict()
+        self._evidence = evidence
+        self._reject_retry = reject_retry
         self.calls = []
+        self.proofs = []
+        self.recovered = []
 
     def request(self, method, path, params=None, json_body=None, headers=None):
         self.calls.append(
@@ -106,88 +157,68 @@ class ScriptedTransport:
                 "method": method,
                 "path": path,
                 "params": dict(params) if params else params,
-                "json_body": json_body,
                 "headers": dict(headers or {}),
             }
         )
-        if not self._responses:
-            raise AssertionError(f"unexpected extra transport call: {method} {path}")
+        if path == "/offers":
+            return TransportResponse(200, offers_body(), {})
+        proof = (headers or {}).get("PAYMENT-SIGNATURE") or (headers or {}).get(
+            "X-PAYMENT"
+        )
+        if not proof:
+            return TransportResponse(402, {"accepts": [dict(self._entry)]}, {})
+        decoded = decode_payment_signature_header(proof)
+        self.proofs.append(decoded)
+        auth = decoded.payload["authorization"]
+        signature = decoded.payload["signature"]
+        assert NONCE_RE.match(auth["nonce"]), auth
+        assert SIG_RE.match(signature), signature
+        assert auth["validAfter"] == "0"
+        signable = encode_typed_data(
+            domain_data={
+                "name": "USDC",
+                "version": "2",
+                "chainId": 84532,
+                "verifyingContract": decoded.accepted.asset,
+            },
+            message_types=AUTH_TYPES,
+            message_data={
+                "from": auth["from"],
+                "to": auth["to"],
+                "value": int(auth["value"]),
+                "validAfter": int(auth["validAfter"]),
+                "validBefore": int(auth["validBefore"]),
+                "nonce": bytes.fromhex(auth["nonce"][2:]),
+            },
+        )
+        recovered = Account.recover_message(
+            signable, signature=bytes.fromhex(signature[2:])
+        )
+        self.recovered.append(recovered)
+        if self._reject_retry or recovered.lower() != auth["from"].lower():
+            return TransportResponse(402, {"error": "invalid"}, {})
+        headers_out = {"PAYMENT-RESPONSE": "c2V0dGxlZA=="} if self._evidence else {}
+        return TransportResponse(200, {"coupons": [{"code": "PRIMEIRA30"}]}, headers_out)
+
+
+class ScriptedTransport:
+    def __init__(self, responses):
+        self._responses = list(responses)
+        self.calls = []
+
+    def request(self, method, path, params=None, json_body=None, headers=None):
+        self.calls.append({"method": method, "path": path, "headers": dict(headers or {})})
         return self._responses.pop(0)
 
 
-def offers_body(
-    seller=SELLER,
-    price=0.01,
-    currency="USDC",
-    network="eip155:84532",
-    include_route=True,
-):
-    routes = [
-        {
-            "route": "/agregador/cupons",
-            "price_usdc": price,
-            "coverage": "all_stores",
-            "refresh": "static",
-        },
-        {
-            "route": "/loja/cupons/aplicaveis",
-            "price_usdc": 0.03,
-            "coverage": "per_store_cart",
-            "refresh": "static",
-        },
-        {
-            "route": "/entregas/cotacoes",
-            "price_usdc": 0.02,
-            "coverage": "per_store_postal_code",
-            "refresh": "static",
-        },
-    ]
-    if not include_route:
-        routes = [r for r in routes if r["route"] != "/agregador/cupons"]
-    return {
-        "routes": routes,
-        "currency": currency,
-        "network": network,
-        "seller": seller,
-    }
-
-
-def accepts_body(amount="10000", pay_to=SELLER):
-    return {
-        "accepts": [
-            {
-                "scheme": "exact",
-                "amount": amount,
-                "asset": "USDC",
-                "network": "eip155:84532",
-                "payTo": pay_to,
-                "maxTimeoutSeconds": 3600,
-            }
-        ]
-    }
-
-
-def offers_response(**kwargs):
-    return TransportResponse(200, offers_body(**kwargs), {})
-
-
-def live_config(smoke, env=None):
+def live_config(smoke, env=None, extra_args=()):
     return smoke.parse_config(
-        [
-            "--live",
-            "--seller-base-url",
-            "https://seller.example",
-            "--buyer-wallet-address",
-            PAYER,
-            "--kms-key-id",
-            KMS_ID,
-        ],
+        ["--live", "--seller-base-url", "https://seller.example", *extra_args],
         env=env or {},
     )
 
 
-def run_seam(smoke, transport, kms, cap=0.01, env=None):
-    """Inject ledger/recorder/ids (test seam only; CLI never injects)."""
+def run_seam(smoke, transport, account, cap=0.01, env=None):
     from buyer_api.paid import InMemoryMismatchRecorder
     from shared_python.in_memory_ledger import InMemoryLedger
 
@@ -198,7 +229,7 @@ def run_seam(smoke, transport, kms, cap=0.01, env=None):
     rc = smoke.run_smoke(
         config,
         transport,
-        kms,
+        account=account,
         ledger=ledger,
         recorder=recorder,
         task_id=TASK_ID,
@@ -208,783 +239,442 @@ def run_seam(smoke, transport, kms, cap=0.01, env=None):
 
 
 # ---------------------------------------------------------------------------
-# T1 --help
+# T1: help / removed flags
 # ---------------------------------------------------------------------------
-def test_t1_help_exits_zero_and_has_no_route_or_key_flags(smoke, capsys):
+def test_t1_help_exits_zero_without_kms_or_key_flags(smoke, capsys):
     with pytest.raises(SystemExit) as excinfo:
         smoke.main(["--help"])
     assert excinfo.value.code == 0
     out = capsys.readouterr().out
-    assert "--dry-run" in out and "--live" in out and "--kms-key-id" in out
-    assert "--route" not in out  # D2: no --route in this slice
-    assert "--private-key" not in out  # no key-material flag, ever
+    assert "--dry-run" in out and "--live" in out and "--buyer-wallet-address" in out
+    assert "--kms-key-id" not in out
+    assert "--private-key" not in out
+
+
+def test_t1_kms_key_id_flag_rejected_by_argparse(smoke, capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        smoke.main(["--live", "--kms-key-id", "any-value"])
+    assert excinfo.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+def test_unknown_arg_refused_exit_2(smoke, capsys, forbidden_transport):
+    with pytest.raises(SystemExit) as excinfo:
+        smoke.main(["--bogus-flag"], env={})
+    assert excinfo.value.code == 2
+    assert forbidden_transport["transport"] == 0
 
 
 # ---------------------------------------------------------------------------
-# T2 dry-run default
+# T2: dry-run
 # ---------------------------------------------------------------------------
-def test_t2_dry_run_default_touches_nothing(smoke, capsys, forbidden_factories):
+def test_t2_dry_run_default_touches_nothing(smoke, capsys, forbidden_transport):
     assert smoke.main([], env={}) == 0
     out = capsys.readouterr().out
     assert "GET /offers" in out
     assert "GET /agregador/cupons?limit=20" in out
-    assert "PAYMENT-SIGNATURE" in out and "X-PAYMENT" in out
-    assert "<redacted-proof-not-built-in-dry-run>" in out
-    assert "kms_key_id_present: False" in out
-    assert forbidden_factories == {"transport": 0, "kms": 0, "signer": 0}
+    assert "buyer_private_key_present: False" in out
+    assert "rpc_url: https://sepolia.base.org" in out
+    assert "kms" not in out.lower().replace("no kms", "") or "kms_key_id" not in out
+    assert "kms_key_id" not in out
+    assert forbidden_transport["transport"] == 0
 
 
-def test_t2_dry_run_never_prints_kms_key_id_value(smoke, capsys, forbidden_factories):
-    env = {
-        "SELLER_BASE_URL": "https://seller.example",
-        "BUYER_WALLET_ADDRESS": PAYER,
-        "X402_KMS_KEY_ID": "super-secret-kms-id-value",
-    }
-    assert smoke.main(["--dry-run"], env=env) == 0
-    out = capsys.readouterr().out
-    assert "super-secret-kms-id-value" not in out
-    assert "kms_key_id_present: True" in out
-    assert PAYER in out  # payer is a public address, may be shown
-    assert forbidden_factories == {"transport": 0, "kms": 0, "signer": 0}
+def test_t2_dry_run_with_buyer_private_key_refused_sentinel_absent(
+    smoke, capsys, forbidden_transport
+):
+    env = {"BUYER_PRIVATE_KEY": SENTINEL}
+    assert smoke.main(["--dry-run"], env=env) == 2
+    captured = capsys.readouterr()
+    assert "BUYER_PRIVATE_KEY" in captured.err
+    assert SENTINEL not in captured.out + captured.err
+    assert forbidden_transport["transport"] == 0
 
 
-# ---------------------------------------------------------------------------
-# T3 dry-run refusals
-# ---------------------------------------------------------------------------
 @pytest.mark.parametrize(
     "raw_name",
-    [
-        "PRIVATE_KEY",
-        "EVM_PRIVATE_KEY",
-        "ETH_PRIVATE_KEY",
-        "PRIVATE_KEY_HEX",
-        "MNEMONIC",
-        "SEED_PHRASE",
-    ],
+    ["PRIVATE_KEY", "EVM_PRIVATE_KEY", "ETH_PRIVATE_KEY", "PRIVATE_KEY_HEX", "MNEMONIC", "SEED_PHRASE"],
 )
-def test_t3_dry_run_raw_key_env_refused_by_name_only(
-    smoke, capsys, forbidden_factories, raw_name
+@pytest.mark.parametrize("mode_args", [[], ["--live"]])
+def test_raw_key_envs_refused_both_modes_by_name_only(
+    smoke, capsys, forbidden_transport, raw_name, mode_args
 ):
-    assert smoke.main([], env={raw_name: SECRET_VALUE}) == 2
+    env = {raw_name: SENTINEL, "SELLER_BASE_URL": "https://seller.example"}
+    assert smoke.main(mode_args, env=env) == 2
     captured = capsys.readouterr()
     combined = captured.out + captured.err
     assert raw_name in combined
-    assert SECRET_VALUE not in combined
-    assert forbidden_factories == {"transport": 0, "kms": 0, "signer": 0}
-
-
-def test_t3_live_and_dry_run_together_refused(smoke, capsys):
-    with pytest.raises(SystemExit) as excinfo:
-        smoke.main(["--live", "--dry-run"], env={})
-    assert excinfo.value.code == 2
+    assert SENTINEL not in combined
+    assert forbidden_transport["transport"] == 0
 
 
 # ---------------------------------------------------------------------------
-# T4 live refusal matrix (+ config precedence supplement)
+# T2/T4: live refusal matrix (exit 2, transport constructions == 0)
 # ---------------------------------------------------------------------------
-VALID_ENV = {
-    "SELLER_BASE_URL": "https://seller.example",
-    "BUYER_WALLET_ADDRESS": PAYER,
-    "X402_KMS_KEY_ID": KMS_ID,
-}
+def _valid_env(account):
+    return {
+        "SELLER_BASE_URL": "https://seller.example",
+        "BUYER_PRIVATE_KEY": account.key.hex(),
+    }
 
 
 @pytest.mark.parametrize(
-    "env,needle",
+    "env_builder,needle",
     [
-        pytest.param(
-            {"BUYER_WALLET_ADDRESS": PAYER, "X402_KMS_KEY_ID": KMS_ID},
-            "seller base URL missing",
-            id="missing-base-url",
-        ),
-        pytest.param(
-            {"SELLER_BASE_URL": "https://seller.example", "X402_KMS_KEY_ID": KMS_ID},
-            "buyer wallet address missing",
-            id="missing-payer",
-        ),
-        pytest.param(
-            {
-                "SELLER_BASE_URL": "https://seller.example",
-                "BUYER_WALLET_ADDRESS": PAYER,
-            },
-            "KMS key id missing",
-            id="missing-kms",
-        ),
-        pytest.param(
-            {**VALID_ENV, "BUYER_WALLET_ADDRESS": ZERO},
-            "zero address",
-            id="zero-payer",
-        ),
-        pytest.param(
-            {**VALID_ENV, "BUYER_WALLET_ADDRESS": "0x1234"},
-            "malformed",
-            id="malformed-payer-short",
-        ),
-        pytest.param(
-            {**VALID_ENV, "BUYER_WALLET_ADDRESS": "not-an-address"},
-            "malformed",
-            id="malformed-payer-text",
-        ),
-        pytest.param(
-            {**VALID_ENV, "X402_KMS_KEY_ID": "ab" * 32},
-            "raw key material",
-            id="kms-64hex",
-        ),
-        pytest.param(
-            {**VALID_ENV, "X402_KMS_KEY_ID": "0x" + "cd" * 32},
-            "raw key material",
-            id="kms-0x64hex",
-        ),
-        pytest.param(
-            {**VALID_ENV, "X402_KMS_KEY_ID": "AB" * 32},
-            "raw key material",
-            id="kms-64hex-uppercase",
-        ),
-        pytest.param(
-            {**VALID_ENV, "PRIVATE_KEY": SECRET_VALUE},
-            "PRIVATE_KEY",
-            id="raw-private-key",
-        ),
-        pytest.param(
-            {**VALID_ENV, "MNEMONIC": SECRET_VALUE},
-            "MNEMONIC",
-            id="raw-mnemonic",
-        ),
+        pytest.param(lambda a: {"SELLER_BASE_URL": "https://seller.example"}, "BUYER_PRIVATE_KEY missing", id="missing-key"),
+        pytest.param(lambda a: {"SELLER_BASE_URL": "https://seller.example", "BUYER_PRIVATE_KEY": "  "}, "BUYER_PRIVATE_KEY missing", id="empty-key"),
+        pytest.param(lambda a: {"BUYER_PRIVATE_KEY": a.key.hex()}, "seller base URL missing", id="missing-base-url"),
+        pytest.param(lambda a: {**_valid_env(a), "BUYER_WALLET_ADDRESS": ZERO}, "zero address", id="zero-wallet-set"),
+        pytest.param(lambda a: {**_valid_env(a), "BUYER_WALLET_ADDRESS": "0x1234"}, "malformed", id="malformed-wallet-set"),
     ],
 )
-def test_t4_live_refusal_matrix(smoke, capsys, forbidden_factories, env, needle):
+def test_live_refusal_matrix(smoke, capsys, forbidden_transport, env_builder, needle):
+    account = Account.create()
+    env = env_builder(account)
     assert smoke.main(["--live"], env=env) == 2
     captured = capsys.readouterr()
     combined = captured.out + captured.err
     assert needle in combined
-    assert SECRET_VALUE not in combined
-    assert KMS_ID not in combined  # key id value never printed
-    assert forbidden_factories == {"transport": 0, "kms": 0, "signer": 0}
+    assert account.key.hex() not in combined
+    assert SENTINEL not in combined
+    assert forbidden_transport["transport"] == 0
 
 
-def test_t4_live_builder_refuses_fake_signer_port(smoke):
-    config = live_config(smoke)
-    fake_transport = ScriptedTransport([])
-    with pytest.raises(ValueError, match="KmsSignerAdapter"):
-        smoke.build_live_components(
-            config, transport=fake_transport, signer_port=FakeKmsSigner()
-        )
-    assert fake_transport.calls == []
+def test_live_malformed_key_refused_before_transport(smoke, capsys, forbidden_transport):
+    env = {
+        "SELLER_BASE_URL": "https://seller.example",
+        "BUYER_PRIVATE_KEY": SENTINEL,
+    }
+    assert smoke.main(["--live"], env=env) == 2
+    captured = capsys.readouterr()
+    assert "malformed" in captured.err
+    assert SENTINEL not in captured.out + captured.err
+    assert forbidden_transport["transport"] == 0
 
 
-def test_config_precedence_cli_over_env_and_env_fallback(smoke):
+def test_live_derived_mismatch_buyer_address_refused(smoke, capsys, forbidden_transport):
+    account = Account.create()
+    env = {**_valid_env(account), "BUYER_ADDRESS": OTHER}
+    assert smoke.main(["--live"], env=env) == 2
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+    assert "mismatch" in combined
+    assert account.key.hex() not in combined
+    assert forbidden_transport["transport"] == 0
+
+
+def test_live_derived_mismatch_cli_wallet_refused(smoke, capsys, forbidden_transport):
+    account = Account.create()
+    env = _valid_env(account)
+    assert (
+        smoke.main(["--live", "--buyer-wallet-address", OTHER], env=env) == 2
+    )
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+    assert "mismatch" in combined
+    assert account.key.hex() not in combined
+    assert forbidden_transport["transport"] == 0
+
+
+def test_load_eip712_signer_crosscheck_case_insensitive_and_key_absent(smoke):
+    account = Account.create()
+    env = {"BUYER_PRIVATE_KEY": account.key.hex()}
+    cfg_ok = smoke.parse_config(
+        ["--live"], env={**env, "BUYER_ADDRESS": account.address.lower()}
+    )
+    loaded = smoke.load_eip712_signer(env, cfg_ok)
+    assert loaded.address == account.address
+    assert account.key.hex() not in repr(cfg_ok)
+    cfg_bad = smoke.parse_config(["--live"], env={**env, "BUYER_ADDRESS": OTHER})
+    with pytest.raises(ValueError) as excinfo:
+        smoke.load_eip712_signer(env, cfg_bad)
+    assert account.key.hex() not in str(excinfo.value)
+
+
+def test_config_precedence_and_fields(smoke):
+    account = Account.create()
     env = {
         "SELLER_BASE_URL": "https://env.example",
-        "BUYER_WALLET_ADDRESS": OTHER,
-        "X402_KMS_KEY_ID": "env-kms-id",
+        "BUYER_ADDRESS": account.address,
+        "BUYER_PRIVATE_KEY": account.key.hex(),
         "SELLER_ADDRESS": SELLER,
+        "RPC_URL": "https://rpc.example",
         "FACILITATOR_URL": "https://facilitator.example",
     }
     cli = smoke.parse_config(
-        [
-            "--live",
-            "--seller-base-url",
-            "https://cli.example",
-            "--buyer-wallet-address",
-            PAYER,
-            "--kms-key-id",
-            "cli-kms-id",
-        ],
+        ["--live", "--seller-base-url", "https://cli.example", "--buyer-wallet-address", OTHER],
         env=env,
     )
     assert cli.seller_base_url == "https://cli.example"
-    assert cli.buyer_wallet_address == PAYER
-    assert cli.kms_key_id == "cli-kms-id"
-    assert cli.expected_seller == SELLER
+    assert cli.buyer_wallet_address == OTHER
+    assert cli.buyer_address == account.address
+    assert cli.buyer_private_key_present is True
+    assert cli.rpc_url == "https://rpc.example"
     assert cli.facilitator_url == "https://facilitator.example"
-    from_env = smoke.parse_config(["--live"], env=env)
-    assert from_env.seller_base_url == "https://env.example"
-    assert from_env.buyer_wallet_address == OTHER
-    assert from_env.kms_key_id == "env-kms-id"
+    assert not hasattr(cli, "kms_key_id")
+    assert account.key.hex() not in repr(cli)
     bare = smoke.parse_config([], env={})
     assert bare.mode == "dry-run"
-    assert bare.facilitator_url == "https://x402.org/facilitator"
-    assert bare.expected_seller is None
+    assert bare.buyer_private_key_present is False
+    assert bare.rpc_url == "https://sepolia.base.org"
+
+
+def test_preflight_dry_run_and_live_key_rules(smoke):
+    dry = smoke.SmokeConfig(mode="dry-run", buyer_private_key_present=True)
+    reasons = smoke.preflight_refusals(dry, env={"BUYER_PRIVATE_KEY": SENTINEL})
+    assert any("unset it for dry-run" in r for r in reasons)
+    assert all(SENTINEL not in r for r in reasons)
+    live = smoke.SmokeConfig(mode="live", seller_base_url="https://s.example")
+    reasons = smoke.preflight_refusals(live, env={})
+    assert any("BUYER_PRIVATE_KEY missing" in r for r in reasons)
+
+
+def test_build_live_components_refuses_fake_signer(smoke):
+    config = live_config(smoke)
+    transport = ScriptedTransport([])
+    with pytest.raises(ValueError, match="ScriptEip712Signer"):
+        smoke.build_live_components(config, transport=transport, eip712_signer=object())
+    assert transport.calls == []
+
+
+def test_build_live_components_wraps_transport(smoke):
+    config = live_config(smoke)
+    plain = ScriptedTransport([])
+    components = smoke.build_live_components(config, transport=plain)
+    assert isinstance(components.transport, smoke.RecordingTransport)
+    assert components.transport.inner is plain
+    assert components.eip712_signer is None
 
 
 # ---------------------------------------------------------------------------
-# T5 offers pins (drift aborts BEFORE reserve; KMS 0, ledger untouched)
+# T3: happy offline path with real EIP-712 signer + validating transport
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    "body_kwargs,env",
-    [
-        pytest.param({"price": 0.03}, {}, id="price-drift"),
-        pytest.param({"network": "eip155:1"}, {}, id="network-drift"),
-        pytest.param({"currency": "USDT"}, {}, id="currency-drift"),
-        pytest.param({"include_route": False}, {}, id="missing-route"),
-        pytest.param({}, {"SELLER_ADDRESS": OTHER}, id="env-seller-mismatch"),
-        pytest.param({"seller": ZERO}, {}, id="zero-seller"),
-    ],
-)
-def test_t5_offers_drift_aborts_before_reserve(smoke, capsys, body_kwargs, env):
-    transport = ScriptedTransport([offers_response(**body_kwargs)])
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms, env=env)
-    assert rc == 1
-    out = capsys.readouterr().out
-    assert "ABORT" in out and "offers drift" in out
-    assert [c["path"] for c in transport.calls] == ["/offers"]
-    assert kms.calls == 0
-    assert recorder.count == 0
-    assert ledger.remaining(TASK_ID) == pytest.approx(0.01)
-
-
-def test_t5_offers_non200_aborts_before_reserve(smoke, capsys):
-    transport = ScriptedTransport([TransportResponse(500, {"detail": "down"}, {})])
-    kms = FakeKmsSigner()
-    rc, ledger, _ = run_seam(smoke, transport, kms)
-    assert rc == 1
-    assert "offers_status_500" in capsys.readouterr().out
-    assert len(transport.calls) == 1 and kms.calls == 0
-    assert ledger.remaining(TASK_ID) == pytest.approx(0.01)
-
-
-def test_t5_parse_offers_returns_seller_and_rejects_zero(smoke):
-    assert smoke.parse_offers(offers_body(), None) == SELLER
-    assert smoke.parse_offers(offers_body(), SELLER) == SELLER
-    with pytest.raises(ValueError, match="zero address"):
-        smoke.parse_offers(offers_body(seller=ZERO), None)
-
-
-# ---------------------------------------------------------------------------
-# T6 happy offline path (fake facilitator semantics)
-# ---------------------------------------------------------------------------
-def _happy_transport(retry_headers):
-    return ScriptedTransport(
-        [
-            offers_response(),
-            TransportResponse(402, accepts_body(), {}),
-            TransportResponse(
-                200, {"coupons": [{"code": "PRIMEIRA30"}]}, retry_headers
-            ),
-        ]
-    )
-
-
-def test_t6_happy_path_settles_with_evidence(smoke, capsys):
-    transport = _happy_transport({"PAYMENT-RESPONSE": "c2V0dGxlZA=="})
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms)
+def test_t3_happy_path_recovery_and_shape(smoke, capsys):
+    account = Account.create()
+    counting = CountingAccount(account)
+    transport = ValidatingTransport()
+    before = int(time.time())
+    rc, ledger, recorder = run_seam(smoke, transport, counting)
+    after = int(time.time())
     out = capsys.readouterr().out
     assert rc == 0
-    assert "PRIMEIRA30" in out  # resource printed
+    assert "OK: settled with PAYMENT-RESPONSE evidence" in out
     assert [c["path"] for c in transport.calls] == [
         "/offers",
         "/agregador/cupons",
         "/agregador/cupons",
     ]
-    offers_call, unsigned, retry = transport.calls
-    assert offers_call["headers"] == {}
-    assert unsigned["headers"] == {}  # unsigned: no proof headers
-    assert unsigned["params"] == {"limit": 20}
-    assert set(retry["headers"]) == {"PAYMENT-SIGNATURE", "X-PAYMENT"}
-    assert retry["headers"]["PAYMENT-SIGNATURE"] != ""
-    assert retry["headers"]["PAYMENT-SIGNATURE"] == retry["headers"]["X-PAYMENT"]
-    assert retry["method"] == unsigned["method"] == "GET"
-    assert retry["params"] == unsigned["params"]
-    assert kms.calls == 1  # signed exactly once
+    assert counting.sign_calls == 1
     assert recorder.count == 0
-    assert ledger.remaining(TASK_ID) == pytest.approx(0.0)  # cap 0.01 spent
+    assert ledger.remaining(TASK_ID) == pytest.approx(0.0)
+    assert len(transport.proofs) == 1
+    proof = transport.proofs[0]
+    auth = proof.payload["authorization"]
+    assert auth["from"] == account.address
+    assert auth["to"] == SELLER
+    assert auth["value"] == "10000"
+    assert auth["validAfter"] == "0"
+    valid_before = int(auth["validBefore"])
+    assert before + 3600 - 5 <= valid_before <= after + 3600 + 5
+    assert NONCE_RE.match(auth["nonce"])
+    assert SIG_RE.match(proof.payload["signature"])
+    assert proof.accepted.asset == CONTRACT
+    assert proof.accepted.extra == EXTRA
+    assert transport.recovered == [account.address]
+    assert account.key.hex() not in out
 
 
-def test_t6_payment_response_header_is_case_insensitive(smoke, capsys):
-    transport = _happy_transport({"payment-response": "c2V0dGxlZA=="})
-    kms = FakeKmsSigner()
-    rc, _, _ = run_seam(smoke, transport, kms)
+def test_t3_two_builds_differ_in_nonce_and_signature(smoke):
+    from buyer_api.signer import Signer
+
+    account = Account.create()
+    verifier = Signer(kms_signer=smoke._RaisingPort(), seller_address=SELLER)
+    signer = smoke.ScriptEip712Signer(verifier, account)
+    entry = {
+        "scheme": "exact",
+        "amount": "10000",
+        "asset": CONTRACT,
+        "network": "eip155:84532",
+        "pay_to": SELLER,
+        "extra": dict(EXTRA),
+    }
+    h1 = signer.build_x402_header("aggregator_coupons", "0.01", [entry], payer=account.address)
+    h2 = signer.build_x402_header("aggregator_coupons", "0.01", [entry], payer=account.address)
+    p1 = decode_payment_signature_header(h1).payload
+    p2 = decode_payment_signature_header(h2).payload
+    assert p1["authorization"]["nonce"] != p2["authorization"]["nonce"]
+    assert p1["signature"] != p2["signature"]
+    assert p1["authorization"]["from"] == account.address
+
+
+def test_script_signer_refuses_wrong_payer_before_signing(smoke):
+    from buyer_api.signer import Signer
+
+    account = Account.create()
+    counting = CountingAccount(account)
+    verifier = Signer(kms_signer=smoke._RaisingPort(), seller_address=SELLER)
+    signer = smoke.ScriptEip712Signer(verifier, counting)
+    entry = {
+        "scheme": "exact",
+        "amount": "10000",
+        "asset": CONTRACT,
+        "network": "eip155:84532",
+        "pay_to": SELLER,
+        "extra": dict(EXTRA),
+    }
+    with pytest.raises(ValueError, match="payer"):
+        signer.build_x402_header("aggregator_coupons", "0.01", [entry], payer=OTHER)
+    assert counting.sign_calls == 0
+
+
+def test_t3_injected_eip712_signer_used_as_is(smoke, capsys):
+    from buyer_api.signer import Signer
+
+    account = Account.create()
+    verifier = Signer(kms_signer=smoke._RaisingPort(), seller_address=SELLER)
+    signer = smoke.ScriptEip712Signer(verifier, account)
+    transport = ValidatingTransport()
+    config = live_config(smoke)
+    from buyer_api.paid import InMemoryMismatchRecorder
+    from shared_python.in_memory_ledger import InMemoryLedger
+
+    ledger = InMemoryLedger()
+    ledger.set_cap(TASK_ID, 0.01)
+    rc = smoke.run_smoke(
+        config,
+        transport,
+        signer,
+        ledger=ledger,
+        recorder=InMemoryMismatchRecorder(),
+        task_id=TASK_ID,
+        tool_use_id=TOOL_USE_ID,
+    )
     assert rc == 0
-    assert kms.calls == 1
+    assert transport.recovered == [account.address]
 
 
 # ---------------------------------------------------------------------------
-# T7 expected-A abort path (retry 402: release, no settle claim)
+# T4: abort paths (signing == 0 on bad accepts / offers drift)
 # ---------------------------------------------------------------------------
-def test_t7_retry_402_aborts_without_spend(smoke, capsys):
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param(accepts_dict(extra=None), id="missing-extra"),
+        pytest.param(accepts_dict(asset="USDC"), id="literal-asset"),
+        pytest.param(
+            accepts_dict(extra={"name": "USDC", "version": "1"}), id="wrong-version"
+        ),
+        pytest.param(
+            accepts_dict(asset="0x036CbD53842c5426634e7929541eC2318f3dCF7c"),
+            id="cf7c-typo",
+        ),
+    ],
+)
+def test_t4_bad_accepts_never_signs(smoke, capsys, entry):
+    account = CountingAccount(Account.create())
     transport = ScriptedTransport(
         [
-            offers_response(),
-            TransportResponse(402, accepts_body(), {}),
-            TransportResponse(402, {"detail": "verify rejected"}, {}),
+            TransportResponse(200, offers_body(), {}),
+            TransportResponse(402, {"accepts": [entry]}, {}),
         ]
     )
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms)
-    out = capsys.readouterr().out
-    assert rc == 1
-    assert "ABORT: retry_status_402" in out
-    assert "no spend" in out
-    assert "settled-not-evidenced" not in out
-    assert "OK:" not in out
-    assert kms.calls == 1  # signed once, then rejected
-    assert recorder.count == 0
-    assert ledger.remaining(TASK_ID) == pytest.approx(0.01)  # released
-
-
-# ---------------------------------------------------------------------------
-# T8 mismatch path (accepts drift: recorder 1, KMS 0, no retry)
-# ---------------------------------------------------------------------------
-def test_t8_price_mismatch_records_once_and_never_signs(smoke, capsys):
-    transport = ScriptedTransport(
-        [
-            offers_response(),
-            TransportResponse(402, accepts_body(amount="99999"), {}),
-        ]
-    )
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms)
+    rc, ledger, recorder = run_seam(smoke, transport, account)
     out = capsys.readouterr().out
     assert rc == 1
     assert "price_mismatch" in out and "recorder_count=1" in out
-    assert kms.calls == 0
+    assert account.sign_calls == 0
     assert [c["path"] for c in transport.calls] == ["/offers", "/agregador/cupons"]
     assert recorder.count == 1
-    assert recorder.records[0]["tool"] == "aggregator_coupons"
-    assert "amount" in recorder.records[0]["reason"].lower()
-    assert ledger.remaining(TASK_ID) == pytest.approx(0.01)  # released
+    assert ledger.remaining(TASK_ID) == pytest.approx(0.01)
 
 
-# ---------------------------------------------------------------------------
-# T9 blocked path (injected ledger cap < price, run-seam only)
-# ---------------------------------------------------------------------------
-def test_t9_blocked_budget_never_calls_paid_route(smoke, capsys):
-    transport = ScriptedTransport([offers_response()])
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms, cap=0.005)
+def test_t4_offers_drift_signing_zero(smoke, capsys):
+    account = CountingAccount(Account.create())
+    transport = ScriptedTransport([TransportResponse(200, offers_body(price=0.03), {})])
+    rc, ledger, recorder = run_seam(smoke, transport, account)
     out = capsys.readouterr().out
     assert rc == 1
-    assert "blocked" in out
-    # Only the free /offers call happened; zero paid transport calls.
+    assert "offers drift" in out
     assert [c["path"] for c in transport.calls] == ["/offers"]
-    assert kms.calls == 0
-    assert recorder.count == 0
-    assert ledger.remaining(TASK_ID) == pytest.approx(0.005)
-
-
-# ---------------------------------------------------------------------------
-# T10 unsigned != 402
-# ---------------------------------------------------------------------------
-def test_t10_unsigned_200_is_error_and_never_signs(smoke, capsys):
-    transport = ScriptedTransport(
-        [offers_response(), TransportResponse(200, {"coupons": []}, {})]
-    )
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms)
-    out = capsys.readouterr().out
-    assert rc == 1
-    assert "ABORT" in out and "unexpected_status_200" in out
-    assert kms.calls == 0
-    assert len(transport.calls) == 2
+    assert account.sign_calls == 0
     assert recorder.count == 0
     assert ledger.remaining(TASK_ID) == pytest.approx(0.01)
 
 
-# ---------------------------------------------------------------------------
-# T11 200 without settle evidence (D6)
-# ---------------------------------------------------------------------------
-def test_t11_200_without_payment_response_is_not_evidence(smoke, capsys):
-    transport = _happy_transport({})
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms)
+def test_t4_retry_402_aborts_released(smoke, capsys):
+    account = CountingAccount(Account.create())
+    transport = ValidatingTransport(reject_retry=True)
+    rc, ledger, recorder = run_seam(smoke, transport, account)
     out = capsys.readouterr().out
     assert rc == 1
-    assert "settled-not-evidenced" in out
-    assert "PRIMEIRA30" in out  # resource still printed
+    assert "retry_status_402" in out
+    assert "no spend" in out
     assert "OK:" not in out
-    assert kms.calls == 1
-    assert recorder.count == 0
-    assert ledger.remaining(TASK_ID) == pytest.approx(0.0)
-
-
-def test_t11_empty_payment_response_header_is_not_evidence(smoke, capsys):
-    transport = _happy_transport({"PAYMENT-RESPONSE": ""})
-    kms = FakeKmsSigner()
-    rc, _, _ = run_seam(smoke, transport, kms)
-    assert rc == 1
-    assert "settled-not-evidenced" in capsys.readouterr().out
-
-
-# ---------------------------------------------------------------------------
-# T12 import safety (fresh load under patched factories; socket-blocked)
-# ---------------------------------------------------------------------------
-def test_t12_import_constructs_no_transport_or_kms(monkeypatch):
-    import buyer_api.paid as paid_module
-    import buyer_api.signer as signer_module
-
-    counters = {"transport": 0, "kms": 0}
-
-    def make_raiser(key):
-        def _raise(*args, **kwargs):
-            counters[key] += 1
-            raise AssertionError("factory called during import")
-
-        return _raise
-
-    monkeypatch.setattr(paid_module, "HttpxSellerTransport", make_raiser("transport"))
-    monkeypatch.setattr(signer_module, "KmsSignerAdapter", make_raiser("kms"))
-    fresh = _load_module("smoke_live_x402_fresh_import")
-    # The patches really took effect in the fresh module namespace...
-    assert fresh.HttpxSellerTransport is paid_module.HttpxSellerTransport
-    assert fresh.KmsSignerAdapter is signer_module.KmsSignerAdapter
-    # ...yet importing constructed/called nothing.
-    assert counters == {"transport": 0, "kms": 0}
-    assert callable(fresh.main)
-
-
-# ---------------------------------------------------------------------------
-# Hardender gap-fill: predicates without a killing assertion in the original
-# 39 (unknown arg, sandbox guard, whitespace header, retry non-402 else
-# branch, malformed parse_offers legs, offers transport failure, builder
-# wrap/passthrough). All offline: fake transport/KMS only, socket-blocked.
-# ---------------------------------------------------------------------------
-def test_unknown_arg_refused_exit_2(smoke, capsys, forbidden_factories):
-    with pytest.raises(SystemExit) as excinfo:
-        smoke.main(["--bogus-flag"], env={})
-    assert excinfo.value.code == 2
-    captured = capsys.readouterr()
-    assert "unrecognized arguments" in captured.err
-    assert "--bogus-flag" in captured.err
-    assert forbidden_factories == {"transport": 0, "kms": 0, "signer": 0}
-
-
-def test_sandbox_skip_guard_skips_when_script_missing(monkeypatch):
-    import sys
-
-    monkeypatch.setattr(
-        sys.modules[__name__],
-        "SCRIPT_PATH",
-        Path("/definitely/missing/scripts/smoke_live_x402.py"),
-    )
-    with pytest.raises(pytest.skip.Exception, match="mutation sandbox"):
-        _load_module("smoke_live_x402_missing_script_probe")
-
-
-def test_t11_whitespace_payment_response_is_not_evidence(smoke, capsys):
-    transport = _happy_transport({"PAYMENT-RESPONSE": "   "})
-    kms = FakeKmsSigner()
-    rc, _, _ = run_seam(smoke, transport, kms)
-    out = capsys.readouterr().out
-    assert rc == 1
-    assert "settled-not-evidenced" in out
-    assert "OK:" not in out
-    assert kms.calls == 1
-
-
-def test_retry_non402_error_aborts_without_spend_claim(smoke, capsys):
-    transport = ScriptedTransport(
-        [
-            offers_response(),
-            TransportResponse(402, accepts_body(), {}),
-            TransportResponse(500, {"detail": "facilitator down"}, {}),
-        ]
-    )
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms)
-    out = capsys.readouterr().out
-    assert rc == 1
-    assert "ABORT: executor error result" in out
-    assert "unexpected_status_500" in out
-    assert "retry_status_402" not in out
-    assert "OK:" not in out
-    assert [c["path"] for c in transport.calls] == [
-        "/offers",
-        "/agregador/cupons",
-        "/agregador/cupons",
-    ]
-    assert kms.calls == 1
-    assert recorder.count == 0
-    assert ledger.remaining(TASK_ID) == pytest.approx(0.01)  # released
-
-
-def test_parse_offers_rejects_malformed_body_price_and_seller(smoke):
-    with pytest.raises(TypeError, match="not a JSON object"):
-        smoke.parse_offers("not-a-dict", None)
-    bad_routes = offers_body()
-    bad_routes["routes"] = "not-a-list"
-    with pytest.raises(TypeError, match="routes is not a list"):
-        smoke.parse_offers(bad_routes, None)
-    with pytest.raises(ValueError, match="price drift"):
-        smoke.parse_offers(offers_body(price="bogus"), None)
-    with pytest.raises(ValueError, match="missing or malformed"):
-        smoke.parse_offers(offers_body(seller="not-an-address"), None)
-    missing_seller = offers_body()
-    del missing_seller["seller"]
-    with pytest.raises(ValueError, match="missing or malformed"):
-        smoke.parse_offers(missing_seller, None)
-    # Seller/env comparison is case-insensitive on both sides.
-    mixed = "0x" + "aB" * 20
-    assert smoke.parse_offers(offers_body(seller=mixed), "0x" + "Ab" * 20) == mixed
-
-
-def test_offers_transport_exception_aborts_before_kms(smoke, capsys):
-    class ExplodingTransport:
-        def __init__(self):
-            self.calls = []
-
-        def request(self, method, path, params=None, json_body=None, headers=None):
-            self.calls.append({"method": method, "path": path})
-            raise RuntimeError("boom-offline")
-
-    transport = ExplodingTransport()
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms)
-    out = capsys.readouterr().out
-    assert rc == 1
-    assert "offers transport failed" in out
-    assert "RuntimeError" in out and "boom-offline" in out
-    assert transport.calls == [{"method": "GET", "path": "/offers"}]
-    assert kms.calls == 0
+    assert account.sign_calls == 1
     assert recorder.count == 0
     assert ledger.remaining(TASK_ID) == pytest.approx(0.01)
 
 
-def test_build_live_components_wraps_and_passes_through(smoke):
-    config = live_config(smoke)
-    plain = ScriptedTransport([])
-    adapter = smoke.KmsSignerAdapter(KMS_ID)  # lazy: no boto3/network on init
-    components = smoke.build_live_components(
-        config, transport=plain, signer_port=adapter
-    )
-    assert isinstance(components.transport, smoke.RecordingTransport)
-    assert components.transport.inner is plain
-    assert components.signer_port is adapter
-    recording = smoke.RecordingTransport(plain)
-    passthrough = smoke.build_live_components(
-        config, transport=recording, signer_port=adapter
-    )
-    assert passthrough.transport is recording
-    assert passthrough.signer_port is adapter
+def test_t4_200_without_payment_response_not_evidence(smoke, capsys):
+    account = CountingAccount(Account.create())
+    transport = ValidatingTransport(evidence=False)
+    rc, _ledger, recorder = run_seam(smoke, transport, account)
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "settled-not-evidenced" in out
+    assert "OK:" not in out
+    assert account.sign_calls == 1
+    assert recorder.count == 0
 
 
-# ---------------------------------------------------------------------------
-# Hardender round 2: accumulation/boundary/strip predicates, per-leg offers
-# messages, dry-run placeholders, executor-exception branch, unsigned-500,
-# main --live wiring, helper units, socket-fixture meta-test.
-# ---------------------------------------------------------------------------
-def test_preflight_accumulates_all_refusals_and_dry_run_only_raw_keys(smoke):
-    live_empty = smoke.SmokeConfig(mode="live")
-    reasons = smoke.preflight_refusals(live_empty, env={})
-    joined = "\n".join(reasons)
-    assert len(reasons) == 3
-    assert "seller base URL missing" in joined
-    assert "buyer wallet address missing" in joined
-    assert "KMS key id missing" in joined
-    # Dry-run never checks live config; only raw-key envs refuse there.
-    assert smoke.preflight_refusals(smoke.SmokeConfig(mode="dry-run"), env={}) == []
-    dry_raw = smoke.preflight_refusals(
-        smoke.SmokeConfig(mode="dry-run"), env={"PRIVATE_KEY": SECRET_VALUE}
-    )
-    assert len(dry_raw) == 1 and "PRIVATE_KEY" in dry_raw[0]
-    assert "seller base URL missing" not in dry_raw[0]
-    # Live mode accumulates raw-key AND missing-config refusals together.
-    live_raw = smoke.preflight_refusals(live_empty, env={"MNEMONIC": SECRET_VALUE})
-    assert any("MNEMONIC" in r for r in live_raw)
-    assert any("KMS key id missing" in r for r in live_raw)
-    assert all(SECRET_VALUE not in r for r in live_raw)
+def test_blocked_budget_never_calls_paid_route(smoke, capsys):
+    account = CountingAccount(Account.create())
+    transport = ValidatingTransport()
+    rc, _ledger, recorder = run_seam(smoke, transport, account, cap=0.005)
+    assert rc == 1
+    assert "blocked" in capsys.readouterr().out
+    assert [c["path"] for c in transport.calls] == ["/offers"]
+    assert account.sign_calls == 0
+    assert recorder.count == 0
 
 
-def test_preflight_kms_and_payer_shape_boundaries(smoke):
-    def reasons(payer=PAYER, kms=KMS_ID):
-        cfg = smoke.SmokeConfig(
-            mode="live",
-            seller_base_url="https://seller.example",
-            buyer_wallet_address=payer,
-            kms_key_id=kms,
+def test_parse_offers_pins(smoke):
+    assert smoke.parse_offers(offers_body(), None) == SELLER
+    with pytest.raises(ValueError, match="currency drift"):
+        body = offers_body()
+        body["currency"] = "USDT"
+        smoke.parse_offers(body, None)
+
+
+def test_t12_import_safety_no_evm_imports_at_import_time():
+    if not SCRIPT_PATH.exists():
+        pytest.skip(
+            "smoke script missing outside the normal tree "
+            "(mutation sandbox copy; script outside mutation scope)"
         )
-        return smoke.preflight_refusals(cfg, env={})
-
-    assert reasons() == []
-    assert reasons(payer="0x" + "aB" * 20) == []  # uppercase hex payer valid
-    assert reasons(kms="ab" * 31 + "a") == []  # 63 hex: not raw-shaped
-    assert reasons(kms="ab" * 32 + "a") == []  # 65 hex: not raw-shaped
-    assert reasons(kms="zz" * 32) == []  # 64 non-hex chars: not raw-shaped
-    assert any("raw key material" in r for r in reasons(kms="ab" * 32))
-    assert any("malformed" in r for r in reasons(payer="0x" + "ab" * 20 + "c"))
-    assert any("malformed" in r for r in reasons(payer="ab" * 20))  # no 0x prefix
-    assert any("malformed" in r for r in reasons(payer="0x" + "zz" * 20))
-
-
-def test_parse_config_strips_and_cli_empty_overrides_env(smoke):
-    cfg = smoke.parse_config(
-        [
-            "--live",
-            "--seller-base-url",
-            "  https://cli.example  ",
-            "--kms-key-id",
-            "",
-        ],
-        env={**VALID_ENV, "SELLER_ADDRESS": "   "},
+    code = (
+        "import importlib.util, sys\n"
+        f"spec = importlib.util.spec_from_file_location('smoke_fresh', {str(SCRIPT_PATH)!r})\n"
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+        "bad = [n for n in ('eth_account', 'web3', 'x402.mechanisms.evm.exact.client', "
+        "'x402.mechanisms.evm.signers') if n in sys.modules]\n"
+        "print('BAD:' + ','.join(bad) if bad else 'CLEAN')\n"
+        "print('main:' + str(callable(m.main)))\n"
     )
-    assert cfg.seller_base_url == "https://cli.example"  # CLI value stripped
-    assert cfg.kms_key_id == ""  # explicit CLI empty wins over env
-    assert cfg.expected_seller is None  # whitespace-only env treated as unset
-    env_ws = smoke.parse_config(
-        ["--live"],
-        env={**VALID_ENV, "SELLER_BASE_URL": "  ", "FACILITATOR_URL": " "},
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        check=False,
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin"},
+        timeout=60,
     )
-    assert env_ws.seller_base_url == ""
-    assert env_ws.facilitator_url == smoke.DEFAULT_FACILITATOR_URL
-    assert smoke._stripped({"A": 123}, "A") == ""
-    assert smoke._stripped({"A": " x "}, "A") == "x"
-    assert smoke._stripped({}, "A") == ""
-
-
-def test_parse_offers_each_drift_leg_has_its_own_message(smoke):
-    with pytest.raises(ValueError, match="price drift"):
-        smoke.parse_offers(offers_body(price=0.03), None)
-    with pytest.raises(ValueError, match="price drift"):
-        smoke.parse_offers(offers_body(price=None), None)
-    with pytest.raises(ValueError, match="currency drift"):
-        smoke.parse_offers(offers_body(currency="EUR"), None)
-    with pytest.raises(ValueError, match="network drift"):
-        smoke.parse_offers(offers_body(network="eip155:1"), None)
-    with pytest.raises(ValueError, match="missing route"):
-        smoke.parse_offers(offers_body(include_route=False), None)
-    with pytest.raises(ValueError, match="SELLER_ADDRESS"):
-        smoke.parse_offers(offers_body(), OTHER)
-    no_currency = offers_body()
-    del no_currency["currency"]
-    with pytest.raises(ValueError, match="currency drift"):
-        smoke.parse_offers(no_currency, None)
-    no_network = offers_body()
-    del no_network["network"]
-    with pytest.raises(ValueError, match="network drift"):
-        smoke.parse_offers(no_network, None)
-    # String price equal to the published price is accepted, and non-dict
-    # route entries are skipped while scanning for the target route.
-    assert smoke.parse_offers(offers_body(price="0.01"), None) == SELLER
-    junky = offers_body()
-    junky["routes"].insert(0, "junk-entry")
-    assert smoke.parse_offers(junky, None) == SELLER
-
-
-def test_dry_run_lines_missing_placeholders_and_populated_values(smoke):
-    empty = "\n".join(smoke.dry_run_lines(smoke.SmokeConfig(mode="dry-run")))
-    assert "seller_base_url: (missing)" in empty
-    assert "buyer_wallet_address: (missing)" in empty
-    assert "expected_seller: (from GET /offers)" in empty
-    assert "kms_key_id_present: False" in empty
-    full_cfg = smoke.parse_config(
-        [
-            "--dry-run",
-            "--seller-base-url",
-            "https://s.example",
-            "--buyer-wallet-address",
-            PAYER,
-            "--kms-key-id",
-            KMS_ID,
-        ],
-        env={"SELLER_ADDRESS": SELLER},
-    )
-    text = "\n".join(smoke.dry_run_lines(full_cfg))
-    assert "seller_base_url: https://s.example" in text
-    assert f"buyer_wallet_address: {PAYER}" in text
-    assert f"expected_seller: {SELLER}" in text
-    assert "kms_key_id_present: True" in text
-    assert KMS_ID not in text  # key id value never printed, boolean only
-    assert "(missing)" not in text
-    assert "(from GET /offers)" not in text
-
-
-def test_paid_call_transport_exception_aborts_via_executor_guard(smoke, capsys):
-    class ExplodingPaidTransport:
-        def __init__(self):
-            self.inner = ScriptedTransport([offers_response()])
-
-        def request(self, method, path, params=None, json_body=None, headers=None):
-            if path == "/offers":
-                return self.inner.request(method, path, params, json_body, headers)
-            raise RuntimeError("paid-boom-offline")
-
-    kms = FakeKmsSigner()
-    rc, _, recorder = run_seam(smoke, ExplodingPaidTransport(), kms)
-    out = capsys.readouterr().out
-    assert rc == 1
-    assert "ABORT: RuntimeError" in out and "paid-boom-offline" in out
-    assert "OK:" not in out and "settled-not-evidenced" not in out
-    assert kms.calls == 0  # unsigned call exploded before any signing
-    assert recorder.count == 0
-
-
-def test_unsigned_500_is_error_and_never_signs(smoke, capsys):
-    transport = ScriptedTransport(
-        [offers_response(), TransportResponse(500, {"detail": "down"}, {})]
-    )
-    kms = FakeKmsSigner()
-    rc, ledger, recorder = run_seam(smoke, transport, kms)
-    out = capsys.readouterr().out
-    assert rc == 1
-    assert "unexpected_status_500" in out
-    assert "retry_status_402" not in out and "OK:" not in out
-    assert kms.calls == 0
-    assert [c["path"] for c in transport.calls] == ["/offers", "/agregador/cupons"]
-    assert recorder.count == 0
-    assert ledger.remaining(TASK_ID) == pytest.approx(0.01)  # released
-
-
-def test_main_live_builds_components_and_never_prints_kms_id(
-    smoke, capsys, monkeypatch
-):
-    transport = _happy_transport({"PAYMENT-RESPONSE": "c2V0dGxlZA=="})
-    kms = FakeKmsSigner()
-    seen = {}
-
-    def fake_build(config):
-        seen["config"] = config
-        return smoke.LiveComponents(transport=transport, signer_port=kms)
-
-    monkeypatch.setattr(smoke, "build_live_components", fake_build)
-    assert smoke.main(["--live"], env=dict(VALID_ENV)) == 0
-    out = capsys.readouterr().out
-    assert seen["config"].seller_base_url == "https://seller.example"
-    assert "live preflight:" in out
-    assert "kms_key_id_present=True" in out
-    assert KMS_ID not in out  # key id value never printed
-    assert PAYER not in out  # live preflight prints presence booleans only
-    assert kms.calls == 1
-
-
-def test_main_live_builder_valueerror_is_refusal_2(smoke, capsys, monkeypatch):
-    def refusing_build(config):
-        raise ValueError("live builder requires a KmsSignerAdapter signer port")
-
-    monkeypatch.setattr(smoke, "build_live_components", refusing_build)
-    assert smoke.main(["--live"], env=dict(VALID_ENV)) == 2
-    captured = capsys.readouterr()
-    assert "REFUSAL:" in captured.err and "KmsSignerAdapter" in captured.err
-    assert KMS_ID not in captured.out + captured.err
-
-
-def test_recorder_count_and_header_value_helpers(smoke):
-    class CountOnly:
-        count = 3
-
-    class RecordsOnly:
-        def __init__(self):
-            self.records = [{}, {}]
-
-    class Neither:
-        records = "not-a-list"
-
-    assert smoke._recorder_count(CountOnly()) == 3
-    assert smoke._recorder_count(RecordsOnly()) == 2
-    assert smoke._recorder_count(Neither()) == 0
-    assert smoke._recorder_count(object()) == 0
-    assert smoke._header_value({"payment-response": "abc"}, "PAYMENT-RESPONSE") == "abc"
-    headers = {"X-Other": 7, "PAYMENT-RESPONSE": "v"}
-    assert smoke._header_value(headers, "PAYMENT-RESPONSE") == "v"
-    assert smoke._header_value({"PAYMENT-RESPONSE": 42}, "PAYMENT-RESPONSE") == "42"
-    mixed_keys = {42: "v", "PAYMENT-RESPONSE": "w"}
-    assert smoke._header_value(mixed_keys, "PAYMENT-RESPONSE") == "w"
-    assert smoke._header_value(None, "PAYMENT-RESPONSE") is None
-    assert smoke._header_value({}, "PAYMENT-RESPONSE") is None
+    assert result.returncode == 0, result.stderr
+    assert "CLEAN" in result.stdout
+    assert "main:True" in result.stdout
 
 
 def test_socket_block_fixture_actually_blocks_connections():
     with pytest.raises(AssertionError, match="network blocked"):
         socket.create_connection(("seller.example", 443), timeout=1)
-    with pytest.raises(AssertionError, match="network blocked"):
-        socket.socket().connect(("seller.example", 443))

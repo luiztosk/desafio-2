@@ -187,9 +187,10 @@ def _correct_402_body():
             {
                 "scheme": "exact",
                 "amount": "20000",
-                "asset": "USDC",
+                "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
                 "network": "eip155:84532",
                 "pay_to": "0x" + "11" * 20,
+                "extra": {"name": "USDC", "version": "2"},
             }
         ]
     }
@@ -239,10 +240,11 @@ def test_402_header_fallback_when_body_absent(stack):
             PaymentRequirements(
                 scheme="exact",
                 network="eip155:84532",
-                asset="USDC",
+                asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
                 amount="20000",
                 pay_to="0x" + "11" * 20,
                 max_timeout_seconds=3600,
+                extra={"name": "USDC", "version": "2"},
             )
         ],
         extensions={"seller": "0x" + "11" * 20, "network": "eip155:84532"},
@@ -277,10 +279,11 @@ def test_402_body_preferred_over_header(stack):
             PaymentRequirements(
                 scheme="exact",
                 network="eip155:84532",
-                asset="USDC",
+                asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
                 amount="99999",
                 pay_to="0x" + "11" * 20,
                 max_timeout_seconds=3600,
+                extra={"name": "USDC", "version": "2"},
             )
         ],
     )
@@ -341,6 +344,7 @@ def test_normalize_entry_object_missing_asset_attr():
         "asset": None,
         "network": "eip155:84532",
         "pay_to": "0x" + "11" * 20,
+        "extra": None,
     }
 
 

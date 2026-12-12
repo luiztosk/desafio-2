@@ -18,12 +18,22 @@ def accepts(**overrides):
     entry = {
         "scheme": "exact",
         "amount": "20000",
-        "asset": "USDC",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "network": "eip155:84532",
         "pay_to": TEST_SELLER,
+        "extra": {"name": "USDC", "version": "2"},
     }
     entry.update(overrides)
     return [entry]
+
+
+def assert_build_refuses_before_signing(signer, fake_kms, overrides, needle):
+    with pytest.raises(PriceMismatchError) as excinfo:
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), accepts(**overrides), payer=TEST_PAYER
+        )
+    assert needle in str(excinfo.value).lower()
+    assert fake_kms.calls == 0
 
 
 # ---------------------------------------------------------------------------
@@ -45,7 +55,7 @@ def test_acc031_signs_exactly_once_on_match(signer, fake_kms):
     decoded = decode_payment_signature_header(proof)
     assert decoded.accepted.pay_to == TEST_SELLER
     assert decoded.accepted.amount == "20000"
-    assert decoded.accepted.asset == "USDC"
+    assert decoded.accepted.asset == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     assert decoded.accepted.network == "eip155:84532"
     # The KMS signature travels as the payload signature (probe: round-trips).
     assert len(decoded.payload["signature"]) == 64
@@ -73,12 +83,7 @@ def test_reserved_float_is_converted_via_str(signer, fake_kms):
     ],
 )
 def test_acc032_refuses_field_drift(signer, fake_kms, overrides, needle):
-    with pytest.raises(PriceMismatchError) as excinfo:
-        signer.build_x402_header(
-            "shipping_quotes", Decimal("0.02"), accepts(**overrides), payer=TEST_PAYER
-        )
-    assert needle in str(excinfo.value).lower()
-    assert fake_kms.calls == 0
+    assert_build_refuses_before_signing(signer, fake_kms, overrides, needle)
 
 
 def test_signer_is_strict_pay_to_camelcase_is_boundarys_job(signer, fake_kms):
@@ -180,12 +185,56 @@ def test_amount_formatting_per_tool(signer, fake_kms, tool, price, amount):
         {
             "scheme": "exact",
             "amount": amount,
-            "asset": "USDC",
+            "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
             "network": "eip155:84532",
             "pay_to": TEST_SELLER,
+            "extra": {"name": "USDC", "version": "2"},
         }
     ]
     proof = signer.build_x402_header(tool, price, entries, payer=TEST_PAYER)
     decoded = decode_payment_signature_header(proof)
     assert decoded.accepted.amount == amount
     assert fake_kms.calls == 1
+
+
+# ---------------------------------------------------------------------------
+# Plan 40 B1: contract-asset + strict-extra refusal legs (KMS == 0 each)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("overrides", "needle"),
+    [
+        ({"asset": "USDC"}, "asset"),
+        ({"asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7c"}, "asset"),
+        ({"asset": "USDT"}, "asset"),
+        ({"extra": None}, "extra"),
+        ({"extra": {"name": "USDT", "version": "2"}}, "extra"),
+        ({"extra": {"name": "USDC", "version": "1"}}, "extra"),
+        ({"extra": {"name": "USDC", "version": "2", "other": "x"}}, "extra"),
+        ({"extra": {"name": "USDC"}}, "extra"),
+    ],
+)
+def test_plan40_asset_and_extra_refusals_before_signing(signer, fake_kms, overrides, needle):
+    assert_build_refuses_before_signing(signer, fake_kms, overrides, needle)
+
+
+def test_plan40_missing_extra_refuses_before_signing(signer, fake_kms):
+    entry = accepts()[0]
+    del entry["extra"]
+    with pytest.raises(PriceMismatchError) as excinfo:
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), [entry], payer=TEST_PAYER
+        )
+    assert "extra" in str(excinfo.value).lower()
+    assert fake_kms.calls == 0
+
+
+def test_plan40_build_header_accepted_contract_and_extra(signer, fake_kms):
+    from buyer_api.signer import EXPECTED_ASSET, EXPECTED_EXTRA
+
+    proof = signer.build_x402_header(
+        "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+    )
+    decoded = decode_payment_signature_header(proof)
+    assert decoded.accepted.asset == EXPECTED_ASSET == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    assert decoded.accepted.extra == EXPECTED_EXTRA == {"name": "USDC", "version": "2"}
+    assert set(decoded.payload) == {"signature"}

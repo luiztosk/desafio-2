@@ -108,10 +108,11 @@ def mismatched(**overrides):
     base = {
         "scheme": "exact",
         "network": "eip155:84532",
-        "asset": "USDC",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "amount": "20000",
         "pay_to": TEST_SELLER,
         "max_timeout_seconds": 3600,
+        "extra": {"name": "USDC", "version": "2"},
     }
     base.update(overrides)
     return PaymentRequirements(**base)
@@ -225,7 +226,7 @@ def test_402_terms_exact_for_each_route(method, route, amount):
     accept = body["accepts"][0]
     assert accept["scheme"] == "exact"
     assert accept["network"] == "eip155:84532"
-    assert accept["asset"] == "USDC"
+    assert accept["asset"] == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     assert accept["amount"] == amount
     assert accept["payTo"] == TEST_SELLER
     assert accept["maxTimeoutSeconds"] == 3600
@@ -264,7 +265,7 @@ def test_payment_requirements_for_each_route_exact():
         req = payment_requirements_for(route_name, TEST_SELLER)
         assert req.scheme == "exact"
         assert req.network == "eip155:84532"
-        assert req.asset == "USDC"
+        assert req.asset == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
         assert req.amount == amount
         assert req.pay_to == TEST_SELLER
         assert req.max_timeout_seconds == 3600
@@ -485,13 +486,14 @@ def test_requirements_match_none_missing_and_equal():
     matching = SimpleNamespace(
         scheme="exact",
         amount="20000",
-        asset="USDC",
+        asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         network="eip155:84532",
         pay_to=TEST_SELLER,
+        extra={"name": "USDC", "version": "2"},
     )
     assert _requirements_match(matching, expected) is True
     missing_pay_to = SimpleNamespace(
-        scheme="exact", amount="20000", asset="USDC", network="eip155:84532"
+        scheme="exact", amount="20000", asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e", network="eip155:84532"
     )
     assert _requirements_match(missing_pay_to, expected) is False
 
@@ -502,7 +504,7 @@ def test_requirements_match_none_missing_and_equal():
 REQUIREMENTS = PaymentRequirements(
     scheme="exact",
     network="eip155:84532",
-    asset="USDC",
+    asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     amount="20000",
     pay_to=TEST_SELLER,
     max_timeout_seconds=3600,
@@ -1632,7 +1634,7 @@ def test_settle_receives_expected_requirements():
     _payload, seen = fake.settle_calls[0]
     assert seen.scheme == "exact"
     assert seen.amount == "20000"
-    assert seen.asset == "USDC"
+    assert seen.asset == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     assert seen.network == "eip155:84532"
     assert seen.pay_to == TEST_SELLER
 
@@ -1664,7 +1666,7 @@ def test_requirements_match_missing_each_attribute_is_false():
     full = {
         "scheme": "exact",
         "amount": "20000",
-        "asset": "USDC",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "network": "eip155:84532",
         "pay_to": TEST_SELLER,
     }
@@ -1748,3 +1750,57 @@ def test_create_app_passes_title_and_version_kwargs(monkeypatch):
 
     assert seen.get("title") == "desafio-2 seller-api"
     assert seen.get("version") == "0.1.0"
+
+
+# ---------------------------------------------------------------------------
+# Plan 40 §6 mutation hardening: _requirements_match extra leg (survivor
+# seller_api.main.x__requirements_match__mutmut_52 baseline: getattr default
+# removal on candidate.extra survived because no root test exercised a
+# candidate whose prior legs all match but which lacks `.extra` entirely).
+# ---------------------------------------------------------------------------
+def test_requirements_match_candidate_without_extra_attribute_is_false():
+    expected = payment_requirements_for("shipping_quotes", TEST_SELLER)
+    candidate = SimpleNamespace(
+        scheme="exact",
+        amount="20000",
+        asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        network="eip155:84532",
+        pay_to=TEST_SELLER,
+        # deliberately no `extra` attribute at all
+    )
+    assert _requirements_match(candidate, expected) is False
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        None,
+        {"name": "USDT", "version": "2"},
+        {"name": "USDC", "version": "1"},
+        {"name": "USDC", "version": "2", "surprise": "key"},
+        {"name": "USDC"},
+        {"version": "2"},
+        {},
+    ],
+)
+def test_requirements_match_extra_leg_refuses_any_non_exact_extra(extra):
+    expected = payment_requirements_for("shipping_quotes", TEST_SELLER)
+    assert expected.extra == {"name": "USDC", "version": "2"}
+    candidate = SimpleNamespace(
+        scheme="exact",
+        amount="20000",
+        asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        network="eip155:84532",
+        pay_to=TEST_SELLER,
+        extra=extra,
+    )
+    assert _requirements_match(candidate, expected) is False
+    exact = SimpleNamespace(
+        scheme="exact",
+        amount="20000",
+        asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        network="eip155:84532",
+        pay_to=TEST_SELLER,
+        extra={"name": "USDC", "version": "2"},
+    )
+    assert _requirements_match(exact, expected) is True

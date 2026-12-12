@@ -5,7 +5,7 @@ Also pins the §2.3 gate order around the dual-read headers
 """
 
 import pytest
-from conftest import FakeFacilitator, build_client, mismatched_requirements
+from conftest import TEST_SELLER, FakeFacilitator, build_client, mismatched_requirements
 
 SHIPPING = "/entregas/cotacoes"
 APPLICABLE = "/loja/cupons/aplicaveis"
@@ -108,6 +108,8 @@ def test_verify_negative_is_402_and_settle_never_called():
         {"network": "eip155:1"},
         {"pay_to": "0x" + "22" * 20},
         {"scheme": "upto"},
+        {"extra": {"name": "USDT", "version": "2"}},
+        {"extra": {"name": "USDC", "version": "1"}},
     ],
 )
 def test_positive_verdict_with_mismatched_requirements_is_rejected(overrides):
@@ -260,3 +262,32 @@ def test_replay_store_expires_after_ttl():
     now[0] += 61.0
     assert store.check_and_record("hash-a", "shipping_quotes") is True
     assert store.check_and_record("hash-a", "shipping_quotes") is False
+
+
+def test_requirements_match_extra_leg_direct():
+    # Lib PaymentRequirements cannot represent extra=None/missing-version, so
+    # the missing/wrong-extra legs are pinned directly on the matcher (S2).
+    from types import SimpleNamespace
+
+    from seller_api.main import _requirements_match, payment_requirements_for
+
+    expected = payment_requirements_for("shipping_quotes", TEST_SELLER)
+    base = {
+        "scheme": "exact",
+        "amount": "20000",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "network": "eip155:84532",
+        "pay_to": TEST_SELLER,
+    }
+    assert _requirements_match(
+        SimpleNamespace(**base, extra={"name": "USDC", "version": "2"}), expected
+    ) is True
+    assert _requirements_match(SimpleNamespace(**base), expected) is False
+    assert _requirements_match(SimpleNamespace(**base, extra=None), expected) is False
+    assert _requirements_match(
+        SimpleNamespace(**base, extra={"name": "USDC", "version": "1"}), expected
+    ) is False
+    assert _requirements_match(
+        SimpleNamespace(**base, extra={"name": "USDC", "version": "2", "x": 1}),
+        expected,
+    ) is False

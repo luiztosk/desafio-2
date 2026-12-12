@@ -11,7 +11,7 @@ Feature: Seller x402 offers, payment-required responses and buyer signer
   And as the buyer I want the signer to refuse any divergent live terms
 
   Background:
-    Given the seller network is eip155:84532, the asset is USDC and the seller address is configured
+    Given the seller network is eip155:84532, the asset is the Base Sepolia USDC contract 0x036CbD53842c5426634e7929541eC2318f3dCF7e and the offers currency is USDC, and the seller address is configured
     And published prices are 0.01 for /agregador/cupons, 0.03 for /loja/cupons/aplicaveis and 0.02 for /entregas/cotacoes
 
   @ACC-025
@@ -26,7 +26,7 @@ Feature: Seller x402 offers, payment-required responses and buyer signer
   Scenario Outline: Unpaid paid routes return 402 terms matching the published offers
     When an unauthenticated client calls <route> without an X-PAYMENT header
     Then the response is HTTP 402 with x402 version 2 and error "Payment required"
-    And the accepts entry has scheme exact, network eip155:84532, asset USDC, amount <amount> and pay_to the seller address
+    And the accepts entry has scheme exact, network eip155:84532, asset 0x036CbD53842c5426634e7929541eC2318f3dCF7e, amount <amount> and pay_to the seller address and extra with name USDC and version 2
 
     Examples:
       | route                  | amount |
@@ -72,7 +72,7 @@ Feature: Seller x402 offers, payment-required responses and buyer signer
   @ACC-031
   Scenario: Signer signs exactly once when the live terms match the reserved price and the config
     Given a shipping quotes reservation of 0.02 USDC
-    And a 402 accepts entry with scheme exact, amount 20000, asset USDC, network eip155:84532 and pay_to the seller address
+    And a 402 accepts entry with scheme exact, amount 20000, asset 0x036CbD53842c5426634e7929541eC2318f3dCF7e, network eip155:84532 and pay_to the seller address
     When the buyer builds the x402 payment header with a fake KMS client
     Then verification passes and exactly one KMS sign call produces the signature
 
@@ -86,10 +86,11 @@ Feature: Seller x402 offers, payment-required responses and buyer signer
 
     Examples:
       | amount | asset | network     | pay_to            |
-      | 99999  | USDC  | eip155:84532 | the seller address |
+      | 99999  | 0x036CbD53842c5426634e7929541eC2318f3dCF7e | eip155:84532 | the seller address |
       | 20000  | USDT  | eip155:84532 | the seller address |
-      | 20000  | USDC  | eip155:1    | the seller address |
-      | 20000  | USDC  | eip155:84532 | a different address |
+      | 20000  | 0x036CbD53842c5426634e7929541eC2318f3dCF7e | eip155:1    | the seller address |
+      | 20000  | 0x036CbD53842c5426634e7929541eC2318f3dCF7e | eip155:84532 | a different address |
+      | 20000 | USDC | eip155:84532 | the seller address |
 
   @ACC-033
   Scenario: Signer refuses accepts with no exact scheme requirement
@@ -129,7 +130,7 @@ Feature: Seller x402 offers, payment-required responses and buyer signer
   @ACC-065
   Scenario: Signer refuses when the reserved amount diverges from the published price
     Given a shipping quotes reservation recorded at 0.03 USDC while the published price is 0.02 USDC
-    And a 402 accepts entry matching the published price of 20000, asset USDC, network eip155:84532 and pay_to the seller address
+    And a 402 accepts entry matching the published price of 20000, asset 0x036CbD53842c5426634e7929541eC2318f3dCF7e, network eip155:84532 and pay_to the seller address
     When the buyer verifies the accepts entry against the reservation
     Then a price mismatch error is raised
     And no KMS sign call is made
