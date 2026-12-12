@@ -51,7 +51,10 @@ from sim_data.postal_code_distance import (
 # ---------------------------------------------------------------------------
 NETWORK = "eip155:84532"  # Base Sepolia CAIP-2 network identifier (frozen F1)
 USDC_DECIMALS = 6
-USDC = "USDC"  # asset identifier pinned by the frozen acceptance set (ACC-026)
+USDC = "USDC"  # /offers currency only; wire asset is USDC_ASSET (Plan 40 D1', supersedes ACC-026 pin)
+USDC_ASSET = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+USDC_NAME = "USDC"
+USDC_VERSION = "2"
 MAX_TIMEOUT_SECONDS = 3600
 
 # ---------------------------------------------------------------------------
@@ -82,10 +85,11 @@ def payment_requirements_for(
     return PaymentRequirements(
         scheme="exact",
         network=NETWORK,
-        asset=USDC,
+        asset=USDC_ASSET,
         amount=amount_smallest_unit(ROUTE_PRICES[route_name]),
         pay_to=seller_address,
         max_timeout_seconds=MAX_TIMEOUT_SECONDS,
+        extra={"name": USDC_NAME, "version": USDC_VERSION},
     )
 
 
@@ -592,6 +596,7 @@ def _requirements_match(
         and getattr(candidate, "asset", None) == expected.asset
         and getattr(candidate, "network", None) == expected.network
         and getattr(candidate, "pay_to", None) == expected.pay_to
+        and getattr(candidate, "extra", None) == expected.extra
     )
 
 

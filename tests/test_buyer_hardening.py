@@ -19,6 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from fastapi import HTTPException
@@ -29,6 +30,7 @@ from x402.http import decode_payment_signature_header, encode_payment_required_h
 from buyer_api import hooks as hooks_module
 from buyer_api import signer as signer_module
 from buyer_api.agent import invocation_state_for
+from buyer_api.hooks import TOOL_PRICES_USDC, BudgetGuardCore
 from buyer_api.main import (
     ChatRequest,
     SettingsRequest,
@@ -42,16 +44,10 @@ from buyer_api.main import (
     _settings_payload,
     _settings_snapshot,
     _unsettled_parts,
+)
+from buyer_api.main import (
     create_app as buyer_create_app,
 )
-from buyer_api.stores import (
-    AccountSettings,
-    InMemorySessionStore,
-    InMemorySettingsStore,
-    SessionRecord,
-)
-from buyer_api.turn_runner import TurnOutcome, TurnRequest, UnsettledReservation
-from buyer_api.hooks import TOOL_PRICES_USDC, BudgetGuardCore
 from buyer_api.paid import (
     AggregatorCouponsInput,
     ApplicableCouponsInput,
@@ -80,11 +76,23 @@ from buyer_api.signer import (
     KmsSignerAdapter,
     PriceMismatchError,
     Signer,
-    _LegacyKmsClientAdapter,
     _first_mismatch,
+    _LegacyKmsClientAdapter,
     amount_smallest_unit,
 )
-from buyer_api.tools import PaidTools, clear_product_lock, commit_order, get_checkout_context
+from buyer_api.stores import (
+    AccountSettings,
+    InMemorySessionStore,
+    InMemorySettingsStore,
+    SessionRecord,
+)
+from buyer_api.tools import (
+    PaidTools,
+    clear_product_lock,
+    commit_order,
+    get_checkout_context,
+)
+from buyer_api.turn_runner import TurnOutcome, TurnRequest, UnsettledReservation
 from seller_api.main import InMemoryReplayStore, SettleResult, VerifyResult, create_app
 from shared_python.in_memory_ledger import InMemoryLedger
 from shared_python.prompts import SYSTEM_PROMPT
@@ -211,9 +219,10 @@ def accepts(**overrides):
     entry = {
         "scheme": "exact",
         "amount": "20000",
-        "asset": "USDC",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "network": "eip155:84532",
         "pay_to": TEST_SELLER,
+        "extra": {"name": "USDC", "version": "2"},
     }
     entry.update(overrides)
     return [entry]
@@ -265,9 +274,10 @@ def correct_402_body(**overrides):
     entry = {
         "scheme": "exact",
         "amount": "20000",
-        "asset": "USDC",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "network": "eip155:84532",
         "pay_to": TEST_SELLER,
+        "extra": {"name": "USDC", "version": "2"},
     }
     entry.update(overrides)
     return {"accepts": [entry]}
@@ -304,7 +314,7 @@ def test_published_prices_and_constants_exact():
         "shipping_quotes": Decimal("0.02"),
     }
     assert EXPECTED_NETWORK == "eip155:84532"
-    assert EXPECTED_ASSET == "USDC"
+    assert EXPECTED_ASSET == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     assert signer_module.USDC_DECIMALS == 6
 
 
@@ -328,7 +338,7 @@ def test_reserved_mismatch_precedes_no_exact():
     assert kms.calls == 0
 
 
-@pytest.mark.parametrize("reserved", [Decimal("0.03"), Decimal("0.01"), Decimal("0"), "0.03", 0.03])
+@pytest.mark.parametrize("reserved", [Decimal("0.03"), Decimal("0.01"), Decimal(0), "0.03", 0.03])
 def test_reserved_divergence_always_refuses_even_with_matching_accepts(reserved):
     signer, kms = make_signer()
     with pytest.raises(PriceMismatchError):
@@ -349,9 +359,9 @@ def test_no_exact_entry_refuses():
     for entries in (
         [],
         accepts(scheme="upto"),
-        [{"scheme": "exacto", "amount": "20000", "asset": "USDC",
+        [{"scheme": "exacto", "amount": "20000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
           "network": "eip155:84532", "pay_to": TEST_SELLER}],
-        [{"amount": "20000", "asset": "USDC", "network": "eip155:84532",
+        [{"amount": "20000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e", "network": "eip155:84532",
           "pay_to": TEST_SELLER}],  # scheme key missing entirely
     ):
         with pytest.raises(PriceMismatchError) as excinfo:
@@ -439,8 +449,9 @@ def test_each_tool_amount_matches_published():
         ("store_applicable_coupons", Decimal("0.03"), "30000"),
         ("shipping_quotes", Decimal("0.02"), "20000"),
     ):
-        entries = [{"scheme": "exact", "amount": amount, "asset": "USDC",
-                    "network": "eip155:84532", "pay_to": TEST_SELLER}]
+        entries = [{"scheme": "exact", "amount": amount, "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+                    "network": "eip155:84532", "pay_to": TEST_SELLER,
+                    "extra": {"name": "USDC", "version": "2"}}]
         matched = signer.verify_accepts(tool, price, entries)
         assert matched["amount"] == amount
         # Wrong tool/price pairing refuses (published is per-tool).
@@ -476,7 +487,7 @@ def test_build_header_decodes_with_exact_accepted_fields():
     assert decoded.x402_version == 2
     assert decoded.accepted.scheme == "exact"
     assert decoded.accepted.network == "eip155:84532"
-    assert decoded.accepted.asset == "USDC"
+    assert decoded.accepted.asset == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     assert decoded.accepted.amount == "20000"
     assert decoded.accepted.pay_to == TEST_SELLER
     assert decoded.accepted.max_timeout_seconds == 3600
@@ -814,7 +825,7 @@ def test_adapter_class_cached_and_getattr_contract():
     assert type(first) is type(second)
     assert hooks_module.BudgetGuard is type(first)
     with pytest.raises(AttributeError) as excinfo:
-        hooks_module.no_such_attribute
+        _ = hooks_module.no_such_attribute
     assert "has no attribute 'no_such_attribute'" in str(excinfo.value)
 
 
@@ -886,18 +897,22 @@ def test_request_builders_exact():
 # Paid: accepts normalization + header fallback parse
 # ---------------------------------------------------------------------------
 def test_normalize_entry_dict_spellings():
-    base = {"scheme": "exact", "amount": 20000, "asset": "USDC",
-            "network": "eip155:84532", "pay_to": TEST_SELLER, "max_timeout_seconds": 60}
+    base = {"scheme": "exact", "amount": 20000, "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+            "network": "eip155:84532", "pay_to": TEST_SELLER, "max_timeout_seconds": 60,
+            "extra": {"name": "USDC", "version": "2"}}
     normalized = _normalize_entry(base)
     assert normalized == {
-        "scheme": "exact", "amount": "20000", "asset": "USDC",
+        "scheme": "exact", "amount": "20000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "network": "eip155:84532", "pay_to": TEST_SELLER, "max_timeout_seconds": 60,
+        "extra": {"name": "USDC", "version": "2"},
     }
-    wire = {"scheme": "exact", "amount": "20000", "asset": "USDC",
-            "network": "eip155:84532", "payTo": TEST_SELLER, "maxTimeoutSeconds": 120}
+    wire = {"scheme": "exact", "amount": "20000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+            "network": "eip155:84532", "payTo": TEST_SELLER, "maxTimeoutSeconds": 120,
+            "extra": {"name": "USDC", "version": "2"}}
     normalized = _normalize_entry(wire)
     assert normalized["pay_to"] == TEST_SELLER
     assert normalized["max_timeout_seconds"] == 120
+    assert normalized["extra"] == {"name": "USDC", "version": "2"}
     both = dict(wire, pay_to=OTHER_ADDRESS)
     assert _normalize_entry(both)["pay_to"] == OTHER_ADDRESS  # pay_to wins
     empty = dict(wire, pay_to="")
@@ -908,14 +923,16 @@ def test_normalize_entry_dict_spellings():
 
 def test_normalize_entry_object_spelling():
     entry = SimpleNamespace(
-        scheme="exact", amount=20000, asset="USDC", network="eip155:84532",
+        scheme="exact", amount=20000, asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e", network="eip155:84532",
         pay_to=TEST_SELLER, max_timeout_seconds=7200,
+        extra={"name": "USDC", "version": "2"},
     )
     normalized = _normalize_entry(entry)
     assert normalized["amount"] == "20000"
     assert normalized["pay_to"] == TEST_SELLER
     assert normalized["max_timeout_seconds"] == 7200
-    bare = SimpleNamespace(scheme="exact", amount="1", asset="USDC",
+    assert normalized["extra"] == {"name": "USDC", "version": "2"}
+    bare = SimpleNamespace(scheme="exact", amount="1", asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
                            network="eip155:84532", pay_to=TEST_SELLER)
     assert "max_timeout_seconds" not in _normalize_entry(bare)
 
@@ -942,8 +959,9 @@ def _encoded_required(amount="20000"):
         error="Payment required",
         accepts=[
             PaymentRequirements(
-                scheme="exact", network="eip155:84532", asset="USDC",
+                scheme="exact", network="eip155:84532", asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
                 amount=amount, pay_to=TEST_SELLER, max_timeout_seconds=3600,
+                extra={"name": "USDC", "version": "2"},
             )
         ],
     )
@@ -1181,8 +1199,9 @@ def test_executor_match_signs_once_retries_dual_header_and_settles():
 
 def test_executor_wire_payto_spelling_normalized_at_boundary():
     body = {"accepts": [{
-        "scheme": "exact", "amount": "20000", "asset": "USDC",
+        "scheme": "exact", "amount": "20000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "network": "eip155:84532", "payTo": TEST_SELLER, "maxTimeoutSeconds": 3600,
+        "extra": {"name": "USDC", "version": "2"},
     }]}
     stub = StubTransport(
         [TransportResponse(402, body, {}), TransportResponse(200, {"ok": 1}, {})]
@@ -1497,7 +1516,7 @@ def test_invocation_state_for_exact_shape_and_defaults():
 
 
 class FakeAgent:
-    instances: list = []
+    instances: ClassVar[list] = []
 
     def __init__(self, **kwargs):
         self.kwargs = kwargs
@@ -1604,7 +1623,7 @@ def test_package_lazy_exports_identity_and_unknown():
     assert buyer_api.invocation_state_for is agent_module.invocation_state_for
     assert isinstance(buyer_api.PaidTools, type)
     with pytest.raises(AttributeError):
-        buyer_api.no_such_export
+        _ = buyer_api.no_such_export
     directory = buyer_api.__dir__()
     assert directory == sorted(directory)
     for name in ("build_agent", "BudgetGuard", "invocation_state_for", "PaidTools"):
@@ -1619,7 +1638,7 @@ def test_core_modules_import_without_strands_boto3_or_auth():
         "assert 'buyer_api.auth' not in sys.modules, 'auth leaked'"
     )
     completed = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
+        [sys.executable, "-c", code], capture_output=True, check=False, text=True, timeout=60
     )
     assert completed.returncode == 0, completed.stderr
 
@@ -1765,7 +1784,7 @@ def test_package_unknown_attribute_exact_message():
     import buyer_api
 
     with pytest.raises(AttributeError) as excinfo:
-        buyer_api.definitely_not_an_export
+        _ = buyer_api.definitely_not_an_export
     assert str(excinfo.value) == (
         "module 'buyer_api' has no attribute 'definitely_not_an_export'"
     )
@@ -1860,7 +1879,7 @@ def _expected_build_digest(payer=TEST_PAYER):
         "x402_version": 2,
         "scheme": "exact",
         "network": "eip155:84532",
-        "asset": "USDC",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "amount": "20000",
         "pay_to": TEST_SELLER,
         "payer": payer,
@@ -1976,7 +1995,7 @@ def test_shipping_request_includes_cart_payload():
 
 def test_normalize_entry_bare_object_missing_attrs():
     bare = SimpleNamespace(
-        scheme="exact", amount="20000", asset="USDC", network="eip155:84532"
+        scheme="exact", amount="20000", asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e", network="eip155:84532"
     )
     normalized = _normalize_entry(bare)
     assert normalized["pay_to"] is None
@@ -1988,7 +2007,7 @@ def test_parse_accepts_decoded_default_arg_spy(monkeypatch):
     from buyer_api import paid as paid_module
 
     double = SimpleNamespace(accepts=[{
-        "scheme": "exact", "amount": "20000", "asset": "USDC",
+        "scheme": "exact", "amount": "20000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "network": "eip155:84532", "pay_to": TEST_SELLER,
     }])
     monkeypatch.setattr(
@@ -2060,7 +2079,7 @@ def test_settle_delegation_kwargs_exact():
 
 
 def test_error_result_settles_success_false(monkeypatch):
-    core, _kms, executor = _fake_core_executor(StubTransport([]))
+    _core, _kms, executor = _fake_core_executor(StubTransport([]))
     seen: list = []
     real_settle = executor._settle
 
@@ -2158,19 +2177,19 @@ def test_normalize_entry_object_missing_lambda_attrs():
     # lambda (default None); a lib object missing one must normalize to
     # None for that field, not raise AttributeError.
     missing_network = SimpleNamespace(
-        scheme="exact", amount="20000", asset="USDC", pay_to=TEST_SELLER
+        scheme="exact", amount="20000", asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e", pay_to=TEST_SELLER
     )
     assert _normalize_entry(missing_network) == {
-        "scheme": "exact", "amount": "20000", "asset": "USDC",
-        "network": None, "pay_to": TEST_SELLER,
+        "scheme": "exact", "amount": "20000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "network": None, "pay_to": TEST_SELLER, "extra": None,
     }
     missing_amount_scheme = SimpleNamespace(
-        asset="USDC", network="eip155:84532", pay_to=TEST_SELLER
+        asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e", network="eip155:84532", pay_to=TEST_SELLER
     )
     normalized = _normalize_entry(missing_amount_scheme)
     assert normalized["scheme"] is None
     assert normalized["amount"] is None
-    assert normalized["asset"] == "USDC"
+    assert normalized["asset"] == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     assert normalized["network"] == "eip155:84532"
 
 
@@ -2189,18 +2208,18 @@ def test_normalize_entry_object_missing_asset_attr():
     )
     assert _normalize_entry(entry) == {
         "scheme": "exact", "amount": "20000", "asset": None,
-        "network": "eip155:84532", "pay_to": TEST_SELLER,
+        "network": "eip155:84532", "pay_to": TEST_SELLER, "extra": None,
     }
 
 
 def test_normalize_entry_dict_missing_fields_all_none():
     assert _normalize_entry({"scheme": "exact"}) == {
         "scheme": "exact", "amount": None, "asset": None,
-        "network": None, "pay_to": None,
+        "network": None, "pay_to": None, "extra": None,
     }
     assert _normalize_entry({}) == {
         "scheme": None, "amount": None, "asset": None,
-        "network": None, "pay_to": None,
+        "network": None, "pay_to": None, "extra": None,
     }
 
 
@@ -3686,7 +3705,7 @@ def test_strandsmirror_agent_call_message_and_invocation_state_forwarded_exact()
     agent = StrandsMirrorAgent(text="forwarded")
     factory = StrandsMirrorFactory(agent)
     runner = StrandsTurnRunner(agent_factory=factory)
-    sentinel_message = "".join(["buy", " a ", "phone"])
+    sentinel_message = "buy a phone"
     invocation = {"user_id": "user-a", "task_id": "task-9"}
     request = _strandsmirror_request(
         message=sentinel_message, invocation_state=invocation
@@ -4530,3 +4549,57 @@ def test_ledger_composition_table_selection(monkeypatch, environ, expected_table
     assert fake.name == expected_table
     assert fake.update_calls
     assert all("TableName" not in call for call in fake.update_calls)
+
+
+# ---------------------------------------------------------------------------
+# Plan 40 §6 mutation hardening: buyer extra leg (baseline survivors
+# _first_mismatch mutmut_29/30 return-string mutants, _mismatch_message
+# mutmut_20-24, build_x402_header mutmut_44 extra-omission). Each test below
+# is the named killer for its survivor(s); KMS calls stay 0 on refusal.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "extra",
+    [
+        None,
+        {"name": "USDT", "version": "2"},
+        {"name": "USDC", "version": "1"},
+        {"name": "USDC", "version": "2", "surprise": "key"},
+    ],
+)
+def test_first_mismatch_extra_only_returns_extra(extra):
+    entry = accepts(extra=extra)[0]
+    assert _first_mismatch(entry, "20000", TEST_SELLER) == "extra"
+    missing = accepts()[0]
+    del missing["extra"]
+    assert _first_mismatch(missing, "20000", TEST_SELLER) == "extra"
+    assert _first_mismatch(accepts()[0], "20000", TEST_SELLER) is None
+
+
+def test_verify_extra_mismatch_message_exact_and_never_signs():
+    signer, kms = make_signer()
+    wrong = {"name": "USDC", "version": "1"}
+    with pytest.raises(PriceMismatchError) as excinfo:
+        signer.verify_accepts(
+            "shipping_quotes", Decimal("0.02"), accepts(extra=wrong)
+        )
+    assert str(excinfo.value) == f"Unexpected extra: {wrong}"
+    assert kms.calls == 0
+
+    missing = accepts()[0]
+    del missing["extra"]
+    with pytest.raises(PriceMismatchError) as excinfo:
+        signer.verify_accepts("shipping_quotes", Decimal("0.02"), [missing])
+    assert str(excinfo.value) == "Unexpected extra: None"
+    assert kms.calls == 0
+
+
+def test_build_header_accepted_carries_expected_extra_and_asset():
+    signer, kms = make_signer()
+    proof = signer.build_x402_header(
+        "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+    )
+    assert kms.calls == 1
+    decoded = decode_payment_signature_header(proof)
+    assert decoded.accepted.asset == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    assert decoded.accepted.extra == {"name": "USDC", "version": "2"}
+    assert decoded.accepted.extra == signer_module.EXPECTED_EXTRA

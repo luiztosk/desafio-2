@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from pytest_bdd import given, then, when
 from pytest_bdd.parsers import parse
 from x402 import PaymentRequirements
+from x402.http import decode_payment_required_header
 
 from seller_api import main as seller_main
 from seller_api.main import (
@@ -92,13 +93,15 @@ def seller_ctx():
 
 @given(
     parse(
-        "the seller network is {network}, the asset is {asset} and the seller "
+        "the seller network is {network}, the asset is the Base Sepolia USDC "
+        "contract {asset} and the offers currency is {currency}, and the seller "
         "address is configured"
     )
 )
-def seller_network_premise(seller_ctx, network, asset):
+def seller_network_premise(seller_ctx, network, asset, currency):
     assert network == seller_main.NETWORK == "eip155:84532"
-    assert asset == seller_main.USDC == "USDC"
+    assert asset == seller_main.USDC_ASSET
+    assert currency == seller_main.USDC == "USDC"
     assert seller_ctx.seller == TEST_SELLER
 
 
@@ -113,6 +116,55 @@ def published_prices_premise(seller_ctx, agg, applicable, shipping):
     assert seller_main.ROUTE_PRICES["aggregator_coupons"] == agg
     assert seller_main.ROUTE_PRICES["store_applicable_coupons"] == applicable
     assert seller_main.ROUTE_PRICES["shipping_quotes"] == shipping
+
+
+# --- ACC-026: unpaid paid routes return 402 terms matching published offers ---
+
+
+@when(parse("an unauthenticated client calls {route} without an X-PAYMENT header"))
+def unauthenticated_client_calls_route(seller_ctx, route):
+    seller_ctx.route = route
+    if route == "/agregador/cupons":
+        seller_ctx.response = seller_ctx.client.get(route)
+    elif route in ("/loja/cupons/aplicaveis", "/entregas/cotacoes"):
+        seller_ctx.response = seller_ctx.client.post(route, json={})
+    else:  # pragma: no cover - frozen examples name only the three routes
+        raise AssertionError(f"unexpected ACC-026 route: {route}")
+
+
+@then(parse("the response is HTTP 402 with x402 version 2 and error {error}"))
+def response_is_402_with_x402_version_and_error(seller_ctx, error):
+    assert seller_ctx.response.status_code == 402, seller_ctx.response.text
+    body = seller_ctx.response.json()
+    assert body["x402Version"] == 2
+    assert body["error"] == error.strip('"')
+    assert seller_ctx.fake.verify_calls == []
+    assert seller_ctx.fake.settle_calls == []
+
+
+@then(
+    parse(
+        "the accepts entry has scheme exact, network {network}, asset {asset}, "
+        "amount {amount} and pay_to the seller address and extra with name "
+        "{extra_name} and version {extra_version}"
+    )
+)
+def accepts_entry_has_exact_terms(
+    seller_ctx, network, asset, amount, extra_name, extra_version
+):
+    body = seller_ctx.response.json()
+    assert len(body["accepts"]) == 1
+    accept = body["accepts"][0]
+    assert accept["scheme"] == "exact"
+    assert accept["network"] == network
+    assert accept["asset"] == asset == seller_main.USDC_ASSET
+    assert accept["amount"] == str(amount)
+    assert accept["payTo"] == seller_ctx.seller == TEST_SELLER
+    assert accept["extra"] == {"name": extra_name, "version": extra_version}
+    decoded = decode_payment_required_header(
+        seller_ctx.response.headers["payment-required"]
+    )
+    assert decoded.model_dump(mode="json") == body
 
 
 # --- ACC-027: paid routes return their resource after verified payment ---
@@ -160,10 +212,11 @@ def _assert_paid_once(seller_ctx, route_name):
     assert len(seller_ctx.fake.settle_calls) == 1
     _payload, seen = seller_ctx.fake.verify_calls[0]
     assert seen.amount == expected.amount
-    assert seen.asset == expected.asset == "USDC"
+    assert seen.asset == expected.asset == seller_main.USDC_ASSET
     assert seen.network == expected.network == "eip155:84532"
     assert seen.pay_to == expected.pay_to == TEST_SELLER
     assert seen.scheme == expected.scheme == "exact"
+    assert seen.extra == expected.extra
 
 
 @then(parse("the response is 200 with the {resource}"))

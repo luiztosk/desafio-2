@@ -224,6 +224,7 @@ def _normalize_entry(entry: Any) -> dict[str, Any]:
         scheme = entry.get("scheme")
         asset = entry.get("asset")
         network = entry.get("network")
+        extra = entry.get("extra")
     else:
         pay_to = getattr(entry, "pay_to", None)
         timeout = getattr(entry, "max_timeout_seconds", None)
@@ -231,12 +232,14 @@ def _normalize_entry(entry: Any) -> dict[str, Any]:
         scheme = getattr(entry, "scheme", None)
         asset = getattr(entry, "asset", None)
         network = getattr(entry, "network", None)
+        extra = getattr(entry, "extra", None)
     normalized: dict[str, Any] = {
         "scheme": scheme,
         "amount": str(amount) if amount is not None else None,
         "asset": asset,
         "network": network,
         "pay_to": pay_to,
+        "extra": extra,
     }
     if timeout is not None:
         normalized["max_timeout_seconds"] = timeout

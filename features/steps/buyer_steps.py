@@ -376,6 +376,7 @@ def _record_accepts(buyer_ctx: BuyerContext, amount, asset, network, pay_to) -> 
             "asset": asset,
             "network": network,
             "pay_to": _pay_to_address(pay_to),
+            "extra": {"name": "USDC", "version": "2"},
         }
     ]
 

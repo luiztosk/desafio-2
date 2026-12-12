@@ -67,10 +67,11 @@ def mismatched_requirements(**overrides: object) -> PaymentRequirements:
     base = {
         "scheme": "exact",
         "network": "eip155:84532",
-        "asset": "USDC",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         "amount": "20000",
         "pay_to": TEST_SELLER,
         "max_timeout_seconds": 3600,
+        "extra": {"name": "USDC", "version": "2"},
     }
     base.update(overrides)
     return PaymentRequirements(**base)

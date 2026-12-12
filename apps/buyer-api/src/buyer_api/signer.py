@@ -10,7 +10,7 @@ payload against the buyer's published price and the reserved amount
   3. No exact-scheme entry -> refuse (ACC-033).
   4. Search exact entries in order; the first fully matching entry wins
      (D5). If none matches, raise naming the first exact entry's first
-     mismatching field (field order: amount, asset, network, pay_to).
+      mismatching field (field order: amount, asset, network, pay_to, extra).
 
 Canonical ``accepts`` dicts use ``pay_to`` (normalized at the transport
 boundary in ``paid.py``); this core is deliberately strict and does not
@@ -25,8 +25,12 @@ canonical payload dict, NOT an EIP-712 ExactEVM authorization, so live
 facilitator compatibility is explicitly NOT claimed in 4.4a (offline fake
 facilitators accept any non-empty proof; header presence and single-sign
 are the invariants). ``EthAccountSigner``/raw private keys are rejected
-by design (ADR 0003 KMS seam); the ``[evm]`` extra is not required by any
-symbol used here.
+in production by design (ADR 0003 KMS seam); the ``[evm]`` extra is not
+required by any symbol used here. Since Plan 40, the accepted leg now
+requires the Base Sepolia USDC contract asset plus ``extra``
+``{"name": "USDC", "version": "2"}`` (strict equality, checked last);
+the inner KMS payload above is still NOT EIP-712 despite that accepted
+contract+extra.
 
 ``boto3`` is imported lazily, only inside the production KMS adapter, so
 importing this module never touches AWS libraries.
@@ -45,7 +49,10 @@ from .hooks import TOOL_PRICES_USDC
 
 KMS_KEY_ID = os.getenv("X402_KMS_KEY_ID", "")
 SELLER_ADDRESS = os.getenv("SELLER_ADDRESS", "0x" + "00" * 20)
-EXPECTED_ASSET = "USDC"
+EXPECTED_ASSET = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+EXPECTED_ASSET_NAME = "USDC"
+EXPECTED_ASSET_VERSION = "2"
+EXPECTED_EXTRA = {"name": EXPECTED_ASSET_NAME, "version": EXPECTED_ASSET_VERSION}
 EXPECTED_NETWORK = "eip155:84532"  # Base Sepolia CAIP-2 (frozen F1)
 USDC_DECIMALS = 6
 
@@ -82,6 +89,8 @@ def _first_mismatch(
         return "network"
     if entry.get("pay_to") != seller_address:
         return "pay_to"
+    if entry.get("extra") != EXPECTED_EXTRA:
+        return "extra"
     return None
 
 
@@ -94,6 +103,8 @@ def _mismatch_message(
         return f"Unexpected asset: {entry.get('asset')}"
     if field_name == "network":
         return f"Unexpected network: {entry.get('network')}"
+    if field_name == "extra":
+        return f"Unexpected extra: {entry.get('extra')}"
     return f"Unexpected pay_to: expected {seller}, got {entry.get('pay_to')}"
 
 
@@ -237,6 +248,7 @@ class Signer:
             amount=payload["amount"],
             pay_to=self.seller_address,
             max_timeout_seconds=int(matched.get("max_timeout_seconds") or 3600),
+            extra=dict(EXPECTED_EXTRA),
         )
         proof = PaymentPayload(
             x402_version=2,

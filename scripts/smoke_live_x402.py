@@ -1,23 +1,25 @@
-"""Manual live-smoke script for the deployed x402 seller (Plan 35, D1=A).
+"""Manual live-smoke script for the deployed x402 seller (Plan 40, D1 deviation).
 
 Operator tool, not acceptance: exercises the real buyer -> seller path
 against a DEPLOYED seller (free ``GET /offers`` -> unsigned 402 ->
 reserve -> signer verify -> sign once -> signed retry -> settle
 evidence). The default mode is ``--dry-run``, which touches nothing:
-no network, no KMS, no transport/signer construction, no spend.
+no network, no transport/signer construction, no key read, no spend.
 
-Honest live boundary (Plan 35 §1.3 / D1 option A): the buyer KMS proof
-is a signature over ``sha256(canonical payload)``, NOT an EIP-712
-ExactEVM authorization, so a live facilitator will very likely reject
-the signed retry. The seller then withholds the resource and this
-script reports ``ABORT: retry_status_402 ... no spend`` (exit 1)
-instead of claiming a live payment worked. Exit 0 requires a 200
-retry carrying a non-empty ``PAYMENT-RESPONSE`` header (D6).
+Live path (Plan 40 §3.3, Plan 38 D1): a script-local EIP-712 signer
+(``ScriptEip712Signer`` over ``ExactEvmScheme``) signs a recoverable
+``TransferWithAuthorization`` authorization. This deviation is scoped
+to this manual testnet script only; production KMS signing (ADR 0003)
+is untouched and agents never run this script live, never handle a
+key value, and never settle. Exit 0 requires a 200 retry carrying a
+non-empty ``PAYMENT-RESPONSE`` header (D6 evidence).
 
-Safety (D5): no flag or env var accepts key material. Raw-key env vars
-are refused by name (value never printed) in both modes; ``--live``
-additionally refuses missing/malformed config and a KMS key id shaped
-like raw key material before anything is sent or signed.
+Safety: no flag accepts key material. ``BUYER_PRIVATE_KEY`` is read by
+env name only, only in ``main``'s live branch via
+``load_eip712_signer``; only its presence boolean enters config.
+Legacy raw-key env vars are refused by name (value never printed) in
+both modes; ``BUYER_PRIVATE_KEY`` present refuses dry-run and missing
+refuses live, both exit 2 before any network call.
 """
 
 import argparse
@@ -39,7 +41,7 @@ from buyer_api.paid import (
     PaidCallExecutor,
     aggregator_request,
 )
-from buyer_api.signer import KmsSignerAdapter, Signer
+from buyer_api.signer import EXPECTED_EXTRA, Signer
 from shared_python.in_memory_ledger import InMemoryLedger
 
 TOOL_NAME = "aggregator_coupons"
@@ -48,11 +50,13 @@ OFFERS_PATH = "/offers"
 EXPECTED_NETWORK = "eip155:84532"
 EXPECTED_CURRENCY = "USDC"
 DEFAULT_FACILITATOR_URL = "https://x402.org/facilitator"
+DEFAULT_RPC_URL = "https://sepolia.base.org"
 ZERO_ADDRESS = "0x" + "00" * 20
 PAYMENT_RESPONSE_HEADER = "PAYMENT-RESPONSE"
 
-# Env vars that must never be present around this script (D5): refused
-# by NAME only; the value is never read into output.
+# Env vars that must never be present around this script: refused by
+# NAME only; the value is never read into output. BUYER_PRIVATE_KEY is
+# deliberately NOT here: it is the sanctioned live-only script key.
 RAW_KEY_ENVS = (
     "PRIVATE_KEY",
     "EVM_PRIVATE_KEY",
@@ -63,7 +67,6 @@ RAW_KEY_ENVS = (
 )
 
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
-_KMS_HEX_RE = re.compile(r"^(0x)?[0-9a-fA-F]{64}$")
 
 
 @dataclass(frozen=True)
@@ -73,9 +76,11 @@ class SmokeConfig:
     mode: str  # "dry-run" (default) or "live"
     seller_base_url: str = ""
     buyer_wallet_address: str = ""
-    kms_key_id: str = ""
+    buyer_address: str = ""
+    buyer_private_key_present: bool = False
     expected_seller: str | None = None  # SELLER_ADDRESS env, if set
     facilitator_url: str = DEFAULT_FACILITATOR_URL
+    rpc_url: str = DEFAULT_RPC_URL
 
 
 @dataclass(frozen=True)
@@ -83,7 +88,103 @@ class LiveComponents:
     """Real live-mode components built by :func:`build_live_components`."""
 
     transport: Any  # RecordingTransport wrapping the real transport
-    signer_port: Any
+    eip712_signer: Any = None
+
+
+class _RaisingPort:
+    """Inert KMS port: any accidental KMS sign through this path fails loudly."""
+
+    def sign(self, digest: bytes) -> bytes:
+        raise AssertionError("KMS sign must not be called by the script EIP-712 path")
+
+
+class ScriptEip712Signer:
+    """Script-local EIP-712 signer (Plan 40 §3.3, D1 deviation scope).
+
+    Verify delegates verbatim to the real ADR 0003 ``Signer`` (with an
+    inert raising KMS port, offers-pinned seller); signing builds a lib
+    ``PaymentRequirements`` from the matched entry and signs a
+    recoverable ``TransferWithAuthorization`` via ``ExactEvmScheme``
+    (domain ``{name:"USDC",version:"2",chainId:84532,
+    verifyingContract:<asset>}``, ``validAfter="0"``,
+    ``validBefore=now+maxTimeout``, 32-byte CSPRNG nonce). EVM imports
+    are lazy inside :meth:`build_x402_header` (import safety).
+    """
+
+    def __init__(self, verifier_signer: Any, account: Any) -> None:
+        self._verifier = verifier_signer
+        self._account = account
+
+    @property
+    def address(self) -> str:
+        return self._account.address
+
+    def verify_accepts(self, tool_name: str, reserved_amount_usdc: Any, accepts: Any):
+        return self._verifier.verify_accepts(tool_name, reserved_amount_usdc, accepts)
+
+    def build_x402_header(
+        self, tool_name: str, reserved_amount_usdc: Any, accepts: Any, payer: str
+    ) -> str:
+        if not isinstance(payer, str) or payer.lower() != self.address.lower():
+            raise ValueError(
+                "payer does not match the derived key address: refused before signing"
+            )
+        matched = self.verify_accepts(tool_name, reserved_amount_usdc, accepts)
+        from x402 import PaymentPayload, PaymentRequirements
+        from x402.http import encode_payment_signature_header
+        from x402.mechanisms.evm.exact.client import ExactEvmScheme
+        from x402.mechanisms.evm.signers import EthAccountSigner
+
+        requirements = PaymentRequirements(
+            scheme=matched.get("scheme") or "exact",
+            network=matched.get("network"),
+            asset=matched.get("asset"),
+            amount=str(matched.get("amount")),
+            pay_to=matched.get("pay_to"),
+            max_timeout_seconds=int(matched.get("max_timeout_seconds") or 3600),
+            extra=dict(matched.get("extra") or EXPECTED_EXTRA),
+        )
+        inner = ExactEvmScheme(EthAccountSigner(self._account)).create_payment_payload(
+            requirements
+        )
+        proof = PaymentPayload(x402_version=2, accepted=requirements, payload=inner)
+        return encode_payment_signature_header(proof)
+
+
+def load_eip712_signer(env: Mapping[str, str], config: SmokeConfig):
+    """Load the script account from env (live branch only, Plan 40 §3.3).
+
+    Reads ``BUYER_PRIVATE_KEY`` from the mapping passed in (test
+    injectable), derives the address lazily, and cross-checks it
+    case-insensitively against each set ``BUYER_ADDRESS`` /
+    buyer-wallet value. Malformed key or mismatch raises ``ValueError``
+    with no key value in the message; the value is never stored on
+    config, repr, or logs.
+    """
+    from eth_account import Account  # lazy: import-safety (Plan 40 §3.3)
+
+    raw = env.get("BUYER_PRIVATE_KEY", "")
+    key = raw.strip() if isinstance(raw, str) else ""
+    if not key:
+        raise ValueError(
+            "BUYER_PRIVATE_KEY missing in live mode: set it in the local env"
+        )
+    try:
+        account = Account.from_key(key)
+    except Exception:  # noqa: BLE001  (malformed key of any shape refuses fail-closed)
+        raise ValueError(
+            "BUYER_PRIVATE_KEY malformed: refused before any network call"
+        ) from None
+    derived = account.address
+    for label, expected in (
+        ("BUYER_ADDRESS", config.buyer_address),
+        ("BUYER_WALLET_ADDRESS/--buyer-wallet-address", config.buyer_wallet_address),
+    ):
+        if expected and derived.lower() != expected.lower():
+            raise ValueError(
+                f"derived address mismatch vs {label}: refused before signing"
+            )
+    return account
 
 
 class RecordingTransport:
@@ -140,10 +241,10 @@ def parse_config(
         prog="smoke_live_x402.py",
         description=(
             "Manual live smoke against a deployed x402 seller "
-            "(Plan 35, option A). Default is --dry-run: no network, no "
-            "KMS, no signing. Under --live the KMS sha256 proof is not "
-            "an EIP-712 authorization, so the facilitator will very "
-            "likely reject the retry and the script aborts without spend."
+            "(Plan 40). Default is --dry-run: no network, no signing. "
+            "Under --live a script-local EIP-712 signer signs a "
+            "TransferWithAuthorization; BUYER_PRIVATE_KEY is read by env "
+            "name only in the live branch."
         ),
     )
     mode_group = parser.add_mutually_exclusive_group()
@@ -165,12 +266,10 @@ def parse_config(
     parser.add_argument(
         "--buyer-wallet-address",
         default=None,
-        help="Funded KMS wallet address (env fallback: BUYER_WALLET_ADDRESS).",
-    )
-    parser.add_argument(
-        "--kms-key-id",
-        default=None,
-        help="AWS KMS key id, not key material (env fallback: X402_KMS_KEY_ID).",
+        help=(
+            "Public buyer wallet address (env fallback: BUYER_WALLET_ADDRESS); "
+            "cross-checked against the derived key address, never key material."
+        ),
     )
     args = parser.parse_args(argv)
 
@@ -181,13 +280,18 @@ def parse_config(
 
     expected_seller = _stripped(env, "SELLER_ADDRESS") or None
     facilitator_url = _stripped(env, "FACILITATOR_URL") or DEFAULT_FACILITATOR_URL
+    rpc_url = _stripped(env, "RPC_URL") or DEFAULT_RPC_URL
     return SmokeConfig(
         mode="live" if args.live else "dry-run",
         seller_base_url=pick(args.seller_base_url, "SELLER_BASE_URL"),
         buyer_wallet_address=pick(args.buyer_wallet_address, "BUYER_WALLET_ADDRESS"),
-        kms_key_id=pick(args.kms_key_id, "X402_KMS_KEY_ID"),
+        buyer_address=_stripped(env, "BUYER_ADDRESS"),
+        buyer_private_key_present=bool(env.get("BUYER_PRIVATE_KEY", "").strip())
+        if isinstance(env.get("BUYER_PRIVATE_KEY", ""), str)
+        else False,
         expected_seller=expected_seller,
         facilitator_url=facilitator_url,
+        rpc_url=rpc_url,
     )
 
 
@@ -196,9 +300,9 @@ def preflight_refusals(
 ) -> list[str]:
     """Return refusal reasons (empty = cleared). Nothing is sent/signed.
 
-    Raw-key env refusals apply in both modes (D5); the missing/malformed
-    config refusals apply only to ``--live``. Values of raw-key env vars
-    are never included in a refusal message.
+    Raw-key env refusals apply in both modes; ``BUYER_PRIVATE_KEY``
+    present refuses dry-run and missing refuses live. Values are never
+    included in a refusal message.
     """
     if env is None:
         env = os.environ
@@ -209,45 +313,51 @@ def preflight_refusals(
                 f"raw key material env present: {name} "
                 "(value never printed; unset it before running)"
             )
+    key_present = config.buyer_private_key_present or bool(
+        _stripped(env, "BUYER_PRIVATE_KEY")
+    )
     if config.mode != "live":
+        if key_present:
+            refusals.append(
+                "BUYER_PRIVATE_KEY present: unset it for dry-run "
+                "(value never printed)"
+            )
         return refusals
+    if not key_present:
+        refusals.append(
+            "BUYER_PRIVATE_KEY missing in live mode: set it in the local env"
+        )
     if not config.seller_base_url:
         refusals.append(
             "seller base URL missing: pass --seller-base-url or set SELLER_BASE_URL"
         )
     payer = config.buyer_wallet_address
-    if not payer:
-        refusals.append(
-            "buyer wallet address missing: pass --buyer-wallet-address "
-            "or set BUYER_WALLET_ADDRESS"
-        )
-    elif not _ADDRESS_RE.match(payer):
-        refusals.append(
-            "buyer wallet address malformed: expected 0x followed by 40 hex characters"
-        )
-    elif payer.lower() == ZERO_ADDRESS:
-        refusals.append("buyer wallet address is the zero address: refused")
-    if not config.kms_key_id:
-        refusals.append("KMS key id missing: pass --kms-key-id or set X402_KMS_KEY_ID")
-    elif _KMS_HEX_RE.match(config.kms_key_id):
-        refusals.append(
-            "KMS key id looks like raw key material (64 hex characters): refused"
-        )
+    if payer:
+        if not _ADDRESS_RE.match(payer):
+            refusals.append(
+                "buyer wallet address malformed: expected 0x followed by 40 hex characters"
+            )
+        elif payer.lower() == ZERO_ADDRESS:
+            refusals.append("buyer wallet address is the zero address: refused")
     return refusals
 
 
 def dry_run_lines(config: SmokeConfig) -> list[str]:
-    """Would-be sequence for --dry-run. Secrets as booleans only (D5)."""
+    """Would-be sequence for --dry-run. Secrets as booleans only."""
     return [
-        "dry-run: no network calls, no KMS calls, no signing, no spend",
+        "dry-run: no network calls, no signing, no spend",
         f"mode: {config.mode}",
         f"seller_base_url: {config.seller_base_url or '(missing)'}",
         f"buyer_wallet_address: {config.buyer_wallet_address or '(missing)'}",
-        f"kms_key_id_present: {bool(config.kms_key_id)}",
+        f"buyer_private_key_present: {config.buyer_private_key_present}",
         f"expected_seller: {config.expected_seller or '(from GET /offers)'}",
         (
             f"facilitator_url: {config.facilitator_url} "
             "(informational only; the seller calls the facilitator)"
+        ),
+        (
+            f"rpc_url: {config.rpc_url} "
+            "(informational only; the script never calls RPC)"
         ),
         "would-be sequence:",
         "  1. GET /offers",
@@ -256,9 +366,9 @@ def dry_run_lines(config: SmokeConfig) -> list[str]:
         "     PAYMENT-SIGNATURE: <redacted-proof-not-built-in-dry-run>",
         "     X-PAYMENT: <redacted-proof-not-built-in-dry-run>",
         (
-            "live note: under option A the KMS sha256 proof is not an EIP-712 "
-            "ExactEVM authorization, so a live facilitator will very likely "
-            "reject the signed retry (abort without spend)."
+            "live note: script-local EIP-712 signer (Plan 40 D1), cheapest "
+            "route aggregator_coupons only, human-run settle; key by env "
+            "name only (BUYER_PRIVATE_KEY), unset it for dry-run."
         ),
     ]
 
@@ -311,18 +421,20 @@ def parse_offers(body: Any, expected_seller: str | None) -> str:
 
 
 def build_live_components(
-    config: SmokeConfig, transport: Any = None, signer_port: Any = None
+    config: SmokeConfig, transport: Any = None, eip712_signer: Any = None
 ) -> LiveComponents:
-    """Build the real (live) transport + KMS signer port.
+    """Build the real (live) transport; optionally validate an injected signer.
 
-    Refuses a non-``KmsSignerAdapter`` signer port: fake ports exist
-    only behind the ``run_smoke`` test seam, unreachable from the CLI.
-    Construction is lazy (no network, no boto3) until the first call.
+    Refuses a non-``ScriptEip712Signer`` when one is passed: fakes
+    exist only behind the ``run_smoke`` test seam. When ``None`` (CLI)
+    it builds transport only and the signer account is supplied by
+    ``main``'s live branch (built in ``run_smoke`` after offers).
+    Construction is lazy (no network) until the first call.
     """
-    if signer_port is not None and not isinstance(signer_port, KmsSignerAdapter):
+    if eip712_signer is not None and not isinstance(eip712_signer, ScriptEip712Signer):
         raise ValueError(
-            "live builder requires a KmsSignerAdapter signer port; "
-            "fake signer ports are reachable only via the run_smoke test seam"
+            "live builder requires a ScriptEip712Signer; "
+            "fake signers are reachable only via the run_smoke test seam"
         )
     if transport is None:
         transport = HttpxSellerTransport(config.seller_base_url)
@@ -331,9 +443,7 @@ def build_live_components(
         if isinstance(transport, RecordingTransport)
         else RecordingTransport(transport)
     )
-    if signer_port is None:
-        signer_port = KmsSignerAdapter(config.kms_key_id)
-    return LiveComponents(transport=recording, signer_port=signer_port)
+    return LiveComponents(transport=recording, eip712_signer=eip712_signer)
 
 
 def _header_value(headers: Any, name: str) -> str | None:
@@ -354,8 +464,9 @@ def _recorder_count(recorder: Any) -> int:
 def run_smoke(
     config: SmokeConfig,
     transport: Any = None,
-    signer_port: Any = None,
+    eip712_signer: Any = None,
     *,
+    account: Any = None,
     ledger: Any = None,
     recorder: Any = None,
     task_id: str | None = None,
@@ -363,12 +474,12 @@ def run_smoke(
 ) -> int:
     """Run the live smoke flow; return the process exit code (0/1).
 
-    Test seam: tests pass a fake transport and a fake KMS signer port
-    (bypassing the live builder's ``KmsSignerAdapter`` check). The
-    optional ``ledger``/``recorder``/id injection is reachable only
-    from tests, never from the CLI: when a ledger is injected the
-    caller owns its cap setup (e.g. cap < price for the blocked path);
-    otherwise a fresh ledger gets cap == published price (0.01).
+    Test seam: tests pass a fake transport and either a real
+    ``ScriptEip712Signer`` (``eip712_signer``, used as-is) or a
+    throwaway ``account`` (the signer is then constructed here after
+    ``parse_offers``, exactly as in the CLI live path). The optional
+    ``ledger``/``recorder``/id injection is reachable only from tests,
+    never from the CLI.
     """
     if isinstance(transport, RecordingTransport):
         recording = transport
@@ -376,8 +487,6 @@ def run_smoke(
         recording = RecordingTransport(transport)
     else:
         recording = RecordingTransport(HttpxSellerTransport(config.seller_base_url))
-    if signer_port is None:
-        signer_port = KmsSignerAdapter(config.kms_key_id)
     task_id = task_id or uuid.uuid4().hex
     tool_use_id = tool_use_id or uuid.uuid4().hex
     if ledger is None:
@@ -386,7 +495,7 @@ def run_smoke(
     if recorder is None:
         recorder = InMemoryMismatchRecorder()
 
-    # 1. Free /offers FIRST, before any reserve/sign (drift => KMS 0).
+    # 1. Free /offers FIRST, before any reserve/sign (drift => signing 0).
     try:
         offers_response = recording.request("GET", OFFERS_PATH)
     except Exception as exc:  # noqa: BLE001  (transport failure is an abort)
@@ -411,24 +520,32 @@ def run_smoke(
         f"seller={expected_seller}"
     )
 
-    # 2. Real executor verbatim (D1=A): reserve -> unsigned 402 ->
-    #    verify_accepts -> sign once -> signed retry with both headers.
-    signer = Signer(
-        kms_signer=signer_port,
-        seller_address=expected_seller,
-        key_id=config.kms_key_id,
-    )
+    # 2. Signer constructed HERE, after offers pin the seller (Plan 40 §3.3),
+    #    unless a test injected a pre-built ScriptEip712Signer used as-is.
+    if eip712_signer is not None:
+        signer = eip712_signer
+    elif account is not None:
+        verifier_signer = Signer(
+            kms_signer=_RaisingPort(), seller_address=expected_seller
+        )
+        signer = ScriptEip712Signer(verifier_signer, account)
+    else:
+        print(
+            "ABORT: no EIP-712 signer/account supplied to run_smoke "
+            "(main loads it via load_eip712_signer; tests inject account)"
+        )
+        return 1
     executor = PaidCallExecutor(
         guard_core=BudgetGuardCore(ledger),
         signer=signer,
         transport=recording,
         recorder=recorder,
-        payer=config.buyer_wallet_address,
+        payer=signer.address,
     )
     request = aggregator_request(AggregatorCouponsInput(limit=20))
     try:
         result = executor.execute(TOOL_NAME, task_id, tool_use_id, request)
-    except Exception as exc:  # noqa: BLE001  (KMS/transport failure is an abort)
+    except Exception as exc:  # noqa: BLE001  (signing/transport failure is an abort)
         print(f"ABORT: {type(exc).__name__}: {exc}")
         return 1
 
@@ -447,10 +564,8 @@ def run_smoke(
             or result.get("status") == 402
         ):
             print(
-                "ABORT: retry_status_402 signed retry rejected by the seller "
-                "(expected under option A: the KMS sha256 proof is not an "
-                "EIP-712 authorization); no spend: settle was withheld "
-                "by the seller"
+                "ABORT: retry_status_402 signed retry rejected by the seller; "
+                "no spend: settle was withheld by the seller"
             )
         else:
             print(f"ABORT: executor error result: {result}")
@@ -481,25 +596,31 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
             print(f"REFUSAL: {reason}", file=sys.stderr)
         return 2
     if config.mode != "live":
-        # Dry-run returns BEFORE any transport/signer construction (D5).
+        # Dry-run returns BEFORE any transport/signer construction or key read.
         for line in dry_run_lines(config):
             print(line)
         return 0
     print(
         f"live preflight: facilitator_url={config.facilitator_url} (informational only)"
     )
+    print(f"live preflight: rpc_url={config.rpc_url} (informational only)")
     print(f"live preflight: seller_base_url={config.seller_base_url}")
     print(
         "live preflight: buyer_wallet_address_present="
         f"{bool(config.buyer_wallet_address)}"
     )
-    print(f"live preflight: kms_key_id_present={bool(config.kms_key_id)}")
+    print(f"live preflight: buyer_private_key_present={config.buyer_private_key_present}")
+    try:
+        account = load_eip712_signer(env, config)
+    except ValueError as exc:
+        print(f"REFUSAL: {exc}", file=sys.stderr)
+        return 2
     try:
         components = build_live_components(config)
     except ValueError as exc:
         print(f"REFUSAL: {exc}", file=sys.stderr)
         return 2
-    return run_smoke(config, components.transport, components.signer_port)
+    return run_smoke(config, components.transport, account=account)
 
 
 if __name__ == "__main__":

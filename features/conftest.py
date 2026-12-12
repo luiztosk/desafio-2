@@ -66,6 +66,7 @@ BOUND_ACC_TAGS = {
     "ACC-022",
     "ACC-023",
     "ACC-024",
+    "ACC-026",
     "ACC-027",
     "ACC-029",
     "ACC-030",

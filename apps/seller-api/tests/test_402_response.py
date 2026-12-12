@@ -33,7 +33,8 @@ def test_unpaid_route_returns_exact_402_body_and_header(method, route, amount):
     accept = body["accepts"][0]
     assert accept["scheme"] == "exact"
     assert accept["network"] == "eip155:84532"
-    assert accept["asset"] == "USDC"
+    assert accept["asset"] == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    assert accept["extra"] == {"name": "USDC", "version": "2"}
     assert accept["amount"] == amount
     assert accept["payTo"] == TEST_SELLER
     assert accept["maxTimeoutSeconds"] == 3600
@@ -45,6 +46,8 @@ def test_unpaid_route_returns_exact_402_body_and_header(method, route, amount):
     assert decoded.x402_version == 2
     assert decoded.error == "Payment required"
     assert decoded.accepts[0].amount == amount
+    assert decoded.accepts[0].asset == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    assert decoded.accepts[0].extra == {"name": "USDC", "version": "2"}
     assert decoded.accepts[0].pay_to == TEST_SELLER
 
     assert fake.verify_calls == []
@@ -249,3 +252,29 @@ def test_delta1_hardware_only_no_first_purchase_returns_null():
         "subtotal_after_discount": 1000.00,
         "rules_applied": [],
     }
+
+
+def test_usdc_asset_constant_is_exact_contract_string():
+    # Anti-CF7c regression pin (Plan 40 S1): exact literal, not a derivation.
+    from seller_api.main import USDC_ASSET
+
+    assert USDC_ASSET == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    assert USDC_ASSET != "0x036CbD53842c5426634e7929541eC2318f3dCF7c"
+
+
+def test_payment_requirements_extra_is_fresh_per_call():
+    from seller_api.main import USDC_ASSET, payment_requirements_for
+
+    first = payment_requirements_for("aggregator_coupons", TEST_SELLER)
+    assert first.asset == USDC_ASSET
+    assert first.extra == {"name": "USDC", "version": "2"}
+    first.extra["name"] = "BROKEN"
+    second = payment_requirements_for("aggregator_coupons", TEST_SELLER)
+    assert second.extra == {"name": "USDC", "version": "2"}
+
+
+def test_offers_currency_usdc_and_no_asset_field():
+    client, _fake, _store = build_client()
+    body = client.get("/offers").json()
+    assert body["currency"] == "USDC"
+    assert "asset" not in body
