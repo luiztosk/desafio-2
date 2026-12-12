@@ -3,10 +3,14 @@
 Drives the real ``run.run_case`` offline: a fake agent is monkeypatched
 at ``run.build_agent`` (settling known amounts on the real ledger) and
 the ``strands_evals`` trajectory extractor is stubbed via ``sys.modules``
-with a canned trajectory — no live agent/model, no AWS, no seller, no
-``main()`` and no ``results.json`` write anywhere in this file.
+with a canned trajectory — no live agent/model, no AWS, no seller.
+The ``main()`` pin monkeypatches ``run_case`` and runs in a
+``tmp_path`` working directory, so its ``results.json`` write stays
+isolated from the repo tree.
 """
 
+import asyncio
+import json
 import sys
 import types
 
@@ -552,3 +556,435 @@ def test_run_case_missing_build_agent_raises_before_inventory(monkeypatch):
 
     with pytest.raises(RuntimeError, match="buyer_api.build_agent not importable"):
         bench_run.run_case(case, "all", InMemoryLedger())
+
+
+# --- Plan 46 behavior pins: aggregate edge branches + main() end-to-end ---
+#
+# These pin the current, pre-refactor behavior of ``aggregate``'s edge
+# branches and of ``main()`` (print formats, ordering, cwd-relative
+# ``benchmarks/results.json`` path, JSON shape) so the extraction can
+# be verified behavior-preserving. Results are built directly as
+# ``RunResult`` values with a valid ``invocation_state`` derived from
+# the case metadata, mirroring what ``run_case`` produces.
+
+
+def _canned_result(
+    case,
+    *,
+    commits,
+    trajectory,
+    spend_usdc=0.0,
+    blocked_calls=None,
+    invocation_state=None,
+):
+    if invocation_state is None:
+        metadata = case["metadata"]
+        invocation_state = {
+            "user_id": f"bench-{case['name']}",
+            "task_id": f"bench-{case['name']}-all",
+            "user_postal_code": metadata["postal_code"],
+            "shipping_method": metadata["shipping_method"],
+            "customer_profile": metadata["customer_profile"],
+            "usage_limits": {"remaining_credits": 1_000},
+        }
+    return RunResult(
+        output="canned output",
+        trajectory=trajectory,
+        invocation_state=invocation_state,
+        agent_state={},
+        commits=commits,
+        spend_usdc=spend_usdc,
+        blocked_calls=[] if blocked_calls is None else blocked_calls,
+    )
+
+
+class _ExpectedCommitsWithFallback(dict):
+    """EXPECTED_COMMITS view for a case name absent from the real mapping.
+
+    ``aggregate`` looks up ``.get(name)`` with no default and must
+    receive ``None`` for the absent name (expected price excluded),
+    while ``evaluate_result`` looks up ``.get(name, {})`` and calls
+    ``model_dump()`` on the result — returning the fallback commit
+    for that call shape keeps the real evaluator path working.
+    """
+
+    def __init__(self, fallback):
+        super().__init__(EXPECTED_COMMITS)
+        self._fallback = fallback
+
+    def get(self, key, default=None):
+        if key in self:
+            return super().get(key)
+        return self._fallback if default is not None else None
+
+
+def test_aggregate_skips_empty_commits_for_prices_but_counts_result():
+    # The middle result has commits=[] and a malformed invocation_state
+    # ({}): the price loop must skip it without building
+    # InvocationState, while evaluate_result still counts it (empty
+    # trajectory -> fail) in pass_rate and case_results. Totals still
+    # sum spend/blocked over every result, skipped or not.
+    china = _case_by_name(CHINA_CASE_NAME)
+    libre = _case_by_name("libre-first-purchase-coupon")
+    mara = _case_by_name("mara-stores-free-over-150")
+    results = [
+        _canned_result(
+            china,
+            commits=[EXPECTED_COMMITS[CHINA_CASE_NAME]],
+            trajectory=[_commit_entry(CHINA_CASE_NAME)],
+            spend_usdc=0.04,
+        ),
+        _canned_result(
+            libre,
+            commits=[],
+            trajectory=[],
+            spend_usdc=0.02,
+            blocked_calls=[
+                {"name": "aggregator_coupons", "input": {}, "cancelled": True}
+            ],
+            invocation_state={},
+        ),
+        _canned_result(
+            mara,
+            commits=[EXPECTED_COMMITS["mara-stores-free-over-150"]],
+            trajectory=[_commit_entry("mara-stores-free-over-150")],
+            spend_usdc=0.01,
+        ),
+    ]
+
+    aggregated = bench_run.aggregate("all", results, [china, libre, mara])
+
+    assert aggregated == {
+        "profile": "all",
+        "pass_rate": 0.6666666666666666,
+        "avg_final_price": 202.575,
+        "avg_expected_price": 202.575,
+        "total_spend_usdc": 0.07,
+        "blocked_call_count": 1,
+        "case_results": [
+            {
+                "case": CHINA_CASE_NAME,
+                "test_pass": True,
+                "score": 1.0,
+                "reason": "Final price matches.",
+            },
+            {
+                "case": "libre-first-purchase-coupon",
+                "test_pass": False,
+                "score": 0.0,
+                "reason": "Agent never called commit_order.",
+            },
+            {
+                "case": "mara-stores-free-over-150",
+                "test_pass": True,
+                "score": 1.0,
+                "reason": "Final price matches.",
+            },
+        ],
+    }
+
+
+def test_aggregate_excludes_expected_price_for_absent_case(monkeypatch):
+    # The synthetic case is committed (its actual price counts) but
+    # absent from EXPECTED_COMMITS, so avg_expected_price averages
+    # only over the remaining case.
+    china = _case_by_name(CHINA_CASE_NAME)
+    libre = _case_by_name("libre-first-purchase-coupon")
+    fallback = EXPECTED_COMMITS["libre-first-purchase-coupon"]
+    synthetic = {**libre, "name": "synthetic-absent-case"}
+    results = [
+        _canned_result(
+            china,
+            commits=[EXPECTED_COMMITS[CHINA_CASE_NAME]],
+            trajectory=[_commit_entry(CHINA_CASE_NAME)],
+            spend_usdc=0.04,
+        ),
+        _canned_result(
+            synthetic,
+            commits=[fallback],
+            trajectory=[
+                {"name": "commit_order", "input": fallback.model_dump()}
+            ],
+            spend_usdc=0.01,
+            blocked_calls=[
+                {"name": "shipping_quotes", "input": {}, "cancelled": True}
+            ],
+        ),
+    ]
+    monkeypatch.setattr(
+        bench_run,
+        "EXPECTED_COMMITS",
+        _ExpectedCommitsWithFallback(fallback),
+    )
+
+    aggregated = bench_run.aggregate("all", results, [china, synthetic])
+
+    assert aggregated == {
+        "profile": "all",
+        "pass_rate": 1.0,
+        "avg_final_price": 196.7,
+        "avg_expected_price": 205.15,
+        "total_spend_usdc": 0.05,
+        "blocked_call_count": 1,
+        "case_results": [
+            {
+                "case": CHINA_CASE_NAME,
+                "test_pass": True,
+                "score": 1.0,
+                "reason": "Final price matches.",
+            },
+            {
+                "case": "synthetic-absent-case",
+                "test_pass": True,
+                "score": 1.0,
+                "reason": "Final price matches.",
+            },
+        ],
+    }
+
+
+def test_aggregate_empty_cases_and_results_are_zeroed():
+    assert bench_run.aggregate("all", [], []) == {
+        "profile": "all",
+        "pass_rate": 0.0,
+        "avg_final_price": 0.0,
+        "avg_expected_price": 0.0,
+        "total_spend_usdc": 0,
+        "blocked_call_count": 0,
+        "case_results": [],
+    }
+
+
+def _main_pin_expected():
+    expected_row = {
+        "profile": "all",
+        "pass_rate": 1.0,
+        "avg_final_price": 205.15,
+        "avg_expected_price": 205.15,
+        "total_spend_usdc": 0.04,
+        "blocked_call_count": 1,
+        "case_results": [
+            {
+                "case": CHINA_CASE_NAME,
+                "test_pass": True,
+                "score": 1.0,
+                "reason": "Final price matches.",
+            }
+        ],
+    }
+    expected_out = (
+        f"{'profile':22s} {'pass_rate':>10s} "
+        f"{'avg_final_price':>18s} {'avg_expected':>16s} "
+        f"{'spend_usdc':>12s} {'blocked':>8s}\n"
+        f"{'all':22s} {1.0:>10.0%} {205.15:>18.2f} "
+        f"{205.15:>16.2f} {0.04:>12.3f} {1:>8d}\n"
+        "\nWrote benchmarks/results.json\n"
+    )
+    return expected_row, expected_out
+
+
+def test_main_end_to_end_pin_in_tmp_path(monkeypatch, tmp_path, capsys):
+    case = _case_by_name(CHINA_CASE_NAME)
+    canned = _canned_result(
+        case,
+        commits=[EXPECTED_COMMITS[CHINA_CASE_NAME]],
+        trajectory=[_commit_entry(CHINA_CASE_NAME)],
+        spend_usdc=0.04,
+        blocked_calls=[
+            {"name": "shipping_quotes", "input": {}, "cancelled": True}
+        ],
+    )
+    calls = []
+
+    def fake_run_case(case_arg, profile, ledger, *, paid_tools=None, executor=None):
+        calls.append((case_arg, profile, ledger, paid_tools, executor))
+        return canned
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(bench_run, "PROFILES", ["all"])
+    monkeypatch.setattr(bench_run, "CASES", [case])
+    monkeypatch.setattr(bench_run, "run_case", fake_run_case)
+
+    asyncio.run(bench_run.main())
+
+    assert len(calls) == 1
+    called_case, called_profile, called_ledger, called_paid, called_exec = calls[
+        0
+    ]
+    assert (
+        called_case,
+        called_profile,
+        isinstance(called_ledger, InMemoryLedger),
+        called_paid is None,
+        called_exec is None,
+    ) == (case, "all", True, True, True)
+
+    expected_row, expected_out = _main_pin_expected()
+    assert capsys.readouterr().out == expected_out
+
+    results_path = tmp_path / "benchmarks" / "results.json"
+    raw = results_path.read_text(encoding="utf-8")
+    assert (json.loads(raw), raw) == (
+        [expected_row],
+        json.dumps([expected_row], indent=2),
+    )
+
+
+# --- Plan 46 pin 3: helper-level pins for the extracted main/aggregate helpers ---
+
+
+def test_write_results_byte_exact_at_tmp_path(tmp_path, monkeypatch):
+    rows = [
+        {"profile": "all", "pass_rate": 1.0},
+        {"profile": "public_only", "pass_rate": 0.5},
+    ]
+    nested = tmp_path / "nested" / "r.json"
+    bench_run._write_results(rows, path=str(nested))
+    assert nested.read_text(encoding="utf-8") == json.dumps(rows, indent=2)
+
+    monkeypatch.chdir(tmp_path)
+    bench_run._write_results(rows, path="bare.json")
+    assert (tmp_path / "bare.json").read_text(encoding="utf-8") == json.dumps(
+        rows, indent=2
+    )
+
+
+def test_print_summary_exact_stdout_two_rows(capsys):
+    rows = [
+        {
+            "profile": "public_only",
+            "pass_rate": 0.5,
+            "avg_final_price": 100.0,
+            "avg_expected_price": 110.5,
+            "total_spend_usdc": 0.125,
+            "blocked_call_count": 2,
+        },
+        {
+            "profile": "all",
+            "pass_rate": 0.0,
+            "avg_final_price": 0.0,
+            "avg_expected_price": 0.0,
+            "total_spend_usdc": 0.0,
+            "blocked_call_count": 0,
+        },
+    ]
+
+    bench_run._print_summary(rows)
+
+    assert capsys.readouterr().out == (
+        "profile                 pass_rate    avg_final_price"
+        "     avg_expected   spend_usdc  blocked\n"
+        "public_only                   50%             100.00"
+        "           110.50        0.125        2\n"
+        "all                            0%               0.00"
+        "             0.00        0.000        0\n"
+    )
+
+
+def _seen_snapshot(seen, paid_sentinel, executor_sentinel):
+    return (
+        [
+            (seen[0][0], seen[0][1]),
+            (seen[1][0], seen[1][1]),
+            (seen[2][0], seen[2][1]),
+            (seen[3][0], seen[3][1]),
+        ],
+        [seen[0][2], seen[1][2], seen[2][2], seen[3][2]],
+        [id(seen[0][3]), id(seen[1][3]), id(seen[2][3]), id(seen[3][3])],
+        [
+            isinstance(seen[0][3], InMemoryLedger),
+            isinstance(seen[1][3], InMemoryLedger),
+            isinstance(seen[2][3], InMemoryLedger),
+            isinstance(seen[3][3], InMemoryLedger),
+        ],
+        [
+            seen[0][3].remaining(seen[0][2]),
+            seen[1][3].remaining(seen[1][2]),
+            seen[2][3].remaining(seen[2][2]),
+            seen[3][3].remaining(seen[3][2]),
+        ],
+        [
+            seen[0][4] is paid_sentinel,
+            seen[1][4] is paid_sentinel,
+            seen[2][4] is paid_sentinel,
+            seen[3][4] is paid_sentinel,
+        ],
+        [
+            seen[0][5] is executor_sentinel,
+            seen[1][5] is executor_sentinel,
+            seen[2][5] is executor_sentinel,
+            seen[3][5] is executor_sentinel,
+        ],
+    )
+
+
+def test_collect_rows_fresh_ledger_per_case_and_kwargs_passthrough(monkeypatch):
+    china = _case_by_name(CHINA_CASE_NAME)
+    libre = _case_by_name("libre-first-purchase-coupon")
+    seen = []
+
+    def fake(case, profile, ledger, *, paid_tools=None, executor=None):
+        task_id = f"bench-{case['name']}-{profile}"
+        ledger.set_cap(task_id, 1.0)
+        seen.append((case["name"], profile, task_id, ledger, paid_tools, executor))
+        return _canned_result(
+            case,
+            commits=[EXPECTED_COMMITS[case["name"]]],
+            trajectory=[_commit_entry(case["name"])],
+        )
+
+    monkeypatch.setattr(bench_run, "PROFILES", ["all", "public_only"])
+    monkeypatch.setattr(bench_run, "CASES", [china, libre])
+    monkeypatch.setattr(bench_run, "run_case", fake)
+    paid_sentinel = object()
+    executor_sentinel = object()
+
+    rows = asyncio.run(
+        bench_run._collect_rows(
+            paid_tools=paid_sentinel, executor=executor_sentinel
+        )
+    )
+
+    rows_snapshot = (
+        (rows[0]["profile"], rows[1]["profile"]),
+        (rows[0]["pass_rate"], rows[1]["pass_rate"]),
+        [
+            rows[0]["case_results"][0]["case"],
+            rows[0]["case_results"][1]["case"],
+            rows[1]["case_results"][0]["case"],
+            rows[1]["case_results"][1]["case"],
+        ],
+    )
+    assert rows_snapshot == (
+        ("all", "public_only"),
+        (1.0, 1.0),
+        [
+            CHINA_CASE_NAME,
+            "libre-first-purchase-coupon",
+            CHINA_CASE_NAME,
+            "libre-first-purchase-coupon",
+        ],
+    )
+    snapshot = _seen_snapshot(seen, paid_sentinel, executor_sentinel)
+    assert snapshot[:2] == (
+        [
+            (CHINA_CASE_NAME, "all"),
+            ("libre-first-purchase-coupon", "all"),
+            (CHINA_CASE_NAME, "public_only"),
+            ("libre-first-purchase-coupon", "public_only"),
+        ],
+        [
+            f"bench-{CHINA_CASE_NAME}-all",
+            "bench-libre-first-purchase-coupon-all",
+            f"bench-{CHINA_CASE_NAME}-public_only",
+            "bench-libre-first-purchase-coupon-public_only",
+        ],
+    )
+    assert snapshot[3:] == (
+        [True, True, True, True],
+        [1.0, 1.0, 1.0, 1.0],
+        [True, True, True, True],
+        [True, True, True, True],
+    )
+    assert len(set(snapshot[1])) == 4
+    assert len(set(snapshot[2])) == 4

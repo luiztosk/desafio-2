@@ -43,12 +43,12 @@ except ImportError:  # pragma: no cover
     PaidTools = None  # type: ignore[assignment]
 
 try:
-    from strands_evals import Case, Experiment  # noqa: E402
+    from strands_evals import Case, Experiment
 except ImportError:  # pragma: no cover
     Case = None  # type: ignore[assignment]
     Experiment = None  # type: ignore[assignment]
 
-from evaluator import FinalPriceEvaluator  # noqa: E402
+from evaluator import FinalPriceEvaluator
 
 
 def _case_fields(case: Any) -> tuple[str, str, dict[str, Any]]:
@@ -133,7 +133,7 @@ def run_case(
 
     # strands_evals extractor shape: list of {"name","input","tool_result"}
     try:
-        from strands_evals.extractors import tools_use_extractor  # noqa: E402
+        from strands_evals.extractors import tools_use_extractor
 
         trajectory = tools_use_extractor.extract_agent_tools_used_from_messages(
             agent.messages
@@ -184,7 +184,11 @@ def evaluate_result(case: Case, result: RunResult) -> dict[str, Any]:
     }
 
 
-def aggregate(profile: str, results: list[RunResult], cases: list[Case]) -> dict[str, Any]:
+def _average_or_zero(values) -> float:
+    return mean(values) if values else 0.0
+
+
+def _price_averages(cases, results) -> tuple[float, float]:
     actual_prices = []
     expected_prices = []
     for case, result in zip(cases, results):
@@ -196,32 +200,44 @@ def aggregate(profile: str, results: list[RunResult], cases: list[Case]) -> dict
         expected = EXPECTED_COMMITS.get(_case_name(case))
         if expected is not None:
             expected_prices.append(compute_final_price(expected, inv))
+    return _average_or_zero(actual_prices), _average_or_zero(expected_prices)
+
+
+def _pass_rate(pass_results) -> float:
+    return _average_or_zero([1.0 if p["test_pass"] else 0.0 for p in pass_results])
+
+
+def _case_result_rows(cases, pass_results) -> list[dict]:
+    return [
+        {
+            "case": _case_name(c),
+            "test_pass": p["test_pass"],
+            "score": p["score"],
+            "reason": p["reason"],
+        }
+        for c, p in zip(cases, pass_results)
+    ]
+
+
+def aggregate(profile: str, results: list[RunResult], cases: list[Case]) -> dict[str, Any]:
+    avg_final_price, avg_expected_price = _price_averages(cases, results)
 
     pass_results = [
         evaluate_result(c, r) for c, r in zip(cases, results)
     ]
-    pass_rate = mean([1.0 if p["test_pass"] else 0.0 for p in pass_results]) if pass_results else 0.0
 
     return {
         "profile": profile,
-        "pass_rate": pass_rate,
-        "avg_final_price": mean(actual_prices) if actual_prices else 0.0,
-        "avg_expected_price": mean(expected_prices) if expected_prices else 0.0,
+        "pass_rate": _pass_rate(pass_results),
+        "avg_final_price": avg_final_price,
+        "avg_expected_price": avg_expected_price,
         "total_spend_usdc": sum(r.spend_usdc for r in results),
         "blocked_call_count": sum(len(r.blocked_calls) for r in results),
-        "case_results": [
-            {
-                "case": _case_name(c),
-                "test_pass": p["test_pass"],
-                "score": p["score"],
-                "reason": p["reason"],
-            }
-            for c, p in zip(cases, pass_results)
-        ],
+        "case_results": _case_result_rows(cases, pass_results),
     }
 
 
-async def main(*, paid_tools=None, executor=None) -> None:
+async def _collect_rows(*, paid_tools=None, executor=None) -> list[dict]:
     rows = []
     for profile in PROFILES:
         per_profile = []
@@ -237,8 +253,10 @@ async def main(*, paid_tools=None, executor=None) -> None:
             )
             per_profile.append(result)
         rows.append(aggregate(profile, per_profile, CASES))
+    return rows
 
-    # Print table.
+
+def _print_summary(rows) -> None:
     print(f"{'profile':22s} {'pass_rate':>10s} {'avg_final_price':>18s} {'avg_expected':>16s} {'spend_usdc':>12s} {'blocked':>8s}")
     for r in rows:
         print(
@@ -246,9 +264,17 @@ async def main(*, paid_tools=None, executor=None) -> None:
             f"{r['avg_expected_price']:>16.2f} {r['total_spend_usdc']:>12.3f} {r['blocked_call_count']:>8d}"
         )
 
-    os.makedirs("benchmarks", exist_ok=True)
-    with open("benchmarks/results.json", "w") as f:
+
+def _write_results(rows, path="benchmarks/results.json") -> None:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w") as f:
         json.dump(rows, f, indent=2)
+
+
+async def main(*, paid_tools=None, executor=None) -> None:
+    rows = await _collect_rows(paid_tools=paid_tools, executor=executor)
+    _print_summary(rows)
+    await asyncio.to_thread(_write_results, rows)
     print("\nWrote benchmarks/results.json")
 
 

@@ -12,11 +12,8 @@ expected price produced by the same oracle.
 
 from __future__ import annotations
 
-from statistics import mean
-from typing import Any
-
-from shared_python.schemas import InvocationState, OrderCommit
 from shared_python.oracle import compute_final_price
+from shared_python.schemas import InvocationState, OrderCommit
 
 try:
     from strands_evals.evaluators import Evaluator
@@ -34,6 +31,11 @@ except ImportError:  # pragma: no cover - allows import without strands-evals
             self.reason = reason
 
 
+def _select_last_commit(trajectory) -> dict | None:
+    commits = [s for s in (trajectory or []) if s.get("name") == "commit_order"]
+    return commits[-1] if commits else None
+
+
 class FinalPriceEvaluator(Evaluator):  # type: ignore[misc]
     """Compare the agent's committed order price to the expected price.
 
@@ -45,13 +47,9 @@ class FinalPriceEvaluator(Evaluator):  # type: ignore[misc]
     TOLERANCE = 0.01  # 1 cent
 
     def evaluate(self, case: EvaluationData) -> list[EvaluationOutput]:
-        trajectory = case.actual_trajectory or []
-
         # Last commit_order call wins.
-        commits = [
-            step for step in trajectory if step.get("name") == "commit_order"
-        ]
-        if not commits:
+        step = _select_last_commit(case.actual_trajectory)
+        if step is None:
             return [
                 EvaluationOutput(
                     score=0.0,
@@ -60,7 +58,7 @@ class FinalPriceEvaluator(Evaluator):  # type: ignore[misc]
                 )
             ]
 
-        actual_commit = OrderCommit(**commits[-1]["input"])
+        actual_commit = OrderCommit(**step["input"])
 
         # invocation_state is carried in case.metadata (set by run_case).
         meta = case.metadata or {}
