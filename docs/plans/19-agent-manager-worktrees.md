@@ -159,6 +159,10 @@ open-ended investigations longer than one slice.
 
 ## 5. Current parallel map (snapshot 2026-12-11, coordinator maintains)
 
+> **Superseded 2026-12-12:** all slices through PR #30 merged, no session
+> running at wrap-up. Current state, next steps and caveats live in
+> `docs/plans/41-wrap-up-status.md`; the table below is historical.
+
 Refreshed 2026-12-11 against `main` @ `802049f` (PRs #1–#16 all merged
 2026-12-11, verified via `git log` merge commits and `gh pr list --state
 all`) and an `agent_manager list` observation at refresh time. Live state
