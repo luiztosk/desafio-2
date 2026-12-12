@@ -1,0 +1,66 @@
+# LOCAL-ONLY stack (Plan 36 D1-D7). Never used in production/AWS:
+# fake facilitator (seller shim), any-Bearer-token auth + deterministic
+# runner (buyer shim), dummy local credentials, no Sepolia/LLM contact.
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:2.6.1
+    ports:
+      - "8002:8000"
+
+  seller-api:
+    build:
+      context: ../..
+      dockerfile: infra/local/Dockerfile.seller
+    ports:
+      - "8001:8001"
+    environment:
+      # Dummy LOCAL-ONLY address (Plan 36 D7); receives no funds, ever.
+      # FACILITATOR_URL deliberately unset: the shim injects the fake.
+      SELLER_ADDRESS: "0x1111111111111111111111111111111111111111"
+
+  buyer-api:
+    build:
+      context: ../..
+      dockerfile: infra/local/Dockerfile.buyer
+    ports:
+      - "8000:8000"
+    depends_on:
+      - dynamodb-local
+    environment:
+      LEDGER_BACKEND: "dynamo"
+      DYNAMODB_ENDPOINT_URL: "http://dynamodb-local:8000"
+      DYNAMODB_TASK_LEDGER_TABLE: "task-ledger"
+      AWS_REGION: "us-east-1"
+      AWS_ACCESS_KEY_ID: "local"
+      AWS_SECRET_ACCESS_KEY: "local"
+      X402_KMS_KEY_ID: ""
+      # SELLER_API_URL deliberately unset: read by nothing today (Plan 31 D3).
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: ../../infra/local/Dockerfile.web
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_BUYER_API_TARGET: "http://buyer-api:8000"
+    volumes:
+      # :z relabels for SELinux hosts (EACCES on data_home_t otherwise).
+      - ../../apps/web:/app:z
+      - /app/node_modules
+
+  init:
+    build:
+      context: ../../infra
+      dockerfile: local/Dockerfile.init
+    profiles:
+      - init
+    depends_on:
+      - dynamodb-local
+    environment:
+      DYNAMODB_LOCAL_ENDPOINT: "http://dynamodb-local:8000"
+      AWS_REGION: "us-east-1"
+      AWS_ACCESS_KEY_ID: "local"
+      AWS_SECRET_ACCESS_KEY: "local"
+      PRODUCT_CATALOG_TABLE: "product-catalog"
+      COUPONS_TABLE: "coupons"

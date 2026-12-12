@@ -1,0 +1,18 @@
+# LOCAL-ONLY init image (Plan 36 D6). Never used in production/AWS.
+# Build context is infra/ (../../infra from infra/local), so the
+# wrapper COPY resolves as local/init.cjs within that context and
+# lands at /app/local/init.cjs; the compiled output is CJS under
+# /app/dist/src/seed/.
+FROM node:20-slim
+
+WORKDIR /app
+
+COPY package.json tsconfig.json ./
+RUN npm install
+COPY src ./src
+COPY test ./test
+COPY local/init.cjs ./local/init.cjs
+COPY local/init-entrypoint.sh ./local/init-entrypoint.sh
+RUN npm run build && chmod +x ./local/init-entrypoint.sh
+
+ENTRYPOINT ["./local/init-entrypoint.sh"]
