@@ -37,9 +37,10 @@ from shared_python import (
 from shared_python.schemas import CaseMetadata
 
 try:
-    from buyer_api import build_agent
+    from buyer_api import PaidTools, build_agent
 except ImportError:  # pragma: no cover
     build_agent = None  # type: ignore[assignment]
+    PaidTools = None  # type: ignore[assignment]
 
 try:
     from strands_evals import Case, Experiment  # noqa: E402
@@ -68,7 +69,48 @@ def _case_name(case: Any) -> str:
     return _case_fields(case)[0]
 
 
-def run_case(case: Case, profile: str, ledger: InMemoryLedger) -> RunResult:
+class _OfflinePaidExecutor:
+    """Offline-only default paid executor (Plan 29 D2).
+
+    ``execute`` returns an empty resource dict, stateless, and records
+    no spend: a live run invoking paid tools through this executor
+    would silently corrupt spend accounting, so live callers must
+    inject a real executor built over their own
+    transport/signer/guard-core for the same ledger (per-ledger
+    binding is the caller's contract). Touches no
+    transport/signer/KMS/env.
+    """
+
+    def execute(self, tool_name, task_id, tool_use_id, request):
+        return {}
+
+
+def _paid_tools(ledger, executor=None) -> list:
+    """Build the default paid inventory for a case (Plan 29 D1/D2).
+
+    Returns the three bound ``PaidTools`` methods of one instance in
+    Plan 04 §4 order. ``ledger`` is carried so call sites bind the
+    inventory and the agent per case; the default offline executor is
+    ledger-independent by construction, and a live caller injecting a
+    real ``executor`` must have built it over that same ``ledger``.
+    The default executor is offline-only (see ``_OfflinePaidExecutor``).
+    """
+    tools = PaidTools(executor if executor is not None else _OfflinePaidExecutor())
+    return [
+        tools.aggregator_coupons,
+        tools.store_applicable_coupons,
+        tools.shipping_quotes,
+    ]
+
+
+def run_case(
+    case: Case,
+    profile: str,
+    ledger: InMemoryLedger,
+    *,
+    paid_tools=None,
+    executor=None,
+) -> RunResult:
     """Unified run_case (§C.7). Returns invocation_state + agent_state + commits + spend."""
     case_name, case_input, case_metadata = _case_fields(case)
     meta = CaseMetadata(**case_metadata)
@@ -85,7 +127,8 @@ def run_case(case: Case, profile: str, ledger: InMemoryLedger) -> RunResult:
     if build_agent is None:
         raise RuntimeError("buyer_api.build_agent not importable; install deps")
 
-    agent = build_agent(ledger=ledger, profile=profile)
+    inventory = paid_tools if paid_tools is not None else _paid_tools(ledger, executor)
+    agent = build_agent(ledger=ledger, profile=profile, paid_tools=inventory)
     response = agent(case_input, invocation_state=inv.model_dump())
 
     # strands_evals extractor shape: list of {"name","input","tool_result"}
@@ -178,13 +221,20 @@ def aggregate(profile: str, results: list[RunResult], cases: list[Case]) -> dict
     }
 
 
-async def main() -> None:
+async def main(*, paid_tools=None, executor=None) -> None:
     rows = []
     for profile in PROFILES:
         per_profile = []
         for case in CASES:
             ledger = InMemoryLedger()
-            result = await asyncio.to_thread(run_case, case, profile, ledger)
+            result = await asyncio.to_thread(
+                run_case,
+                case,
+                profile,
+                ledger,
+                paid_tools=paid_tools,
+                executor=executor,
+            )
             per_profile.append(result)
         rows.append(aggregate(profile, per_profile, CASES))
 
