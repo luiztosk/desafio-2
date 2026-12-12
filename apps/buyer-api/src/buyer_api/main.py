@@ -193,17 +193,18 @@ def _chat_response(task_id: str, session_id: str, outcome: Any) -> dict[str, Any
     }
 
 
-def _dynamo_client_for(env, dynamo_client):
-    """Injected client when given, else the lazy production boto3 factory."""
+def _dynamo_client_for(env, dynamo_client, table_name):
+    """Injected Table when given, else the lazy production resource factory."""
     if dynamo_client is not None:
         return dynamo_client
     import boto3  # lazy: production dynamo path only (signer.py precedent)
 
-    return boto3.client(
+    resource = boto3.resource(
         "dynamodb",
         region_name=env.get("AWS_REGION") or None,
         endpoint_url=env.get("DYNAMODB_ENDPOINT_URL") or None,
     )
+    return resource.Table(table_name)
 
 
 def _resolve_ledger(ledger=None, *, dynamo_client=None, environ=None):
@@ -218,10 +219,10 @@ def _resolve_ledger(ledger=None, *, dynamo_client=None, environ=None):
             f"unknown LEDGER_BACKEND {backend!r}: expected 'memory' or 'dynamo'"
         )
     table_name = env.get("DYNAMODB_TASK_LEDGER_TABLE") or "task-ledger"
-    client = _dynamo_client_for(env, dynamo_client)
+    client = _dynamo_client_for(env, dynamo_client, table_name)
     from shared_python.dynamo_ledger import DynamoLedger  # lazy, dynamo branch only
 
-    return DynamoLedger(client, table_name)
+    return DynamoLedger(client)
 
 
 def create_app(

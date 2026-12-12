@@ -6,9 +6,10 @@ The mutmut runner collects only root ``tests/`` (its ``mutants/`` copy holds
 with identical assertion strength — inlined the way
 ``tests/test_seller_hardening.py`` inlines its fakes: no ``conftest``
 import, self-contained ``FakeFacilitator``/``build_client`` equivalents, and
-``seller_api.main`` imports. The fake is a hand-written duck-typed low-level
-DynamoDB client (Plan 27 pattern): native-shaped items (Decimal numerics,
-plain strings/lists/bools) seeded from the sim-data records, with the
+``seller_api.main`` imports. The fake is a hand-written duck-typed
+resource (Plan 37 S1): fake Tables with bound names and a plain
+get_item/scan surface, native-shaped items (Decimal numerics, plain
+strings/lists/bools) seeded from the sim-data records, with the
 ``category`` attribute omitted entirely for the coupons whose sim-data
 category is ``None`` (Plan 25 D2). Zero network/AWS: every app is built
 through the ``create_app`` seam. A final section pins seams the HTTP legs
@@ -168,8 +169,53 @@ def _coupon_item(code: str, record: dict) -> dict:
     return item
 
 
-class FakeDynamoClient:
-    """Hand-written low-level client double recording every wire call."""
+class FakeDynamoTable:
+    """Bound-name fake resource Table with plain get_item/scan surface."""
+
+    def __init__(self, name, resource):
+        self.name = name
+        self._resource = resource
+
+    def get_item(self, *, Key, ConsistentRead):
+        self._resource.get_item_calls.append(
+            {"Key": dict(Key), "ConsistentRead": ConsistentRead}
+        )
+        item = self._resource._products.get(Key["product_id"])
+        return {"Item": dict(item)} if item is not None else {}
+
+    def scan(self, *, ConsistentRead, **kwargs):
+        exclusive_start_key = kwargs.get("ExclusiveStartKey")
+        resource = self._resource
+        resource.scan_calls.append(
+            {
+                "ConsistentRead": ConsistentRead,
+                "ExclusiveStartKey": exclusive_start_key,
+                "has_exclusive_start_key": "ExclusiveStartKey" in kwargs,
+                "kwarg_names": set(kwargs),
+            }
+        )
+        if len(resource.scan_calls) > 20:
+            raise AssertionError("scan pagination did not terminate")
+        coupons = resource._coupons
+        if resource._page_size is None:
+            start = 0
+            if exclusive_start_key is not None:
+                codes = [item["coupon_code"] for item in coupons]
+                start = codes.index(exclusive_start_key["coupon_code"]) + 1
+            return {"Items": [dict(item) for item in coupons[start:]]}
+        start = 0
+        if exclusive_start_key is not None:
+            codes = [item["coupon_code"] for item in coupons]
+            start = codes.index(exclusive_start_key["coupon_code"]) + 1
+        page = coupons[start : start + resource._page_size]
+        response = {"Items": [dict(item) for item in page]}
+        if start + resource._page_size < len(coupons):
+            response["LastEvaluatedKey"] = {"coupon_code": page[-1]["coupon_code"]}
+        return response
+
+
+class FakeDynamoResource:
+    """Fake boto3 resource recording ``.Table(name)`` and aggregating calls."""
 
     def __init__(self, products=None, coupons=None, page_size=None):
         self._products = (
@@ -185,49 +231,25 @@ class FakeDynamoClient:
         self._page_size = page_size
         self.get_item_calls: list[dict] = []
         self.scan_calls: list[dict] = []
+        self.table_names: list[str] = []
+        self._tables: dict[str, FakeDynamoTable] = {}
 
-    def get_item(self, *, TableName, Key, ConsistentRead):
-        self.get_item_calls.append(
-            {"TableName": TableName, "Key": dict(Key), "ConsistentRead": ConsistentRead}
-        )
-        item = self._products.get(Key["product_id"])
-        return {"Item": dict(item)} if item is not None else {}
-
-    def scan(self, *, TableName, ConsistentRead, **kwargs):
-        exclusive_start_key = kwargs.get("ExclusiveStartKey")
-        self.scan_calls.append(
-            {
-                "TableName": TableName,
-                "ConsistentRead": ConsistentRead,
-                "ExclusiveStartKey": exclusive_start_key,
-                "has_exclusive_start_key": "ExclusiveStartKey" in kwargs,
-                "kwarg_names": set(kwargs),
-            }
-        )
-        if len(self.scan_calls) > 20:
-            raise AssertionError("scan pagination did not terminate")
-        start = 0
-        if exclusive_start_key is not None:
-            codes = [item["coupon_code"] for item in self._coupons]
-            start = codes.index(exclusive_start_key["coupon_code"]) + 1
-        if self._page_size is None:
-            return {"Items": [dict(item) for item in self._coupons[start:]]}
-        page = self._coupons[start : start + self._page_size]
-        response = {"Items": [dict(item) for item in page]}
-        if start + self._page_size < len(self._coupons):
-            response["LastEvaluatedKey"] = {"coupon_code": page[-1]["coupon_code"]}
-        return response
+    def Table(self, name):
+        self.table_names.append(name)
+        if name not in self._tables:
+            self._tables[name] = FakeDynamoTable(name, self)
+        return self._tables[name]
 
 
 def build_dynamo_client(fake=None, dynamo=None, **create_kwargs):
     fake = fake if fake is not None else FakeFacilitator()
-    dynamo = dynamo if dynamo is not None else FakeDynamoClient()
+    dynamo = dynamo if dynamo is not None else FakeDynamoResource()
     create_kwargs.setdefault("catalog_backend", "dynamo")
     app = create_app(
         seller_address=TEST_SELLER,
         facilitator=fake,
         replay_store=InMemoryReplayStore(),
-        dynamo_client=dynamo,
+        dynamo_resource=dynamo,
         **create_kwargs,
     )
     return TestClient(app), fake, dynamo
@@ -277,12 +299,12 @@ def test_backend_param_dynamo_serves_sorted_aggregator():
 def test_backend_env_dynamo_serves_sorted_aggregator(monkeypatch):
     monkeypatch.setenv("SELLER_CATALOG_BACKEND", "dynamo")
     fake = FakeFacilitator()
-    dynamo = FakeDynamoClient()
+    dynamo = FakeDynamoResource()
     app = create_app(
         seller_address=TEST_SELLER,
         facilitator=fake,
         replay_store=InMemoryReplayStore(),
-        dynamo_client=dynamo,
+        dynamo_resource=dynamo,
     )
     client = TestClient(app)
 
@@ -390,14 +412,14 @@ def test_empty_backend_env_treated_as_unset_simdata(monkeypatch):
         ("simdata", "simdata"),
     ],
 )
-def test_dynamo_client_without_dynamo_backend_raises(env_value, param, monkeypatch):
+def test_dynamo_resource_without_dynamo_backend_raises(env_value, param, monkeypatch):
     if env_value is not None:
         monkeypatch.setenv("SELLER_CATALOG_BACKEND", env_value)
     kwargs = {} if param is None else {"catalog_backend": param}
     with pytest.raises(ValueError, match="dynamo"):
         create_app(
             facilitator=FakeFacilitator(),
-            dynamo_client=FakeDynamoClient(),
+            dynamo_resource=FakeDynamoResource(),
             **kwargs,
         )
 
@@ -412,8 +434,9 @@ def test_empty_table_envs_fall_back_to_default_table_names(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert {call["TableName"] for call in dynamo.get_item_calls} == {"product-catalog"}
-    assert {call["TableName"] for call in dynamo.scan_calls} == {"coupons"}
+    assert set(dynamo.table_names) == {"product-catalog", "coupons"}
+    assert dynamo.get_item_calls
+    assert dynamo.scan_calls
 
 
 # ---------------------------------------------------------------------------
@@ -428,12 +451,13 @@ def test_wire_get_item_and_scan_defaults():
 
     assert response.status_code == 200
     assert dynamo.get_item_calls
-    assert dynamo.get_item_calls[0]["TableName"] == "product-catalog"
+    assert dynamo.table_names[0] == "product-catalog"
     assert dynamo.get_item_calls[0]["Key"] == {"product_id": "fone-xyz"}
     assert all(call["ConsistentRead"] is True for call in dynamo.get_item_calls)
-    assert all(call["TableName"] == "product-catalog" for call in dynamo.get_item_calls)
+    assert all("TableName" not in call for call in dynamo.get_item_calls)
     assert dynamo.scan_calls
-    assert dynamo.scan_calls[0]["TableName"] == "coupons"
+    assert "coupons" in dynamo.table_names
+    assert all("TableName" not in call for call in dynamo.scan_calls)
     assert dynamo.scan_calls[0]["ConsistentRead"] is True
     assert dynamo.scan_calls[0]["has_exclusive_start_key"] is False
     assert dynamo.scan_calls[0]["kwarg_names"] == set()
@@ -450,8 +474,9 @@ def test_wire_custom_table_names_via_param():
     )
 
     assert response.status_code == 200
-    assert {call["TableName"] for call in dynamo.get_item_calls} == {"custom-products"}
-    assert {call["TableName"] for call in dynamo.scan_calls} == {"custom-coupons"}
+    assert set(dynamo.table_names) == {"custom-products", "custom-coupons"}
+    assert dynamo.get_item_calls
+    assert dynamo.scan_calls
 
 
 def test_wire_custom_table_names_via_env(monkeypatch):
@@ -464,8 +489,9 @@ def test_wire_custom_table_names_via_env(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert {call["TableName"] for call in dynamo.get_item_calls} == {"env-products"}
-    assert {call["TableName"] for call in dynamo.scan_calls} == {"env-coupons"}
+    assert set(dynamo.table_names) == {"env-products", "env-coupons"}
+    assert dynamo.get_item_calls
+    assert dynamo.scan_calls
 
 
 def test_wire_table_param_overrides_env(monkeypatch):
@@ -480,12 +506,13 @@ def test_wire_table_param_overrides_env(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert {call["TableName"] for call in dynamo.get_item_calls} == {"param-products"}
-    assert {call["TableName"] for call in dynamo.scan_calls} == {"param-coupons"}
+    assert set(dynamo.table_names) == {"param-products", "param-coupons"}
+    assert dynamo.get_item_calls
+    assert dynamo.scan_calls
 
 
 def test_scan_pagination_three_pages_all_coupons_sorted():
-    dynamo = FakeDynamoClient(page_size=4)
+    dynamo = FakeDynamoResource(page_size=4)
     client, _fake, _dynamo = build_dynamo_client(dynamo=dynamo)
 
     response = _get_aggregator(client)
@@ -500,7 +527,8 @@ def test_scan_pagination_three_pages_all_coupons_sorted():
     assert dynamo.scan_calls[1]["ExclusiveStartKey"] == {"coupon_code": "ELETRO10"}
     assert dynamo.scan_calls[2]["ExclusiveStartKey"] == {"coupon_code": "JOGO20"}
     assert all(call["ConsistentRead"] is True for call in dynamo.scan_calls)
-    assert all(call["TableName"] == "coupons" for call in dynamo.scan_calls)
+    assert dynamo.table_names == ["coupons"]
+    assert all("TableName" not in call for call in dynamo.scan_calls)
 
 
 # ---------------------------------------------------------------------------
@@ -545,7 +573,7 @@ def test_aggregator_dynamo_unknown_product_paid_200_empty_with_settle():
     assert len(fake.verify_calls) == 1
     assert len(fake.settle_calls) == 1
     assert len(dynamo.get_item_calls) == 1
-    assert dynamo.scan_calls[0]["TableName"] == "coupons"
+    assert dynamo.table_names == ["coupons", "product-catalog"]
     assert dynamo.get_item_calls[0]["Key"] == {"product_id": "no-such-product"}
 
 
@@ -881,7 +909,7 @@ def test_gate_forged_proof_dynamo_request_makes_zero_client_calls(route):
 # D7.7 Normalization units + construction laziness
 # ---------------------------------------------------------------------------
 def test_dynamo_get_product_normalization_types_and_shape():
-    source = DynamoCatalogSource(FakeDynamoClient())
+    source = DynamoCatalogSource(FakeDynamoResource())
 
     product = source.get_product("fone-xyz")
 
@@ -906,13 +934,13 @@ def test_dynamo_get_product_normalization_types_and_shape():
 
 
 def test_dynamo_get_product_missing_returns_none():
-    source = DynamoCatalogSource(FakeDynamoClient())
+    source = DynamoCatalogSource(FakeDynamoResource())
 
     assert source.get_product("no-such-product") is None
 
 
 def test_dynamo_list_coupons_normalization_category_absent_and_types():
-    source = DynamoCatalogSource(FakeDynamoClient())
+    source = DynamoCatalogSource(FakeDynamoResource())
 
     coupons = source.list_coupons()
 
@@ -938,7 +966,7 @@ def test_dynamo_list_coupons_normalization_category_absent_and_types():
 
 
 def test_dynamo_list_coupons_pagination_unit():
-    dynamo = FakeDynamoClient(page_size=3)
+    dynamo = FakeDynamoResource(page_size=3)
     source = DynamoCatalogSource(dynamo)
 
     coupons = source.list_coupons()
@@ -948,33 +976,83 @@ def test_dynamo_list_coupons_pagination_unit():
 
 
 def test_dynamo_construction_and_create_app_make_zero_client_calls():
-    dynamo = FakeDynamoClient()
+    dynamo = FakeDynamoResource()
 
     DynamoCatalogSource(dynamo, "product-catalog", "coupons")
     assert dynamo.get_item_calls == [] and dynamo.scan_calls == []
+    assert dynamo.table_names == []
 
     build_dynamo_client(dynamo=dynamo)
     assert dynamo.get_item_calls == [] and dynamo.scan_calls == []
+    assert dynamo.table_names == []
 
 
-def test_lazy_boto3_client_constructed_once_on_first_read(monkeypatch):
-    dynamo = FakeDynamoClient()
+def test_lazy_boto3_resource_constructed_once_on_first_read(monkeypatch):
+    dynamo = FakeDynamoResource()
     constructions = []
 
-    def _factory(service):
-        constructions.append(service)
+    def _factory(*args, **kwargs):
+        constructions.append((args, kwargs))
         return dynamo
 
-    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=_factory))
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    monkeypatch.delenv("DYNAMODB_ENDPOINT_URL", raising=False)
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(resource=_factory))
     source = DynamoCatalogSource(
         None, product_catalog_table="product-catalog", coupons_table="coupons"
     )
 
     assert constructions == []
     assert source.get_product("fone-xyz")["price_brl"] == 200.00
-    assert constructions == ["dynamodb"]
+    assert constructions == [(("dynamodb",), {"region_name": None, "endpoint_url": None})]
     assert list(source.list_coupons()) == SORTED_CODES
-    assert constructions == ["dynamodb"]
+    assert constructions == [(("dynamodb",), {"region_name": None, "endpoint_url": None})]
+    assert dynamo.table_names == ["product-catalog", "coupons"]
+
+
+def test_lazy_boto3_resource_passes_env_region_and_endpoint(monkeypatch):
+    dynamo = FakeDynamoResource()
+    constructions = []
+
+    def _factory(*args, **kwargs):
+        constructions.append((args, kwargs))
+        return dynamo
+
+    monkeypatch.setenv("AWS_REGION", "sa-east-1")
+    monkeypatch.setenv("DYNAMODB_ENDPOINT_URL", "http://localhost:18000")
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(resource=_factory))
+    source = DynamoCatalogSource(
+        None, product_catalog_table="product-catalog", coupons_table="coupons"
+    )
+
+    assert constructions == []
+    assert source.get_product("fone-xyz")["price_brl"] == 200.00
+    assert constructions == [
+        (
+            ("dynamodb",),
+            {"region_name": "sa-east-1", "endpoint_url": "http://localhost:18000"},
+        )
+    ]
+    assert dynamo.table_names == ["product-catalog"]
+
+
+def test_lazy_boto3_resource_empty_env_falls_back_to_none(monkeypatch):
+    dynamo = FakeDynamoResource()
+    constructions = []
+
+    def _factory(*args, **kwargs):
+        constructions.append((args, kwargs))
+        return dynamo
+
+    monkeypatch.setenv("AWS_REGION", "")
+    monkeypatch.setenv("DYNAMODB_ENDPOINT_URL", "")
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(resource=_factory))
+    source = DynamoCatalogSource(
+        None, product_catalog_table="product-catalog", coupons_table="coupons"
+    )
+
+    assert source.get_product("fone-xyz")["price_brl"] == 200.00
+    assert constructions == [(("dynamodb",), {"region_name": None, "endpoint_url": None})]
 
 
 # ---------------------------------------------------------------------------
@@ -1065,7 +1143,7 @@ def test_import_and_dynamo_app_need_no_boto3_at_import_or_read():
             def settle(self, payload, requirements):
                 return SettleResult(success=True)
 
-        class FakeDynamo:
+        class FakeTable:
             def get_item(self, **kwargs):
                 return {}
 
@@ -1078,12 +1156,16 @@ def test_import_and_dynamo_app_need_no_boto3_at_import_or_read():
                     "min_total_brl": Decimal("300.00"),
                 }]}
 
+        class FakeResource:
+            def Table(self, name):
+                return FakeTable()
+
         app = create_app(
             seller_address="0x" + "11" * 20,
             facilitator=FakeFacilitator(),
             replay_store=InMemoryReplayStore(),
             catalog_backend="dynamo",
-            dynamo_client=FakeDynamo(),
+            dynamo_resource=FakeResource(),
         )
         client = TestClient(app)
         response = client.get("/agregador/cupons", headers={"X-PAYMENT": "proof-1"})
@@ -1305,7 +1387,7 @@ def test_applicable_dynamo_unhashable_product_id_422_no_get_item():
 def test_applicable_dynamo_rounding_two_decimals_custom_prices():
     def _client_with_price(price):
         record = {**CATALOG["fone-xyz"], "price_brl": price}
-        dynamo = FakeDynamoClient(
+        dynamo = FakeDynamoResource(
             products={"fone-xyz": _product_item("fone-xyz", record)}
         )
         client, _fake, _dynamo = build_dynamo_client(dynamo=dynamo)
@@ -1349,7 +1431,7 @@ def _empty_category_coupon_item() -> dict:
 
 
 def test_applicable_dynamo_empty_string_category_never_matches():
-    dynamo = FakeDynamoClient(coupons=[_empty_category_coupon_item()])
+    dynamo = FakeDynamoResource(coupons=[_empty_category_coupon_item()])
     client, _fake, _dynamo = build_dynamo_client(dynamo=dynamo)
 
     response = _post_applicable(
@@ -1364,7 +1446,7 @@ def test_applicable_dynamo_empty_string_category_never_matches():
     }
 
     source = DynamoCatalogSource(
-        FakeDynamoClient(coupons=[_empty_category_coupon_item()])
+        FakeDynamoResource(coupons=[_empty_category_coupon_item()])
     )
     coupons = source.list_coupons()
     assert coupons["TESTEMPTYCAT"]["category"] == ""
@@ -1374,17 +1456,21 @@ def test_applicable_dynamo_empty_string_category_never_matches():
 def test_list_coupons_scan_response_without_items_key_returns_empty():
     calls = []
 
-    class NoItemsClient:
+    class NoItemsTable:
         def scan(self, **kwargs):
             calls.append(kwargs)
             if len(calls) > 5:
                 raise AssertionError("scan pagination did not terminate")
             return {}
 
-    source = DynamoCatalogSource(NoItemsClient())
+    class NoItemsResource:
+        def Table(self, name):
+            return NoItemsTable()
+
+    source = DynamoCatalogSource(NoItemsResource())
 
     assert source.list_coupons() == {}
-    assert calls == [{"TableName": "coupons", "ConsistentRead": True}]
+    assert calls == [{"ConsistentRead": True}]
 
 
 def test_list_coupons_empty_last_evaluated_key_terminates():
@@ -1397,14 +1483,18 @@ def test_list_coupons_empty_last_evaluated_key_terminates():
         "min_total_brl": Decimal("300.00"),
     }
 
-    class EmptyKeyClient:
+    class EmptyKeyTable:
         def scan(self, **kwargs):
             calls.append(kwargs)
             if len(calls) > 5:
                 raise AssertionError("scan pagination did not terminate")
             return {"Items": [dict(item)], "LastEvaluatedKey": {}}
 
-    source = DynamoCatalogSource(EmptyKeyClient())
+    class EmptyKeyResource:
+        def Table(self, name):
+            return EmptyKeyTable()
+
+    source = DynamoCatalogSource(EmptyKeyResource())
 
     coupons = source.list_coupons()
 
@@ -1414,7 +1504,7 @@ def test_list_coupons_empty_last_evaluated_key_terminates():
 
 
 def test_dynamo_get_product_custom_decimal_types_and_none_category():
-    dynamo = FakeDynamoClient(
+    dynamo = FakeDynamoResource(
         products={
             "custom-1": {
                 "product_id": "custom-1",
@@ -1547,27 +1637,27 @@ def test_build_catalog_source_direct_identity_and_tables(monkeypatch):
 
     dynamo_source = _build_catalog_source("dynamo", None, None, None)
     assert isinstance(dynamo_source, DynamoCatalogSource)
-    assert dynamo_source._product_catalog_table == "product-catalog"
-    assert dynamo_source._coupons_table == "coupons"
+    assert dynamo_source._product_catalog_table_name == "product-catalog"
+    assert dynamo_source._coupons_table_name == "coupons"
 
     monkeypatch.setenv("DYNAMODB_PRODUCT_CATALOG_TABLE", "env-products")
     monkeypatch.setenv("DYNAMODB_COUPONS_TABLE", "env-coupons")
     env_source = _build_catalog_source("dynamo", None, None, None)
-    assert env_source._product_catalog_table == "env-products"
-    assert env_source._coupons_table == "env-coupons"
+    assert env_source._product_catalog_table_name == "env-products"
+    assert env_source._coupons_table_name == "env-coupons"
 
     param_source = _build_catalog_source(
         "dynamo", None, "param-products", "param-coupons"
     )
-    assert param_source._product_catalog_table == "param-products"
-    assert param_source._coupons_table == "param-coupons"
+    assert param_source._product_catalog_table_name == "param-products"
+    assert param_source._coupons_table_name == "param-coupons"
 
 
 def test_select_best_coupon_direct_source_tie_and_default():
     from seller_api.main import _select_best_coupon
 
     cart = [{"product_id": "fone-xyz", "qty": 1}]
-    dynamo_source = DynamoCatalogSource(FakeDynamoClient())
+    dynamo_source = DynamoCatalogSource(FakeDynamoResource())
 
     code, coupon = _select_best_coupon(
         "libre_store", 200.0, cart, ["libre_store"], source=dynamo_source
@@ -1615,7 +1705,7 @@ def test_applicable_resource_legacy_4arg_vs_dynamo_source_spy(monkeypatch):
     assert seen["kwargs"] == {}
     assert explicit_simdata["best_coupon"] == "PRIMEIRA30"
 
-    dynamo_source = DynamoCatalogSource(FakeDynamoClient())
+    dynamo_source = DynamoCatalogSource(FakeDynamoResource())
     dynamo_result = _applicable_resource(body, source=dynamo_source)
     assert seen["args"] == (
         "libre_store",
@@ -1631,7 +1721,7 @@ def test_applicable_resource_legacy_4arg_vs_dynamo_source_spy(monkeypatch):
 def test_catalog_subtotal_direct_dynamo_and_bad_shapes():
     from seller_api.main import _catalog_subtotal, _UnknownReference
 
-    dynamo = FakeDynamoClient()
+    dynamo = FakeDynamoResource()
     source = DynamoCatalogSource(dynamo)
 
     assert (
@@ -1656,7 +1746,7 @@ def test_catalog_subtotal_direct_dynamo_and_bad_shapes():
 def test_category_matches_direct_none_short_circuits_without_reads():
     from seller_api.main import _category_matches
 
-    dynamo = FakeDynamoClient()
+    dynamo = FakeDynamoResource()
     source = DynamoCatalogSource(dynamo)
     cart = [{"product_id": "fone-xyz", "qty": 1}]
 
@@ -1706,23 +1796,22 @@ def test_coupon_eligible_direct_first_purchase_none_operand():
 # strings and error-message strings are pinned byte-exactly / on the wire.
 # ---------------------------------------------------------------------------
 def test_dynamo_default_table_names_reach_the_wire():
-    dynamo = FakeDynamoClient()
+    dynamo = FakeDynamoResource()
     source = DynamoCatalogSource(dynamo)
 
-    assert source._product_catalog_table == "product-catalog"
-    assert source._coupons_table == "coupons"
+    assert source._product_catalog_table_name == "product-catalog"
+    assert source._coupons_table_name == "coupons"
 
     assert source.get_product("fone-xyz")["price_brl"] == 200.00
     assert list(source.list_coupons()) == SORTED_CODES
-    assert dynamo.get_item_calls[0]["TableName"] == "product-catalog"
-    assert dynamo.scan_calls[0]["TableName"] == "coupons"
+    assert dynamo.table_names == ["product-catalog", "coupons"]
 
 
-def _divergent_category_dynamo() -> FakeDynamoClient:
+def _divergent_category_dynamo() -> FakeDynamoResource:
     # fone-xyz is "electronics" in sim-data but "hardware" in this table:
     # any eligibility read falling back to the sim-data globals diverges.
     record = {**CATALOG["fone-xyz"], "category": "hardware"}
-    return FakeDynamoClient(products={"fone-xyz": _product_item("fone-xyz", record)})
+    return FakeDynamoResource(products={"fone-xyz": _product_item("fone-xyz", record)})
 
 
 def test_applicable_dynamo_category_comes_from_dynamo_not_simdata():
@@ -1776,9 +1865,9 @@ def test_unknown_backend_error_messages_exact(monkeypatch):
     )
 
 
-def test_dynamo_client_requires_backend_error_message_exact():
+def test_dynamo_resource_requires_backend_error_message_exact():
     with pytest.raises(ValueError) as excinfo:
-        create_app(facilitator=FakeFacilitator(), dynamo_client=FakeDynamoClient())
+        create_app(facilitator=FakeFacilitator(), dynamo_resource=FakeDynamoResource())
     assert str(excinfo.value) == (
-        "dynamo_client requires the dynamo catalog backend (resolved backend: simdata)"
+        "dynamo_resource requires the dynamo catalog backend (resolved backend: simdata)"
     )

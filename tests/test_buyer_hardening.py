@@ -4328,10 +4328,10 @@ def test_build_agent_profile_resolution_unknown_profile_keyerror(monkeypatch):
 # ---------------------------------------------------------------------------
 # Ledger composition mirror (Plan 32 §7): branch-killing legs for
 # buyer_api.main._resolve_ledger, additions-only. Local imports keep the
-# pre-existing header untouched; FakeDynamoClient comes from the sibling
+# pre-existing header untouched; FakeDynamoTable comes from the sibling
 # root test module (same directory, prepend import mode).
 # ---------------------------------------------------------------------------
-from test_dynamo_ledger_hardening import FakeDynamoClient as _LedgerCompFake
+from test_dynamo_ledger_hardening import FakeDynamoTable as _LedgerCompFake
 
 from buyer_api.main import _resolve_ledger as _ledger_comp_resolve
 from shared_python.dynamo_ledger import DynamoLedger as _LedgerCompDynamoLedger
@@ -4347,6 +4347,20 @@ class _LedgerCompRunner:
     def run(self, request):
         self.requests.append(request)
         return TurnOutcome(text="ok")
+
+
+class _LedgerCompResource:
+    """Fake boto3 resource recording every ``.Table(name)`` request."""
+
+    def __init__(self):
+        self.table_names = []
+        self.tables = []
+
+    def Table(self, name):
+        self.table_names.append(name)
+        table = _LedgerCompFake(name=name)
+        self.tables.append(table)
+        return table
 
 
 def test_ledger_composition_unknown_backend_exact_message():
@@ -4449,16 +4463,17 @@ def test_ledger_composition_dynamo_via_create_app_and_fake(monkeypatch):
 def test_ledger_composition_factory_kwargs(monkeypatch, environ, expected_kwargs):
     import boto3
 
-    fake = _LedgerCompFake()
+    fake_resource = _LedgerCompResource()
     calls = []
 
     def recording_factory(*args, **kwargs):
         calls.append((args, kwargs))
-        return fake
+        return fake_resource
 
-    monkeypatch.setattr(boto3, "client", recording_factory)
+    monkeypatch.setattr(boto3, "resource", recording_factory)
     ledger = _ledger_comp_resolve(environ=environ)
     assert calls == [(("dynamodb",), expected_kwargs)]
+    assert fake_resource.table_names == ["task-ledger"]
     assert isinstance(ledger, _LedgerCompDynamoLedger)
 
 
@@ -4468,7 +4483,7 @@ def test_ledger_composition_factory_raising_no_fallback(monkeypatch):
     def raising_factory(*args, **kwargs):
         raise RuntimeError("factory boom")
 
-    monkeypatch.setattr(boto3, "client", raising_factory)
+    monkeypatch.setattr(boto3, "resource", raising_factory)
     with pytest.raises(RuntimeError, match="factory boom"):
         _ledger_comp_resolve(environ={"LEDGER_BACKEND": "dynamo"})
     monkeypatch.setenv("LEDGER_BACKEND", "dynamo")
@@ -4497,10 +4512,21 @@ def test_ledger_composition_factory_raising_no_fallback(monkeypatch):
         ),
     ],
 )
-def test_ledger_composition_table_selection(environ, expected_table):
-    fake = _LedgerCompFake()
-    ledger = _ledger_comp_resolve(environ=environ, dynamo_client=fake)
+def test_ledger_composition_table_selection(monkeypatch, environ, expected_table):
+    import boto3
+
+    fake_resource = _LedgerCompResource()
+
+    def recording_factory(*args, **kwargs):
+        return fake_resource
+
+    monkeypatch.setattr(boto3, "resource", recording_factory)
+    ledger = _ledger_comp_resolve(environ=environ)
     assert isinstance(ledger, _LedgerCompDynamoLedger)
     ledger.set_cap("task-mirror", 0.05)
+    assert fake_resource.table_names == [expected_table]
+    assert len(fake_resource.tables) == 1
+    fake = fake_resource.tables[0]
+    assert fake.name == expected_table
     assert fake.update_calls
-    assert {call["TableName"] for call in fake.update_calls} == {expected_table}
+    assert all("TableName" not in call for call in fake.update_calls)

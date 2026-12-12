@@ -8,8 +8,9 @@ spec adaptations: exotic-id carve-out (A1), instance-independence split
 Dynamo-only wire pins, table-name pins, import isolation, fault-injection
 classification, and non-conditional error propagation (N1-N5).
 
-No ``boto3``, no ``moto``, no network: the fake implements the pinned
-low-level client surface and raises genuine ``botocore`` ``ClientError``s.
+No ``boto3``, no ``moto``, no network in the fake matrix: the fake implements
+the pinned resource ``Table`` surface and raises genuine ``botocore``
+``ClientError``s. Stubber legs at the end exercise a real resource ``Table``.
 """
 
 import copy
@@ -29,24 +30,19 @@ from shared_python.ledger import Ledger
 TASK = "task-1"
 OTHER_TASK = "task-2"
 
-# Pinned wire literals (Plan 27 spec section 3). The production module must
+# Pinned wire literals (Plan 37 D5 G6 guard). The production module must
 # send these byte-exactly; the fake dispatches on them and the N1 tests
 # assert the full recorded kwargs.
-SET_CAP_EXPRESSION = (
-    "SET cap_usdc = :cap, spent_usdc = if_not_exists(spent_usdc, :zero), "
-    "reserved_usdc = if_not_exists(reserved_usdc, :zero), "
-    "reservations = if_not_exists(reservations, :empty)"
-)
-RESERVE_EXPRESSION = "SET reserved_usdc = reserved_usdc + :amt, reservations.#tid = :amt"
-RESERVE_CONDITION = (
-    "attribute_exists(cap_usdc) AND attribute_not_exists(reservations.#tid) "
-    "AND spent_usdc + reserved_usdc + :amt <= cap_usdc"
-)
+SET_CAP_EXPRESSION = "SET cap_usdc = :cap, spent_usdc = if_not_exists(spent_usdc, :zero), reserved_usdc = if_not_exists(reserved_usdc, :zero), reservations = if_not_exists(reservations, :empty), remaining_usdc = :remaining"
+SET_CAP_NEW_CONDITION = "attribute_not_exists(cap_usdc)"
+SET_CAP_EXISTING_CONDITION = "cap_usdc = :oldcap AND spent_usdc = :oldspent AND reserved_usdc = :oldreserved"
+RESERVE_EXPRESSION = "SET reserved_usdc = reserved_usdc + :amt, reservations.#tid = :amt, remaining_usdc = remaining_usdc - :amt"
+RESERVE_CONDITION = "attribute_exists(cap_usdc) AND attribute_not_exists(reservations.#tid) AND remaining_usdc >= :amt"
 SETTLE_SUCCESS_EXPRESSION = (
     "SET spent_usdc = spent_usdc + :amt, reserved_usdc = reserved_usdc - :amt "
     "REMOVE reservations.#tid"
 )
-SETTLE_FAILURE_EXPRESSION = "SET reserved_usdc = reserved_usdc - :amt REMOVE reservations.#tid"
+SETTLE_FAILURE_EXPRESSION = "SET reserved_usdc = reserved_usdc - :amt, remaining_usdc = remaining_usdc + :amt REMOVE reservations.#tid"
 SETTLE_CONDITION = "attribute_exists(reservations.#tid) AND reservations.#tid = :amt"
 
 
@@ -57,10 +53,12 @@ def conditional_failure():
     )
 
 
-class FakeDynamoClient:
-    """Stateful offline fake of the pinned low-level DynamoDB client surface.
+class FakeDynamoTable:
+    """Stateful offline fake of the pinned resource DynamoDB Table surface.
 
-    Stores one item per (pk, sk), serializes every operation under a lock
+    Bound to one table ``name`` (a resource ``Table`` carries its name);
+    there is no ``TableName`` kwarg at this boundary. Stores one item per
+    (bound name, pk, sk), serializes every operation under a lock
     (modeling DynamoDB per-item atomic updates), deep-copies returns, and
     records every call's kwargs. ``update_item`` asserts Decimal wire
     values, dispatches on the four pinned update expressions, evaluates
@@ -71,7 +69,8 @@ class FakeDynamoClient:
     this fake) runs just before an injected error is raised.
     """
 
-    def __init__(self):
+    def __init__(self, name="task-ledger"):
+        self.name = name
         self._lock = threading.Lock()
         self._items = {}
         self.get_calls = []
@@ -89,19 +88,19 @@ class FakeDynamoClient:
     def _force_remove_reservation(self, task_id, tool_use_id):
         # Test-hook aid: called from on_injected_failure while the fake lock
         # is held by update_item; must not call back into the fake.
-        del self._items[(f"TASK#{task_id}", "LEDGER")]["reservations"][tool_use_id]
+        del self._items[(self.name, f"TASK#{task_id}", "LEDGER")]["reservations"][tool_use_id]
 
     def _force_remove_item(self, task_id):
-        del self._items[(f"TASK#{task_id}", "LEDGER")]
+        del self._items[(self.name, f"TASK#{task_id}", "LEDGER")]
 
-    @staticmethod
-    def _store_key(kwargs):
+    def _store_key(self, kwargs):
         key = kwargs["Key"]
-        return (key["pk"], key["sk"])
+        return (self.name, key["pk"], key["sk"])
 
     def get_item(self, **kwargs):
         with self._lock:
             self.get_calls.append(copy.deepcopy(kwargs))
+            assert "TableName" not in kwargs
             assert kwargs.get("ConsistentRead") is True
             item = self._items.get(self._store_key(kwargs))
             if item is None:
@@ -111,6 +110,7 @@ class FakeDynamoClient:
     def update_item(self, **kwargs):
         with self._lock:
             self.update_calls.append(copy.deepcopy(kwargs))
+            assert "TableName" not in kwargs
             for value in kwargs.get("ExpressionAttributeValues", {}).values():
                 if isinstance(value, dict):
                     assert value == {}
@@ -136,14 +136,30 @@ class FakeDynamoClient:
             raise AssertionError(f"unexpected UpdateExpression: {expression!r}")
 
     def _apply_set_cap(self, kwargs):
-        assert "ConditionExpression" not in kwargs
         values = kwargs["ExpressionAttributeValues"]
         store_key = self._store_key(kwargs)
         item = self._items.get(store_key)
+        condition = kwargs.get("ConditionExpression")
+        if condition == SET_CAP_NEW_CONDITION:
+            passed = item is None or "cap_usdc" not in item
+        elif condition == SET_CAP_EXISTING_CONDITION:
+            passed = (
+                item is not None
+                and "cap_usdc" in item
+                and "spent_usdc" in item
+                and "reserved_usdc" in item
+                and item["cap_usdc"] == values[":oldcap"]
+                and item["spent_usdc"] == values[":oldspent"]
+                and item["reserved_usdc"] == values[":oldreserved"]
+            )
+        else:
+            raise AssertionError(f"unexpected set_cap ConditionExpression: {condition!r}")
+        if not passed:
+            raise conditional_failure()
         if item is None:
             item = {
-                "pk": store_key[0],
-                "sk": store_key[1],
+                "pk": store_key[1],
+                "sk": store_key[2],
                 "spent_usdc": values[":zero"],
                 "reserved_usdc": values[":zero"],
                 "reservations": dict(values[":empty"]),
@@ -153,6 +169,7 @@ class FakeDynamoClient:
         item.setdefault("spent_usdc", values[":zero"])
         item.setdefault("reserved_usdc", values[":zero"])
         item.setdefault("reservations", dict(values[":empty"]))
+        item["remaining_usdc"] = values[":remaining"]
         return item
 
     def _apply_reserve(self, kwargs):
@@ -165,12 +182,14 @@ class FakeDynamoClient:
         if not (
             item is not None
             and "cap_usdc" in item
+            and "remaining_usdc" in item
             and tool_use_id not in item.get("reservations", {})
-            and item["spent_usdc"] + item["reserved_usdc"] + amt <= item["cap_usdc"]
+            and item["remaining_usdc"] >= amt
         ):
             raise conditional_failure()
         item["reserved_usdc"] = item["reserved_usdc"] + amt
         item["reservations"][tool_use_id] = amt
+        item["remaining_usdc"] = item["remaining_usdc"] - amt
         return item
 
     def _apply_settle(self, kwargs, success):
@@ -188,19 +207,21 @@ class FakeDynamoClient:
             raise conditional_failure()
         if success:
             item["spent_usdc"] = item["spent_usdc"] + amt
+        else:
+            item["remaining_usdc"] = item["remaining_usdc"] + amt
         item["reserved_usdc"] = item["reserved_usdc"] - amt
         del item["reservations"][tool_use_id]
         return item
 
 
-def make_ledger(table_name="task-ledger"):
-    fake = FakeDynamoClient()
-    return DynamoLedger(fake, table_name=table_name), fake
+def make_ledger(name="task-ledger"):
+    fake = FakeDynamoTable(name=name)
+    return DynamoLedger(fake), fake
 
 
 @pytest.fixture
 def ledger():
-    return DynamoLedger(FakeDynamoClient())
+    return DynamoLedger(FakeDynamoTable())
 
 
 def assert_remaining(ledger, task_id, expected):
@@ -237,8 +258,8 @@ def test_set_cap_is_per_task(ledger):
 
 
 def test_two_ledgers_over_separate_fakes_are_independent():
-    first = DynamoLedger(FakeDynamoClient())
-    second = DynamoLedger(FakeDynamoClient())
+    first = DynamoLedger(FakeDynamoTable())
+    second = DynamoLedger(FakeDynamoTable())
     first.set_cap(TASK, 10.0)
     assert_reserve(first.reserve(TASK, "tool-a", 4.0), True, 6.0)
     assert_remaining(second, TASK, 0.0)
@@ -250,7 +271,7 @@ def test_two_ledgers_over_separate_fakes_are_independent():
 
 
 def test_two_ledgers_over_same_fake_share_state():
-    fake = FakeDynamoClient()
+    fake = FakeDynamoTable()
     first = DynamoLedger(fake)
     second = DynamoLedger(fake)
     first.set_cap(TASK, 10.0)
@@ -595,7 +616,7 @@ def test_set_cap_overwrite_same_value_preserves_totals(ledger):
     assert_remaining(ledger, TASK, 6.0)
 
 
-def test_set_cap_below_spent_plus_reserved_gives_negative_remaining(ledger):
+def test_set_cap_below_total_gives_negative_remaining(ledger):
     ledger.set_cap(TASK, 10.0)
     assert_reserve(ledger.reserve(TASK, "tool-a", 4.0), True, 6.0)
     ledger.settle(TASK, "tool-a", True, False)
@@ -911,7 +932,7 @@ def test_settle_and_failed_reserve_before_cap_leave_no_phantom_reservation(ledge
 
 def test_concurrent_set_cap_and_reserve_race_has_only_legal_outcomes():
     def run_one_trial():
-        raced = DynamoLedger(FakeDynamoClient())
+        raced = DynamoLedger(FakeDynamoTable())
         barrier = threading.Barrier(3)
         outcomes = {}
 
@@ -984,7 +1005,7 @@ def test_acc017_reserving_is_idempotent_per_tool_use_id(ledger):
 
 
 def test_acc018_concurrent_reservations_cannot_both_pass():
-    ledger = DynamoLedger(FakeDynamoClient())
+    ledger = DynamoLedger(FakeDynamoTable())
     ledger.set_cap(TASK, 0.03)
     barrier = threading.Barrier(2)
     results = [None] * 2
@@ -1021,21 +1042,26 @@ def test_acc019_cancelled_call_releases_reservation_without_charging(ledger):
 
 
 def test_dynamo_ledger_satisfies_ledger_runtime_protocol():
-    assert isinstance(DynamoLedger(FakeDynamoClient()), Ledger)
+    assert isinstance(DynamoLedger(FakeDynamoTable()), Ledger)
 
 
 def test_set_cap_wire_kwargs_are_pinned():
     ledger, fake = make_ledger()
     assert ledger.set_cap(TASK, 0.1) is None
+    # OCC happy path on a fresh item: 1 consistent get + 1 conditional update.
+    assert fake.get_calls == [
+        {"Key": {"pk": "TASK#task-1", "sk": "LEDGER"}, "ConsistentRead": True}
+    ]
     assert fake.update_calls == [
         {
-            "TableName": "task-ledger",
             "Key": {"pk": "TASK#task-1", "sk": "LEDGER"},
             "UpdateExpression": SET_CAP_EXPRESSION,
+            "ConditionExpression": SET_CAP_NEW_CONDITION,
             "ExpressionAttributeValues": {
                 ":cap": Decimal("0.1"),
                 ":zero": Decimal(0),
                 ":empty": {},
+                ":remaining": Decimal("0.1"),
             },
             "ReturnValues": "ALL_NEW",
         }
@@ -1044,6 +1070,31 @@ def test_set_cap_wire_kwargs_are_pinned():
     assert isinstance(values[":cap"], Decimal)
     assert str(values[":cap"]) == "0.1"
     assert isinstance(values[":zero"], Decimal)
+    assert isinstance(values[":remaining"], Decimal)
+    # Existing-item branch: re-cap pins the OCC equality condition + olds.
+    fake.get_calls.clear()
+    fake.update_calls.clear()
+    assert ledger.set_cap(TASK, 0.2) is None
+    assert fake.get_calls == [
+        {"Key": {"pk": "TASK#task-1", "sk": "LEDGER"}, "ConsistentRead": True}
+    ]
+    assert fake.update_calls == [
+        {
+            "Key": {"pk": "TASK#task-1", "sk": "LEDGER"},
+            "UpdateExpression": SET_CAP_EXPRESSION,
+            "ConditionExpression": SET_CAP_EXISTING_CONDITION,
+            "ExpressionAttributeValues": {
+                ":cap": Decimal("0.2"),
+                ":zero": Decimal(0),
+                ":empty": {},
+                ":remaining": Decimal("0.2"),
+                ":oldcap": Decimal("0.1"),
+                ":oldspent": Decimal(0),
+                ":oldreserved": Decimal(0),
+            },
+            "ReturnValues": "ALL_NEW",
+        }
+    ]
 
 
 def test_reserve_wire_kwargs_are_pinned():
@@ -1053,7 +1104,6 @@ def test_reserve_wire_kwargs_are_pinned():
     assert_reserve(ledger.reserve(TASK, "tool-a", 0.1), True, 9.9)
     assert fake.update_calls == [
         {
-            "TableName": "task-ledger",
             "Key": {"pk": "TASK#task-1", "sk": "LEDGER"},
             "UpdateExpression": RESERVE_EXPRESSION,
             "ConditionExpression": RESERVE_CONDITION,
@@ -1075,7 +1125,6 @@ def test_settle_success_wire_kwargs_are_pinned():
     assert ledger.settle(TASK, "tool-a", True, False) is None
     assert fake.update_calls == [
         {
-            "TableName": "task-ledger",
             "Key": {"pk": "TASK#task-1", "sk": "LEDGER"},
             "UpdateExpression": SETTLE_SUCCESS_EXPRESSION,
             "ConditionExpression": SETTLE_CONDITION,
@@ -1097,7 +1146,6 @@ def test_settle_failure_wire_kwargs_are_pinned():
     assert ledger.settle(TASK, "tool-a", False, True) is None
     assert fake.update_calls == [
         {
-            "TableName": "task-ledger",
             "Key": {"pk": "TASK#task-1", "sk": "LEDGER"},
             "UpdateExpression": SETTLE_FAILURE_EXPRESSION,
             "ConditionExpression": SETTLE_CONDITION,
@@ -1115,7 +1163,6 @@ def test_remaining_wire_kwargs_are_pinned():
     assert_remaining(ledger, TASK, 10.0)
     assert fake.get_calls == [
         {
-            "TableName": "task-ledger",
             "Key": {"pk": "TASK#task-1", "sk": "LEDGER"},
             "ConsistentRead": True,
         }
@@ -1123,28 +1170,35 @@ def test_remaining_wire_kwargs_are_pinned():
     assert fake.get_calls[0]["ConsistentRead"] is True
 
 
-# --- N2. Table name default and override ---
+# --- N2. Bound table name default and override ---
 
 
 def test_default_table_name_is_task_ledger():
-    fake = FakeDynamoClient()
+    fake = FakeDynamoTable()
     ledger = DynamoLedger(fake)
     ledger.set_cap(TASK, 10.0)
     ledger.remaining(TASK)
-    assert [call["TableName"] for call in fake.update_calls] == ["task-ledger"]
-    assert [call["TableName"] for call in fake.get_calls] == ["task-ledger"]
+    assert fake.name == "task-ledger"
+    assert fake.update_calls
+    assert fake.get_calls
+    assert all("TableName" not in call for call in fake.update_calls)
+    assert all("TableName" not in call for call in fake.get_calls)
 
 
 def test_custom_table_name_is_used_on_every_call():
-    ledger, fake = make_ledger(table_name="custom-ledger-table")
+    ledger, fake = make_ledger(name="custom-ledger-table")
     ledger.set_cap(TASK, 10.0)
     ledger.reserve(TASK, "tool-a", 4.0)
     ledger.settle(TASK, "tool-a", True, False)
     ledger.remaining(TASK)
+    assert fake.name == "custom-ledger-table"
     assert fake.update_calls
     assert fake.get_calls
-    assert {call["TableName"] for call in fake.update_calls} == {"custom-ledger-table"}
-    assert {call["TableName"] for call in fake.get_calls} == {"custom-ledger-table"}
+    assert all("TableName" not in call for call in fake.update_calls)
+    assert all("TableName" not in call for call in fake.get_calls)
+    # The bound name keys the store: the lifecycle above landed on this
+    # fake (remaining reflects cap 10 - spent 4), not on any default table.
+    assert_remaining(ledger, TASK, 6.0)
 
 
 # --- N3. Import / construction isolation (subprocess, AWS env stripped) ---
@@ -1165,14 +1219,29 @@ def test_import_and_construction_need_no_aws_environment():
             "reservations": {"tool-a": Decimal("3")},
         }
 
-        class CannedClient:
-            def get_item(self, **kwargs):
+        class CannedTable:
+            name = "task-ledger"
+
+            def get_item(self, *, Key, ConsistentRead):
+                assert ConsistentRead is True
+                assert set(Key) == {"pk", "sk"}
                 return {"Item": dict(ITEM)}
 
-            def update_item(self, **kwargs):
+            def update_item(
+                self,
+                *,
+                Key,
+                UpdateExpression,
+                ConditionExpression=None,
+                ExpressionAttributeNames=None,
+                ExpressionAttributeValues=None,
+                ReturnValues=None,
+            ):
+                assert set(Key) == {"pk", "sk"}
+                assert ReturnValues == "ALL_NEW"
                 return {"Attributes": dict(ITEM)}
 
-        ledger = DynamoLedger(CannedClient())
+        ledger = DynamoLedger(CannedTable())
         ledger.set_cap("t", 10.0)
         assert ledger.reserve("t", "tool-a", 3.0) == (True, 7.0)
         assert ledger.remaining("t") == 7.0
@@ -1464,3 +1533,240 @@ def test_settle_uses_selected_reservation_amount_with_multiple_pending():
     assert call["ExpressionAttributeValues"] == {":amt": Decimal("2.0")}
     # Success charges only tool-a's 2: cap 20 - spent 2 - reserved 0 == 18.
     assert_remaining(ledger, TASK, 18.0)
+
+
+# --- Stubber legs: real resource Table (Plan 37 section 6) ---
+# Stubber hooks the client below the resource Table. Empirically (coder
+# probe) the resource layer inserts TableName into the client params while
+# Key / ExpressionAttributeValues arrive plain (Decimal, {}); there is no
+# TableName at the Table boundary our code calls. Expected params below
+# therefore pin the plain boundary plus that resource-inserted TableName.
+
+
+def _real_resource_table():
+    import boto3
+
+    resource = boto3.resource(
+        "dynamodb",
+        region_name="us-east-1",
+        aws_access_key_id="x",
+        aws_secret_access_key="y",
+    )
+    return resource.Table("task-ledger")
+
+
+def _wire_item(task_id, cap, spent, reserved, reservations):
+    remaining = Decimal(cap) - Decimal(spent) - Decimal(reserved)
+    return {
+        "pk": {"S": f"TASK#{task_id}"},
+        "sk": {"S": "LEDGER"},
+        "cap_usdc": {"N": str(cap)},
+        "spent_usdc": {"N": str(spent)},
+        "reserved_usdc": {"N": str(reserved)},
+        "remaining_usdc": {"N": str(remaining)},
+        "reservations": {
+            "M": {tid: {"N": str(amount)} for tid, amount in reservations.items()}
+        },
+    }
+
+
+def _reserve_expected_params(task_id, tool_use_id, amount):
+    return {
+        "TableName": "task-ledger",
+        "Key": {"pk": f"TASK#{task_id}", "sk": "LEDGER"},
+        "UpdateExpression": RESERVE_EXPRESSION,
+        "ConditionExpression": RESERVE_CONDITION,
+        "ExpressionAttributeNames": {"#tid": tool_use_id},
+        "ExpressionAttributeValues": {":amt": Decimal(str(amount))},
+        "ReturnValues": "ALL_NEW",
+    }
+
+
+def _get_expected_params(task_id):
+    return {
+        "TableName": "task-ledger",
+        "Key": {"pk": f"TASK#{task_id}", "sk": "LEDGER"},
+        "ConsistentRead": True,
+    }
+
+
+def test_stubber_resource_table_set_cap_plain_boundary():
+    from botocore.stub import Stubber
+
+    table = _real_resource_table()
+    assert table.name == "task-ledger"
+    ledger = DynamoLedger(table)
+    stubber = Stubber(table.meta.client)
+    stubber.activate()
+    try:
+        stubber.add_response(
+            "get_item",
+            {},
+            expected_params=_get_expected_params(TASK),
+        )
+        stubber.add_response(
+            "update_item",
+            {"Attributes": _wire_item(TASK, "10.0", "0", "0", {})},
+            expected_params={
+                "TableName": "task-ledger",
+                "Key": {"pk": "TASK#task-1", "sk": "LEDGER"},
+                "UpdateExpression": SET_CAP_EXPRESSION,
+                "ConditionExpression": SET_CAP_NEW_CONDITION,
+                "ExpressionAttributeValues": {
+                    ":cap": Decimal("10.0"),
+                    ":zero": Decimal(0),
+                    ":empty": {},
+                    ":remaining": Decimal("10.0"),
+                },
+                "ReturnValues": "ALL_NEW",
+            },
+        )
+        assert ledger.set_cap(TASK, 10.0) is None
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
+def test_stubber_resource_reserve_conditional_is_idempotent():
+    from botocore.stub import Stubber
+
+    table = _real_resource_table()
+    ledger = DynamoLedger(table)
+    stubber = Stubber(table.meta.client)
+    stubber.activate()
+    try:
+        stubber.add_client_error(
+            "update_item",
+            http_status_code=400,
+            service_error_code="ConditionalCheckFailedException",
+            service_message="conditional failure",
+            expected_params=_reserve_expected_params(TASK, "tool-a", 999.0),
+        )
+        stubber.add_response(
+            "get_item",
+            {"Item": _wire_item(TASK, "10.0", "0", "3.0", {"tool-a": "3.0"})},
+            expected_params=_get_expected_params(TASK),
+        )
+        assert_reserve(ledger.reserve(TASK, "tool-a", 999.0), True, 7.0)
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
+def test_stubber_resource_reserve_conditional_insufficient_after_retries():
+    from botocore.stub import Stubber
+
+    table = _real_resource_table()
+    ledger = DynamoLedger(table)
+    stubber = Stubber(table.meta.client)
+    stubber.activate()
+    try:
+        for _attempt in range(3):
+            stubber.add_client_error(
+                "update_item",
+                http_status_code=400,
+                service_error_code="ConditionalCheckFailedException",
+                service_message="conditional failure",
+                expected_params=_reserve_expected_params(TASK, "tool-a", 1.0),
+            )
+            stubber.add_response(
+                "get_item",
+                {"Item": _wire_item(TASK, "10.0", "0", "3.0", {"tool-b": "3.0"})},
+                expected_params=_get_expected_params(TASK),
+            )
+        assert_reserve(ledger.reserve(TASK, "tool-a", 1.0), False, 7.0)
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
+def test_stubber_resource_nonconditional_error_propagates_from_reserve():
+    from botocore.stub import Stubber
+
+    table = _real_resource_table()
+    ledger = DynamoLedger(table)
+    stubber = Stubber(table.meta.client)
+    stubber.activate()
+    try:
+        stubber.add_client_error(
+            "update_item",
+            http_status_code=400,
+            service_error_code="ValidationException",
+            service_message="boom",
+            expected_params=_reserve_expected_params(TASK, "tool-a", 3.0),
+        )
+        with pytest.raises(ClientError) as excinfo:
+            ledger.reserve(TASK, "tool-a", 3.0)
+        assert excinfo.value.response["Error"]["Code"] == "ValidationException"
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
+# --- G6 OCC set_cap legs (Plan 37 D5) ---
+
+
+def test_set_cap_occ_conditional_failure_then_retry_succeeds():
+    ledger, fake = make_ledger()
+    fake.fail_next_updates(1)
+    ledger.set_cap(TASK, 10.0)
+    # One failed attempt (get+update) then a successful retry (get+update).
+    assert len(fake.get_calls) == 2
+    assert len(fake.update_calls) == 2
+    assert_remaining(ledger, TASK, 10.0)
+
+
+def test_set_cap_occ_exhaust_raises_contention_no_partial_write():
+    ledger, fake = make_ledger()
+    fake.fail_next_updates(3)
+    with pytest.raises(RuntimeError) as excinfo:
+        ledger.set_cap(TASK, 10.0)
+    assert str(excinfo.value) == "set_cap contention"
+    assert fake._items == {}
+    assert len(fake.update_calls) == 3
+    assert_remaining(ledger, TASK, 0.0)
+
+
+def test_legacy_item_without_remaining_heals_on_set_cap():
+    ledger, fake = make_ledger()
+    fake._items[(fake.name, "TASK#task-1", "LEDGER")] = {
+        "pk": "TASK#task-1",
+        "sk": "LEDGER",
+        "cap_usdc": Decimal("10.0"),
+        "spent_usdc": Decimal(0),
+        "reserved_usdc": Decimal("3.0"),
+        "reservations": {"tool-b": Decimal("3.0")},
+    }
+    # Missing remaining_usdc: guard comparison is false -> (False, computed).
+    assert_reserve(ledger.reserve(TASK, "tool-a", 1.0), False, 7.0)
+    ledger.set_cap(TASK, 10.0)
+    stored = fake._items[(fake.name, "TASK#task-1", "LEDGER")]
+    assert stored["remaining_usdc"] == Decimal("7.0")
+    assert_reserve(ledger.reserve(TASK, "tool-a", 1.0), True, 6.0)
+
+
+def test_exotic_partial_item_set_cap_raises_contention():
+    ledger, fake = make_ledger()
+    fake._items[(fake.name, "TASK#task-1", "LEDGER")] = {
+        "pk": "TASK#task-1",
+        "sk": "LEDGER",
+        "cap_usdc": Decimal("5.0"),
+    }
+    with pytest.raises(RuntimeError) as excinfo:
+        ledger.set_cap(TASK, 10.0)
+    assert str(excinfo.value) == "set_cap contention"
+    # Missing spent/reserved totals default to Decimal(0) in the OCC
+    # computation: every attempt must send :remaining 10.0 - 0 - 0 and
+    # :oldspent/:oldreserved of 0 (a Decimal(1) default would show here
+    # even though the outcome — contention — is unchanged).
+    assert len(fake.update_calls) == 3
+    for call in fake.update_calls:
+        assert call["ExpressionAttributeValues"] == {
+            ":cap": Decimal("10.0"),
+            ":zero": Decimal(0),
+            ":empty": {},
+            ":remaining": Decimal("10.0"),
+            ":oldcap": Decimal("5.0"),
+            ":oldspent": Decimal(0),
+            ":oldreserved": Decimal(0),
+        }

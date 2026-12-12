@@ -7,9 +7,9 @@ from `tool_use_id` to the reserved Decimal amount. Every write is a
 single-item conditional `UpdateItem`; decision reads use
 `ConsistentRead=True`. Observably identical to `InMemoryLedger`.
 
-The client is injected (a low-level boto3 DynamoDB client satisfies
-`DynamoClient` structurally); this module never constructs a client,
-session, or credential lookup. Its only AWS import is
+The Table is injected (a boto3 resource `Table` satisfies
+`DynamoTable` structurally); this module never constructs a Table,
+resource, session, or credential lookup. Its only AWS import is
 `botocore.exceptions.ClientError`, caught only for
 `ConditionalCheckFailedException`.
 """
@@ -22,12 +22,11 @@ from botocore.exceptions import ClientError
 from shared_python.ledger import Ledger
 
 
-class DynamoClient(Protocol):
-    def get_item(self, *, TableName: str, Key: dict, ConsistentRead: bool) -> dict: ...
+class DynamoTable(Protocol):
+    def get_item(self, *, Key: dict, ConsistentRead: bool) -> dict: ...
     def update_item(
         self,
         *,
-        TableName: str,
         Key: dict,
         UpdateExpression: str,
         ConditionExpression: str | None = None,
@@ -38,17 +37,15 @@ class DynamoClient(Protocol):
 
 
 class DynamoLedger(Ledger):
-    def __init__(self, client: DynamoClient, table_name: str = "task-ledger") -> None:
-        self._client = client
-        self._table_name = table_name
+    def __init__(self, table: DynamoTable) -> None:
+        self._table = table
 
     @staticmethod
     def _key(task_id: str) -> dict:
         return {"pk": f"TASK#{task_id}", "sk": "LEDGER"}
 
     def _get_item(self, task_id: str) -> dict | None:
-        response = self._client.get_item(
-            TableName=self._table_name,
+        response = self._table.get_item(
             Key=self._key(task_id),
             ConsistentRead=True,
         )
@@ -63,39 +60,49 @@ class DynamoLedger(Ledger):
         return exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException"
 
     def set_cap(self, task_id: str, cap_usdc: float) -> None:
-        self._client.update_item(
-            TableName=self._table_name,
-            Key=self._key(task_id),
-            UpdateExpression=(
-                "SET cap_usdc = :cap, spent_usdc = if_not_exists(spent_usdc, :zero), "
-                "reserved_usdc = if_not_exists(reserved_usdc, :zero), "
-                "reservations = if_not_exists(reservations, :empty)"
-            ),
-            ExpressionAttributeValues={
-                ":cap": Decimal(str(cap_usdc)),
+        cap = Decimal(str(cap_usdc))
+        for _attempt in range(3):
+            item = self._get_item(task_id)
+            spent = Decimal(0) if item is None else item.get("spent_usdc", Decimal(0))
+            reserved = Decimal(0) if item is None else item.get("reserved_usdc", Decimal(0))
+            remaining = cap - spent - reserved
+            values: dict = {
+                ":cap": cap,
                 ":zero": Decimal(0),
                 ":empty": {},
-            },
-            ReturnValues="ALL_NEW",
-        )
+                ":remaining": remaining,
+            }
+            if item is None or "cap_usdc" not in item:
+                condition = "attribute_not_exists(cap_usdc)"
+            else:
+                condition = "cap_usdc = :oldcap AND spent_usdc = :oldspent AND reserved_usdc = :oldreserved"
+                values[":oldcap"] = item["cap_usdc"]
+                values[":oldspent"] = spent
+                values[":oldreserved"] = reserved
+            try:
+                self._table.update_item(
+                    Key=self._key(task_id),
+                    UpdateExpression="SET cap_usdc = :cap, spent_usdc = if_not_exists(spent_usdc, :zero), reserved_usdc = if_not_exists(reserved_usdc, :zero), reservations = if_not_exists(reservations, :empty), remaining_usdc = :remaining",
+                    ConditionExpression=condition,
+                    ExpressionAttributeValues=values,
+                    ReturnValues="ALL_NEW",
+                )
+            except ClientError as exc:
+                if not self._is_conditional_failure(exc):
+                    raise
+            else:
+                return
+        raise RuntimeError("set_cap contention")
 
     def reserve(self, task_id: str, tool_use_id: str, amount: float) -> tuple[bool, float]:
         amt = Decimal(str(amount))
         item: dict | None
         for _attempt in range(3):
             try:
-                response = self._client.update_item(
-                    TableName=self._table_name,
+                response = self._table.update_item(
                     Key=self._key(task_id),
-                    UpdateExpression=(
-                        "SET reserved_usdc = reserved_usdc + :amt, "
-                        "reservations.#tid = :amt"
-                    ),
-                    ConditionExpression=(
-                        "attribute_exists(cap_usdc) "
-                        "AND attribute_not_exists(reservations.#tid) "
-                        "AND spent_usdc + reserved_usdc + :amt <= cap_usdc"
-                    ),
+                    UpdateExpression="SET reserved_usdc = reserved_usdc + :amt, reservations.#tid = :amt, remaining_usdc = remaining_usdc - :amt",
+                    ConditionExpression="attribute_exists(cap_usdc) AND attribute_not_exists(reservations.#tid) AND remaining_usdc >= :amt",
                     ExpressionAttributeNames={"#tid": tool_use_id},
                     ExpressionAttributeValues={":amt": amt},
                     ReturnValues="ALL_NEW",
@@ -126,7 +133,7 @@ class DynamoLedger(Ledger):
             "SET spent_usdc = spent_usdc + :amt, reserved_usdc = reserved_usdc - :amt "
             "REMOVE reservations.#tid"
             if success
-            else "SET reserved_usdc = reserved_usdc - :amt REMOVE reservations.#tid"
+            else "SET reserved_usdc = reserved_usdc - :amt, remaining_usdc = remaining_usdc + :amt REMOVE reservations.#tid"
         )
         return update_expression, amt
 
@@ -143,8 +150,7 @@ class DynamoLedger(Ledger):
                 return
             update_expression, amt = plan
             try:
-                self._client.update_item(
-                    TableName=self._table_name,
+                self._table.update_item(
                     Key=self._key(task_id),
                     UpdateExpression=update_expression,
                     ConditionExpression=(
