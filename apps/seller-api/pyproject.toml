@@ -9,6 +9,7 @@ dependencies = [
     "x402[fastapi]==2.31.0",
     "pydantic>=2.10,<3",
     "boto3>=1.35,<2",
+    "cdp-sdk==1.54.1",
     "shared-python",
     "sim-data",
 ]

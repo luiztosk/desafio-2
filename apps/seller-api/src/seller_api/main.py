@@ -500,17 +500,59 @@ class HttpFacilitatorAdapter:
     exception to 402.
     """
 
-    def __init__(self, facilitator_url: str | None = None, client: Any = None) -> None:
+    def __init__(
+        self,
+        facilitator_url: str | None = None,
+        client: Any = None,
+        *,
+        cdp_config_factory: Callable[[], Any] | None = None,
+        http_client_factory: Callable[[Any], Any] | None = None,
+    ) -> None:
         self._url = (
             facilitator_url or os.getenv("FACILITATOR_URL") or DEFAULT_FACILITATOR_URL
         )
+        self._explicit_url = facilitator_url or None
         self._client = client
+        self._cdp_config_factory = cdp_config_factory
+        self._http_client_factory = http_client_factory
+
+    def _build_http_client(self, config: Any) -> Any:
+        if self._http_client_factory is not None:
+            return self._http_client_factory(config)
+        from x402.http import HTTPFacilitatorClientSync
+
+        return HTTPFacilitatorClientSync(config)
+
+    def _cdp_config(self) -> Any:
+        if self._cdp_config_factory is not None:
+            return self._cdp_config_factory()
+        from cdp.x402 import create_facilitator_config
+
+        return create_facilitator_config()
 
     def _facilitator_client(self) -> Any:
-        if self._client is None:
-            from x402.http import FacilitatorConfig, HTTPFacilitatorClientSync
+        if self._client is not None:
+            return self._client
+        if self._explicit_url is not None:
+            from x402.http import FacilitatorConfig
 
-            self._client = HTTPFacilitatorClientSync(FacilitatorConfig(url=self._url))
+            self._client = self._build_http_client(
+                FacilitatorConfig(url=self._explicit_url)
+            )
+            return self._client
+        has_key_id = bool((os.getenv("CDP_API_KEY_ID") or "").strip())
+        has_key_secret = bool((os.getenv("CDP_API_KEY_SECRET") or "").strip())
+        if has_key_id and has_key_secret:
+            self._client = self._build_http_client(self._cdp_config())
+            return self._client
+        if has_key_id or has_key_secret:
+            raise ValueError(
+                "CDP_API_KEY_ID and CDP_API_KEY_SECRET must both be set "
+                "(or both unset)"
+            )
+        from x402.http import FacilitatorConfig
+
+        self._client = self._build_http_client(FacilitatorConfig(url=self._url))
         return self._client
 
     @staticmethod
