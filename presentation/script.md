@@ -1,0 +1,58 @@
+# Script — bullet points por estação (7 minutos)
+
+Relógio-alvo: **6:00 de apresentação + 1:00 de perguntas**. Ensaie com timer.
+Notas completas vivem em cada slide (`data-notes`, tecla `S`).
+
+## 0:00–0:20 · Título
+
+- Uma frase: "Construí um agente que compra informação pagando em USDC — com teto de gasto que nem o chat consegue ultrapassar — e vou mostrar quanto ele economiza."
+- Não explicar arquitetura ainda. Promessa + prova visual (settlement real) ao fundo.
+
+## 0:20–1:20 · Problema (1 min)
+
+- Quem decide: o comprador, a cada pedido — loja, cupom, frete.
+- KPI (trilha Compras): **custo médio final por pedido** = produto + desconto + frete.
+- Hoje: decide pelo preço de etiqueta. Nos 7 casos simulados: **R$ 204,27/pedido**.
+- Declarar: dados simulados (catálogo fictício, oráculo determinístico).
+
+## 1:20–3:20 · Solução (2 min)
+
+Percorrer os 4 nós, um clique por nó:
+
+1. Conversa em linguagem natural ("preciso de um fone até 14h, menor custo final").
+2. **Antes de assinar qualquer coisa**, o sistema confere saldo + teto. O chat não pode aumentá-lo.
+3. Consulta paga via x402: servidor responde 402 → agente assina (EIP-712) → retry recebe o recurso. Preços públicos: 0,01 / 0,02 / 0,03 USDC.
+4. Liquidação: facilitador CDP submete em cadeia e paga US$ 0,01 → seller em USDC (Base Sepolia).
+- Frase-âncora: "Sem pagamento válido, o recurso nunca é entregue — fail-closed."
+- Exemplo concreto: "O mesmo fone: loja A etiqueta R$ 200; com PRIMEIRA30 cai para R$ 175 antes do frete" (caso real dos benchmarks: 208,25 → 188,25).
+
+## 3:20–6:20 · Resultado (3 min)
+
+Reserve 90s para demo, 90s para números:
+
+- **Demo ao vivo (AWS):** abrir o frontend publicado; um pedido de compra ponta a ponta; mostrar a resposta com cupom/frete. Se login Cognito ainda não estiver ativo, dizer isso explicitamente e demonstrar o fluxo com token de demonstração.
+- **KPI, mesmos casos:** baseline etiqueta **R$ 204,27** → agente **R$ 201,41** (n=7, média/pedido).
+- **Decisão que mais contribuiu:** cupom PRIMEIRA30 — **−R$ 20 (−9,6%)** num pedido, por 0,03 USDC de consulta. Secundária: pickup economiza R$ 5,15 de frete no caso standard→pickup e ainda evita pagar a consulta de frete.
+- **Gasto separado, como pede o enunciado:** liquidação real em testnet = **0,01 USDC** (tx `0xe6ff…a88e`, 1 settle); benchmarks offline = 0,00 USDC; custo de tokens do benchmark em AWS ≈ US$ 0,23/suite completa (não é USDC).
+- Se a demo falhar: plano B — vídeo/capturas em `assets/` (enunciate).
+
+## Economia (reserva / perguntas)
+
+- Facilitador CDP: 1.000 liquidações/mês grátis; depois US$ 0,001/tx flat (gas embutido).
+- Breakeven de custo fixo: **~39 jornadas/mês** (hospedagem Lambda) vs ~965 (baseline Fargate+ALB).
+- Margem por chamada paga: 90–97% a preços atuais.
+- Fonte completa: `docs/plans/53-unit-economics.md`.
+
+## Perguntas prováveis (1 min + sobra)
+
+- "O agente pode gastar mais que o teto?" → Não: verificação pré-assinatura no servidor; demonstrar teto 0,05 → 0,03 bloqueado.
+- "E sem login?" → buyer responde 401 e nenhuma tarefa é criada (teste do enunciado).
+- "Por que Lambda e não ECS?" → SCP da conta educacional nega ELB/CloudFront; stacks Fargate seguem no repo para contas sem restrição (Plan 52).
+- "Isso é lucro?" → Aos preços atuais, sim acima de ~39 jornadas/mês; detalhe no Plan 53.
+- "O que falta para produção?" → Login Cognito na UI (Plan 55, em desenho), signer KMS, simulação mainnet com preço de equilíbrio.
+
+## Nunca dizer
+
+- Que os dados de catálogo são reais (são simulados — rotulado nos slides).
+- Que o login está pronto (está em desenho; backend 401 já é real).
+- Confundir USDC de teste com custo AWS de tokens (linhas separadas).
