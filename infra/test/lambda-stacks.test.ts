@@ -590,7 +590,7 @@ describe('gated kms stack (Plan 52 D5)', () => {
     assert.equal(principalJson.includes('*'), false);
   });
 
-  it('grants only streaming Bedrock invoke on the exact foundation-model and inference-profile ARNs', () => {
+  it('grants only streaming Bedrock invoke on the exact foundation-model and account-scoped inference-profile ARNs', () => {
     const bedrockStatements: Array<Record<string, any>> = [];
     for (const [, policy] of resourcesOfType(template, 'AWS::IAM::Policy')) {
       const statements = asArray(
@@ -632,15 +632,29 @@ describe('gated kms stack (Plan 52 D5)', () => {
     );
     assert.ok(
       foundationJson.includes(
-        '::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0',
+        '::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"',
       ),
       `Bedrock foundation resource must have an empty account segment, got ${foundationJson}`,
     );
     assert.ok(
       profileJson.includes(
-        ':aws:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0',
+        ':inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0"',
       ),
-      `Bedrock profile resource must be the exact inference-profile ARN with aws account segment, got ${profileJson}`,
+      `Bedrock profile resource must be the exact account-scoped inference-profile ARN, got ${profileJson}`,
+    );
+    assert.ok(
+      profileJson.includes('"Ref":"AWS::AccountId"'),
+      `Bedrock profile resource must carry the AWS::AccountId Ref in its ARN join, got ${profileJson}`,
+    );
+    assert.equal(
+      profileJson.includes(':aws:inference-profile/'),
+      false,
+      `Bedrock profile resource must not use the system-form aws-account segment, got ${profileJson}`,
+    );
+    assert.equal(
+      resourceJson.includes(':aws:inference-profile/'),
+      false,
+      `Bedrock resources must not use the system-form aws-account segment, got ${resourceJson}`,
     );
     assert.ok(
       foundationJson.includes(':bedrock:'),

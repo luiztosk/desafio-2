@@ -44,12 +44,14 @@ export class KmsStack extends Stack {
     });
 
     // Strands BedrockModel streams via ConverseStream ->
-    // bedrock:InvokeModelWithResponseStream only. The model is invoked
-    // via the us. cross-region inference profile, but CRIS may also
-    // evaluate the underlying foundation-model ARN (the live error
-    // shift proves IAM passes for that form), so both exact ARNs are
-    // granted -- no wildcard, no second AccessDenied loop for no
-    // measurable least-privilege gain. Granted on the role-defining
+    // bedrock:InvokeModelWithResponseStream only. Live PR #58 evidence
+    // proves CRIS evaluates the account-scoped inference-profile ARN
+    // for this invocation (the denial named it despite the system-form
+    // grant), so the `aws`-account profile ARN is a proven-dead grant
+    // for this path and is removed; the foundation-model ARN is
+    // retained because the PR #57 error shift proved IAM passes for
+    // that form and CRIS routing may evaluate the underlying model --
+    // both exact ARNs only, no wildcards. Granted on the role-defining
     // stack so BOTH the Fargate task role and the Lambda execution
     // role (same role object) are covered.
     this.buyerPaymentRole.addToPolicy(
@@ -66,7 +68,7 @@ export class KmsStack extends Stack {
             service: 'bedrock',
             resource: 'inference-profile',
             resourceName: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
-            account: 'aws',
+            account: Stack.of(this).account,
           }),
         ],
       }),
