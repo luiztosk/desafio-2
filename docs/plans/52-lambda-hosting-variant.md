@@ -1084,3 +1084,66 @@ diff + RIE evidence only) is recorded on the fix PR; merge/deploy
 remain coordinator-owned, never from this session. The coordinator
 redeploys `SellerLambdaStack`/`BuyerLambdaStack` on top — the new
 image assets replace the broken ones, no destroy anywhere.
+
+## 10. Follow-up fix (2026-12-13) — buyer-payment role lacks Bedrock invoke permission
+
+> **Status: fix slice `slice/buyer-bedrock-iam`; coordinator deploy
+> authorization (same pre-approved pattern as §8/§9); no `.feature`
+> delta, no new ACC id. No deploy from the fix session — the
+> coordinator redeploys `KmsStack` on top post-merge (no destroy).**
+
+**Live failure.** After the PR #56 model-ID fix, the deployed buyer
+Lambda authenticated `POST /chat` failed with `AccessDeniedException`
+on `bedrock:InvokeModelWithResponseStream` for
+`foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`: the
+buyer-payment role (`KmsStack`) never held a Bedrock permission. The
+model ID itself is valid.
+
+**Root cause.** Strands `BedrockModel` (the provider behind
+`Agent(model="anthropic.claude-haiku-4-5-20251001-v1:0")`,
+`apps/buyer-api/src/buyer_api/agent.py`) streams via the Converse
+Stream API, which Bedrock authorizes as
+`bedrock:InvokeModelWithResponseStream` on the foundation-model ARN.
+Buyer prod code has no non-streaming path (no `structured_output` /
+`converse` / `invoke_model` call in `apps/buyer-api/src`), so
+`bedrock:InvokeModel` is deliberately NOT granted; a future
+`structured_output` adoption would need it.
+
+**Fix (scope-locked).** `infra/src/stacks/kms.ts` adds exactly one
+statement to `buyerPaymentRole`: action
+`bedrock:InvokeModelWithResponseStream` (alone; no `bedrock:*`, no
+`*` resource) on
+`arn:<partition>:bedrock:<region>::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`
+(empty account segment, partition/region pseudo-parameter refs via
+`formatArn`). Because `Agent(model=<foundation-model-id>)` passes the
+model ID directly, the foundation-model ARN suffices — no
+inference-profile ARN. The grant lives on the role-defining stack, so
+both consumers of the same role object are covered: the Fargate task
+role (`BuyerApiStack`) and the Lambda execution role
+(`BuyerLambdaStack`). `infra/test/lambda-stacks.test.ts` pins it:
+exactly one bedrock-carrying statement, action deep-equal to the
+single streaming action, exactly one resource containing the exact
+`::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0` string,
+no `*`, and whole-template absence of `bedrock:*` and
+`"bedrock:InvokeModel"`.
+
+**Gate evidence (2026-12-13).** Infra tests `npm test --prefix infra`
+(web dist placeholder restored in-worktree for the asset synth):
+`tests 74 / pass 74 / fail 0`, exit 0 (73 baseline + 1 new). Synthesized
+statement: `{"Action":"bedrock:InvokeModelWithResponseStream","Effect":"Allow","Resource":{"Fn::Join":["",["arn:",{"Ref":"AWS::Partition"},":bedrock:",{"Ref":"AWS::Region"},"::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"]]}}`.
+Python gates after removing generated trees (`infra/node_modules`,
+`infra/dist`, `apps/web/dist`): `./scripts/gates/check.sh` exit 0
+(`PASS test / lint / complexity / deps / duplication / mutation`).
+Template diff is additive-only (code+test: 2 files, +85 lines, zero
+deletions; +62 lines for this section).
+Loop ledger: 1 (cause: worktree lacks the gitignored `apps/web/dist`
+build output the synth asset requires → minimal placeholder,
+untracked). Independent QA verdict (author ≠ reviewer, diff + synth
+evidence only): **PASS** A1–A5 — exact statement, additive-only,
+both-consumers coverage verified in `buyer-api.ts`/`buyer-lambda.ts`,
+enumerated mutants killed. Non-blocking residual: the test does not
+explicitly assert the `AWS::Partition`/`AWS::Region` Refs (a
+hardcoded-region literal mutant would survive; current source has no
+region literal and synth confirms the refs). Merge/deploy remain
+coordinator-owned, never from this session; the coordinator redeploys
+`KmsStack` on top post-merge — no destroy anywhere.

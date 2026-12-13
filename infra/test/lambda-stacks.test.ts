@@ -589,6 +589,71 @@ describe('gated kms stack (Plan 52 D5)', () => {
     assert.equal(principalJson.includes(':root'), false);
     assert.equal(principalJson.includes('*'), false);
   });
+
+  it('grants only streaming Bedrock invoke on the exact foundation-model ARN', () => {
+    const bedrockStatements: Array<Record<string, any>> = [];
+    for (const [, policy] of resourcesOfType(template, 'AWS::IAM::Policy')) {
+      const statements = asArray(
+        policy.Properties?.PolicyDocument?.Statement,
+      ) as Array<Record<string, any>>;
+      for (const statement of statements) {
+        const hasBedrockAction = asArray(statement.Action).some(
+          (action) =>
+            typeof action === 'string' && action.startsWith('bedrock:'),
+        );
+        if (hasBedrockAction) {
+          bedrockStatements.push(statement);
+        }
+      }
+    }
+    assert.equal(
+      bedrockStatements.length,
+      1,
+      'exactly one IAM policy statement must carry a bedrock action',
+    );
+    const [statement] = bedrockStatements;
+    assert.deepEqual(asArray(statement.Action), [
+      'bedrock:InvokeModelWithResponseStream',
+    ]);
+    assert.equal(
+      asArray(statement.Resource).length,
+      1,
+      'Bedrock statement must carry exactly one resource',
+    );
+    const resourceJson = JSON.stringify(statement.Resource ?? {});
+    assert.ok(
+      resourceJson.includes(
+        'foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0',
+      ),
+      `Bedrock resource must be the exact foundation-model ARN, got ${resourceJson}`,
+    );
+    assert.ok(
+      resourceJson.includes(
+        '::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0',
+      ),
+      `Bedrock resource must have an empty account segment, got ${resourceJson}`,
+    );
+    assert.ok(
+      resourceJson.includes('bedrock'),
+      `Bedrock resource must reference the bedrock service, got ${resourceJson}`,
+    );
+    assert.equal(
+      resourceJson.includes('*'),
+      false,
+      `Bedrock resource must not be a wildcard, got ${resourceJson}`,
+    );
+    const wholeJson = JSON.stringify(template);
+    assert.equal(
+      wholeJson.includes('bedrock:*'),
+      false,
+      'KmsStack must not grant bedrock:*',
+    );
+    assert.equal(
+      wholeJson.includes('"bedrock:InvokeModel"'),
+      false,
+      'KmsStack must not grant the non-streaming bedrock:InvokeModel action',
+    );
+  });
 });
 
 describe('default kms stack (Plan 52 D5 flag OFF)', () => {

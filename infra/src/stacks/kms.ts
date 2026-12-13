@@ -43,6 +43,26 @@ export class KmsStack extends Stack {
         : new ServicePrincipal('ecs-tasks.amazonaws.com'),
     });
 
+    // Strands BedrockModel streams via ConverseStream ->
+    // bedrock:InvokeModelWithResponseStream only (live AccessDenied
+    // 2026-12-13; invoked via Agent(model=<foundation-model-id>) so the
+    // foundation-model ARN suffices -- no inference-profile ARN needed);
+    // granted on the role-defining stack so BOTH the Fargate task role
+    // and the Lambda execution role (same role object) are covered.
+    this.buyerPaymentRole.addToPolicy(
+      new PolicyStatement({
+        actions: ['bedrock:InvokeModelWithResponseStream'],
+        resources: [
+          Stack.of(this).formatArn({
+            service: 'bedrock',
+            resource: 'foundation-model',
+            resourceName: 'anthropic.claude-haiku-4-5-20251001-v1:0',
+            account: '',
+          }),
+        ],
+      }),
+    );
+
     this.key.addToResourcePolicy(
       new PolicyStatement({
         actions: ['kms:Sign'],
