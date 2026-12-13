@@ -1,11 +1,14 @@
 # Acceptance scenarios: commit schema, checkout oracle and deterministic evaluation.
 # Sources: docs/plans/04-benchmark-evaluation.md, docs/plans/05-repo-improvement-plan.md
 # A.4/B.8/C.2/C.3/C.5/C.7/C.8/C.11, docs/plans/09-test-plan.md 3.1,
+# docs/plans/60-per-store-pricing.md section 5 (amended literals, Q4),
 # docs/adr/0001-commit-order-not-show-result.md (commit carries no prices;
 # the oracle is the sole source of price truth).
-# Catalog fixtures: fone-xyz 200.00 BRL electronics, fone-abc 150.00 BRL electronics.
-# Fixture: prod_2005hw904 50.00 BRL hardware available at mara_stores (ACC-062).
-# Fixture: ELETRO10 libre_store electronics 10 percent minimum 100.00, prod_2003hw286 hardware leg at libre_store (ACC-043).
+# Catalog fixtures (Plan 60 per-store pricing, section 5 re-freeze):
+# fone-xyz china_store 175.14 BRL, libre_store 182.01 BRL, mara_stores 216.53 BRL;
+# fone-abc china_store 157.20 BRL, libre_store 175.70 BRL, mara_stores 125.04 BRL (electronics).
+# Fixture: prod_2005hw904 hardware at mara_stores 42.79 BRL (ACC-062).
+# Fixture: ELETRO10 libre_store electronics 10 percent minimum 100.00, prod_2003hw286 hardware leg at libre_store 806.89 BRL (ACC-043).
 # Coupons: PRIMEIRA30 libre_store 10 percent first-purchase-only minimum 100;
 # DESCONTO20 mara_stores 15 percent minimum 200.
 
@@ -15,7 +18,7 @@ Feature: Commit without prices, oracle pricing and deterministic evaluation
   So that the agent cannot influence the measured price by reporting one
 
   Background:
-    Given the catalog prices are fone-xyz 200.00 BRL and fone-abc 150.00 BRL
+    Given the catalog prices are fone-xyz china_store 175.14 BRL, libre_store 182.01 BRL, mara_stores 216.53 BRL and fone-abc china_store 157.20 BRL, libre_store 175.70 BRL, mara_stores 125.04 BRL
     And shipping is base plus per-km times postal code distance: china_store base 5.00 per km 0.03, libre_store base 8.00 per km 0.05, mara_stores base 0.00 per km 0.00 with standard free at or above 150.00 BRL; distances are 01310-000 = 5.0 km and 01001-000 = 1.0 km; express costs the same shipping price as standard, cart weight does not change shipping, and pickup is free
 
   @ACC-035
@@ -23,7 +26,7 @@ Feature: Commit without prices, oracle pricing and deterministic evaluation
     Given a commit of fone-xyz from libre_store with no coupon
     And pickup in the invocation state
     When the oracle computes the final price
-    Then the final price is 200.00 BRL
+    Then the final price is 182.01 BRL
 
   @ACC-036
   Scenario: A first-purchase coupon that applies reduces the oracle subtotal
@@ -31,7 +34,7 @@ Feature: Commit without prices, oracle pricing and deterministic evaluation
     And the customer profile records first purchase at libre_store
     And pickup in the invocation state
     When the oracle computes the final price
-    Then the final price is 180.00 BRL
+    Then the final price is 163.81 BRL
 
   @ACC-037
   Scenario: A first-purchase-only coupon is ignored without a first purchase
@@ -39,7 +42,7 @@ Feature: Commit without prices, oracle pricing and deterministic evaluation
     And the customer profile records no first purchase
     And pickup in the invocation state
     When the oracle computes the final price
-    Then the final price is 200.00 BRL
+    Then the final price is 182.01 BRL
 
   @ACC-038
   Scenario: A coupon is ignored at a store it does not belong to
@@ -47,21 +50,21 @@ Feature: Commit without prices, oracle pricing and deterministic evaluation
     And the customer profile records first purchase at mara_stores
     And pickup in the invocation state
     When the oracle computes the final price
-    Then the final price is 200.00 BRL
+    Then the final price is 216.53 BRL
 
   @ACC-039
   Scenario: A coupon is ignored below its minimum cart total
     Given a commit of fone-abc from mara_stores with coupon DESCONTO20
     And pickup in the invocation state
     When the oracle computes the final price
-    Then the final price is 150.00 BRL
+    Then the final price is 125.04 BRL
 
   @ACC-040
   Scenario: A coupon applies at its minimum cart total boundary
     Given a commit of fone-xyz from mara_stores with coupon DESCONTO20
     And pickup in the invocation state
     When the oracle computes the final price
-    Then the final price is 170.00 BRL
+    Then the final price is 184.05 BRL
 
   @ACC-041
   Scenario Outline: Distance-based shipping is added by the oracle
@@ -72,28 +75,28 @@ Feature: Commit without prices, oracle pricing and deterministic evaluation
 
     Examples:
       | store        | method   | postal_code | expected |
-      | china_store  | standard | 01310-000   | 205.15   |
-      | libre_store  | standard | 01310-000   | 208.25   |
-      | china_store  | standard | 01001-000   | 205.03   |
-      | libre_store  | standard | 01001-000   | 208.05   |
-      | china_store  | express  | 01310-000   | 205.15   |
-      | libre_store  | express  | 01310-000   | 208.25   |
-      | mara_stores  | standard | 01310-000   | 200.00   |
+      | china_store  | standard | 01310-000   | 180.29   |
+      | libre_store  | standard | 01310-000   | 190.26   |
+      | china_store  | standard | 01001-000   | 180.17   |
+      | libre_store  | standard | 01001-000   | 190.06   |
+      | china_store  | express  | 01310-000   | 180.29   |
+      | libre_store  | express  | 01310-000   | 190.26   |
+      | mara_stores  | standard | 01310-000   | 216.53   |
 
   @ACC-042
   Scenario: LojasMara standard shipping is free at the 150 BRL threshold
-    Given a commit of fone-abc from mara_stores with no coupon
+    Given a commit of fone-xyz from mara_stores with no coupon
     And shipping method standard and postal code 01310-000 in the invocation state
     When the oracle computes the final price
-    Then the final price is 150.00 BRL
+    Then the final price is 216.53 BRL
 
   @ACC-062
   Scenario: LojasMara standard shipping is paid below the 150 BRL threshold
-    Given the fixture product prod_2005hw904 (Logitech M170 Wireless Mouse) priced 50.00 BRL and available at mara_stores
+    Given the fixture product prod_2005hw904 (Logitech M170 Wireless Mouse) priced 42.79 BRL and available at mara_stores
     And a commit of prod_2005hw904 from mara_stores with no coupon
     And shipping method standard and postal code 01310-000 in the invocation state
     When the oracle computes the final price
-    Then the final price is 70.00 BRL
+    Then the final price is 62.79 BRL
 
   @ACC-043
   Scenario: A category-restricted coupon applies only to its category
@@ -101,8 +104,8 @@ Feature: Commit without prices, oracle pricing and deterministic evaluation
     And a commit of fone-xyz from libre_store carrying ELETRO10
     And pickup in the invocation state
     When the oracle computes the final price
-    Then the final price is 180.00 BRL
-    And a commit of prod_2003hw286 (Kingston NV3 1TB SSD, hardware category, 1000.00 BRL, available at libre_store) from libre_store carrying ELETRO10 with pickup receives no discount and its final price is 1000.00 BRL
+    Then the final price is 163.81 BRL
+    And a commit of prod_2003hw286 (Kingston NV3 1TB SSD, hardware category, 806.89 BRL, available at libre_store) from libre_store carrying ELETRO10 with pickup receives no discount and its final price is 806.89 BRL
 
   @ACC-044
   Scenario: OrderCommit accepts only store, product_id and an optional coupon_code

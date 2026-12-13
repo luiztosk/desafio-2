@@ -43,8 +43,15 @@ def make_commit(
     return OrderCommit(store=store, product_id=product_id, coupon_code=coupon_code)
 
 
-def set_price(monkeypatch: pytest.MonkeyPatch, product_id: str, price: float) -> None:
-    monkeypatch.setitem(oracle.CATALOG[product_id], "price", price)
+def set_price(
+    monkeypatch: pytest.MonkeyPatch,
+    product_id: str,
+    price: float,
+    store: str = "libre_store",
+) -> None:
+    monkeypatch.setitem(
+        oracle.CATALOG[product_id]["prices_by_store"], store, price
+    )
 
 
 # --- Coupon minimum-total boundaries (via compute_final_price) ---
@@ -71,14 +78,22 @@ def test_primeira30_applies_above_min_total(monkeypatch):
     assert compute_final_price(commit, inv) == 90.01
 
 
-def test_desconto20_applies_at_exact_min_total():
-    # 200.00 - 15% (30.00) = 170.00; Mara catalog 200 >= 150 -> free shipping.
+def test_desconto20_applies_at_exact_min_total(monkeypatch):
+    # Per-store boundary leg: fone-xyz at mara monkeypatched to exactly the
+    # 200.00 minimum: 200.00 - 15% (30.00) = 170.00; 200 >= 150 -> free.
+    set_price(monkeypatch, "fone-xyz", 200.00, store="mara_stores")
     commit = make_commit(store="mara_stores", coupon_code="DESCONTO20")
     assert compute_final_price(commit, make_inv()) == 170.00
 
 
+def test_desconto20_applies_at_real_mara_price():
+    # Real literals: fone-xyz at mara is 216.53 (>= 200): 15% off -> 184.05.
+    commit = make_commit(store="mara_stores", coupon_code="DESCONTO20")
+    assert compute_final_price(commit, make_inv()) == 184.05
+
+
 def test_desconto20_ignored_below_min_total(monkeypatch):
-    set_price(monkeypatch, "fone-xyz", 199.99)
+    set_price(monkeypatch, "fone-xyz", 199.99, store="mara_stores")
     commit = make_commit(store="mara_stores", coupon_code="DESCONTO20")
     assert compute_final_price(commit, make_inv()) == 199.99
 
@@ -89,31 +104,31 @@ def test_desconto20_ignored_below_min_total(monkeypatch):
 def test_primeira30_no_discount_without_first_purchase():
     commit = make_commit(coupon_code="PRIMEIRA30")
     # libre standard 5 km: 8.00 + 0.05 * 5 = 8.25 shipping, no discount.
-    assert compute_final_price(commit, make_inv()) == 208.25
+    assert compute_final_price(commit, make_inv()) == 190.26
 
 
 def test_primeira30_no_discount_when_first_purchase_is_other_store():
     commit = make_commit(coupon_code="PRIMEIRA30")
     inv = make_inv(first_purchase=("mara_stores",))
-    assert compute_final_price(commit, inv) == 208.25
+    assert compute_final_price(commit, inv) == 190.26
 
 
 def test_primeira30_wrong_store_no_discount_even_if_commit_store_is_first():
     commit = make_commit(store="china_store", coupon_code="PRIMEIRA30")
     inv = make_inv(first_purchase=("china_store",))
     # china standard 5 km: 5.00 + 0.03 * 5 = 5.15 shipping, no discount.
-    assert compute_final_price(commit, inv) == 205.15
+    assert compute_final_price(commit, inv) == 180.29
 
 
 def test_desconto20_wrong_store_no_discount():
     commit = make_commit(coupon_code="DESCONTO20")
-    assert compute_final_price(commit, make_inv()) == 208.25
+    assert compute_final_price(commit, make_inv()) == 190.26
 
 
 def test_unknown_coupon_code_pays_full_price():
     commit = make_commit(coupon_code="NOPE")
     inv = make_inv(first_purchase=FIRST_LIBRE)
-    assert compute_final_price(commit, inv) == 208.25
+    assert compute_final_price(commit, inv) == 190.26
 
 
 # --- Mara shipping: pre-coupon catalog basis, exact threshold, flat fee ---
@@ -121,20 +136,24 @@ def test_unknown_coupon_code_pays_full_price():
 
 def test_mara_shipping_basis_is_pre_coupon_catalog_subtotal(monkeypatch):
     monkeypatch.setitem(oracle.COUPON_DB["DESCONTO20"], "min_total", 150.0)
+    # Per-store premise: fone-abc at mara monkeypatched to exactly 150.00.
+    set_price(monkeypatch, "fone-abc", 150.00, store="mara_stores")
     commit = make_commit(
         store="mara_stores", product_id="fone-abc", coupon_code="DESCONTO20"
     )
-    # Discounted payable is 127.50 (< 150) but catalog 150.00 >= 150 -> free.
+    # Discounted payable is 127.50 (< 150) but pre-discount 150.00 >= 150 -> free.
     assert compute_final_price(commit, make_inv()) == 127.50
 
 
-def test_mara_exact_threshold_free_shipping():
+def test_mara_exact_threshold_free_shipping(monkeypatch):
+    # Exact-threshold leg via monkeypatched per-store price 150.00 at mara.
+    set_price(monkeypatch, "fone-abc", 150.00, store="mara_stores")
     commit = make_commit(store="mara_stores", product_id="fone-abc")
     assert compute_final_price(commit, make_inv()) == 150.00
 
 
 def test_mara_below_threshold_flat_fee_both_methods(monkeypatch):
-    set_price(monkeypatch, "fone-abc", 149.99)
+    set_price(monkeypatch, "fone-abc", 149.99, store="mara_stores")
     commit = make_commit(store="mara_stores", product_id="fone-abc")
     assert compute_final_price(commit, make_inv(method="standard")) == 169.99
     assert compute_final_price(commit, make_inv(method="express")) == 169.99
@@ -144,31 +163,31 @@ def test_mara_below_threshold_flat_fee_both_methods(monkeypatch):
 
 
 def test_china_long_distance_shipping():
-    # 5.00 + 0.03 * 430 = 17.90 shipping on the 200.00 product.
+    # 5.00 + 0.03 * 430 = 17.90 shipping on china price 175.14.
     commit = make_commit(store="china_store")
     inv = make_inv(postal_code="20000-000")
-    assert compute_final_price(commit, inv) == 217.90
+    assert compute_final_price(commit, inv) == 193.04
 
 
 def test_libre_long_distance_shipping():
-    # 8.00 + 0.05 * 430 = 29.50 shipping on the 200.00 product.
+    # 8.00 + 0.05 * 430 = 29.50 shipping on libre price 182.01.
     inv = make_inv(postal_code="20000-000")
-    assert compute_final_price(make_commit(), inv) == 229.50
+    assert compute_final_price(make_commit(), inv) == 211.51
 
 
 def test_libre_short_distance_shipping():
-    # 8.00 + 0.05 * 1 = 8.05 shipping on the 200.00 product.
+    # 8.00 + 0.05 * 1 = 8.05 shipping on libre price 182.01.
     inv = make_inv(postal_code="01001-000")
-    assert compute_final_price(make_commit(), inv) == 208.05
+    assert compute_final_price(make_commit(), inv) == 190.06
 
 
 @pytest.mark.parametrize(
     ("store", "postal_code", "expected"),
     [
-        ("china_store", "20000-000", 217.90),
-        ("libre_store", "20000-000", 229.50),
-        ("china_store", "01001-000", 205.03),
-        ("libre_store", "01310-000", 208.25),
+        ("china_store", "20000-000", 193.04),
+        ("libre_store", "20000-000", 211.51),
+        ("china_store", "01001-000", 180.17),
+        ("libre_store", "01310-000", 190.26),
     ],
 )
 def test_express_costs_same_as_standard(store, postal_code, expected):
@@ -187,14 +206,14 @@ def test_express_costs_same_as_standard(store, postal_code, expected):
 
 def test_pickup_ignores_unknown_postal_code():
     inv = make_inv(postal_code="99999-999", method="pickup")
-    assert compute_final_price(make_commit(), inv) == 200.00
+    assert compute_final_price(make_commit(), inv) == 182.01
     mara = make_commit(store="mara_stores", product_id="fone-abc")
-    assert compute_final_price(mara, inv) == 150.00
+    assert compute_final_price(mara, inv) == 125.04
 
 
 def test_pickup_ignores_missing_postal_code():
     inv = make_inv(postal_code=None, method="pickup")
-    assert compute_final_price(make_commit(store="china_store"), inv) == 200.00
+    assert compute_final_price(make_commit(store="china_store"), inv) == 175.14
 
 
 # --- ValueError paths ---
@@ -274,7 +293,7 @@ def test_cart_weight_returns_float_for_int_weight(monkeypatch):
 
 def test_compute_final_price_returns_float():
     result = compute_final_price(make_commit(), make_inv())
-    assert result == 208.25
+    assert result == 190.26
     assert isinstance(result, float)
 
 
@@ -440,7 +459,7 @@ def test_compute_final_price_missing_first_purchase_key_no_discount():
         shipping_method="pickup",
     )
     commit = make_commit(coupon_code="PRIMEIRA30")
-    assert compute_final_price(commit, inv) == 200.00
+    assert compute_final_price(commit, inv) == 182.01
 
 
 @pytest.mark.parametrize(
@@ -475,18 +494,18 @@ def test_eletro10_ignored_for_hardware_product_direct():
     product = oracle.CATALOG["prod_2003hw286"]
     assert product["name"] == "Kingston NV3 1TB SSD"
     assert product["category"] == "hardware"
-    assert product["price"] == 1000.00
-    assert "libre_store" in product["stores"]
+    assert product["prices_by_store"]["libre_store"] == 806.89
+    assert "libre_store" in product["prices_by_store"]
     assert coupon_applies("ELETRO10", "libre_store", product, {}) is False
 
 
 def test_eletro10_ignored_for_product_without_category_key():
     # Restricted coupon vs a product whose category reads back as None.
-    assert coupon_applies("ELETRO10", "libre_store", {"price": 200.00}, {}) is False
+    assert coupon_applies("ELETRO10", "libre_store", {"prices_by_store": {"libre_store": 200.00}}, {}) is False
 
 
 def test_eletro10_ignored_for_other_category_case():
-    product = {"price": 200.00, "category": "Electronics"}
+    product = {"prices_by_store": {"libre_store": 200.00}, "category": "Electronics"}
     assert coupon_applies("ELETRO10", "libre_store", product, {}) is False
 
 
@@ -495,20 +514,20 @@ def test_eletro10_ignored_for_other_category_case():
     [(99.99, False), (100.00, True), (200.00, True)],
 )
 def test_eletro10_min_total_boundary_on_electronics(price, expected):
-    product = {"price": price, "category": "electronics"}
+    product = {"prices_by_store": {"libre_store": price}, "category": "electronics"}
     assert coupon_applies("ELETRO10", "libre_store", product, {}) is expected
 
 
 def test_eletro10_end_to_end_electronics_pickup():
     commit = make_commit(product_id="fone-xyz", coupon_code="ELETRO10")
     inv = make_inv(method="pickup", postal_code=None)
-    assert compute_final_price(commit, inv) == 180.00
+    assert compute_final_price(commit, inv) == 163.81
 
 
 def test_eletro10_end_to_end_hardware_pickup_no_discount():
     commit = make_commit(product_id="prod_2003hw286", coupon_code="ELETRO10")
     inv = make_inv(method="pickup", postal_code=None)
-    assert compute_final_price(commit, inv) == 1000.00
+    assert compute_final_price(commit, inv) == 806.89
 
 
 def test_black20_unrestricted_applies_to_hardware_direct_and_end_to_end():
@@ -518,11 +537,11 @@ def test_black20_unrestricted_applies_to_hardware_direct_and_end_to_end():
         store="china_store", product_id="prod_2003hw286", coupon_code="BLACK20"
     )
     inv = make_inv(method="pickup", postal_code=None)
-    assert compute_final_price(commit, inv) == 800.00
+    assert compute_final_price(commit, inv) == 958.63
 
 
 def test_unrestricted_coupon_applies_to_product_without_category_key():
-    assert coupon_applies("BLACK20", "china_store", {"price": 1000.00}, {}) is True
+    assert coupon_applies("BLACK20", "china_store", {"prices_by_store": {"china_store": 1000.00}}, {}) is True
 
 
 def test_coupon_without_category_key_is_unrestricted(monkeypatch):
@@ -541,7 +560,7 @@ def test_coupon_without_category_key_is_unrestricted(monkeypatch):
         coupon_applies("LEGACY10", "libre_store", oracle.CATALOG["prod_2003hw286"], {})
         is True
     )
-    assert coupon_applies("LEGACY10", "libre_store", {"price": 200.00}, {}) is True
+    assert coupon_applies("LEGACY10", "libre_store", {"prices_by_store": {"libre_store": 200.00}}, {}) is True
 
 
 def test_new_coupon_entries_pinned_by_field():
@@ -565,10 +584,10 @@ def test_acc062_fixture_product_and_mara_below_threshold_price():
     product = oracle.CATALOG["prod_2005hw904"]
     assert product["name"] == "Logitech M170 Wireless Mouse"
     assert product["brand"] == "Logitech"
-    assert product["price"] == 50.00
+    assert product["prices_by_store"]["mara_stores"] == 42.79
     assert product["weight_kg"] == 0.09
     assert product["category"] == "hardware"
-    assert "mara_stores" in product["stores"]
+    assert "mara_stores" in product["prices_by_store"]
     commit = make_commit(store="mara_stores", product_id="prod_2005hw904")
     inv = make_inv(method="standard", postal_code="01310-000")
-    assert compute_final_price(commit, inv) == 70.00
+    assert compute_final_price(commit, inv) == 62.79

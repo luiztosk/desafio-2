@@ -2,19 +2,16 @@ STORE_PROFILES: dict[str, dict] = {
     "china_store": {
         "name": "ChinaStore",
         "shipping_profile": "slow_free",
-        "price_tier": "low_plus_tax",
         "coupons": "larger",
     },
     "libre_store": {
         "name": "TiendaLibre",
         "shipping_profile": "fast_paid",
-        "price_tier": "highest",
         "coupons": "normal",
     },
     "mara_stores": {
         "name": "LojasMara",
         "shipping_profile": "paid_slow",
-        "price_tier": "high",
         "coupons": "larger",
     },
 }

@@ -62,15 +62,23 @@ def test_shipping_table_exactly_three_store_keys_and_exact_values():
     }
 
 
-def test_acc042_data_leg_fone_abc_at_threshold_sold_by_mara():
-    product = CATALOG["fone-abc"]
-    assert product["price_brl"] == MARA_STORES_FREE_SHIPPING_THRESHOLD
-    assert product["price_brl"] == 150.00
-    assert "mara_stores" in product["stores"]
+def test_acc042_data_leg_fone_xyz_mara_at_or_above_threshold():
+    # Plan 60 re-pick: fone-abc at mara is now 125.04 (< 150), so the
+    # threshold leg uses fone-xyz at mara (216.53 >= 150).
+    product = CATALOG["fone-xyz"]
+    assert product["prices_by_store"]["mara_stores"] == 216.53
+    assert (
+        product["prices_by_store"]["mara_stores"]
+        >= MARA_STORES_FREE_SHIPPING_THRESHOLD
+    )
+    assert "mara_stores" in product["prices_by_store"]
 
 
-def test_acc062_data_leg_fixture_below_threshold_sold_by_mara():
+def test_acc062_data_leg_prod_2005hw904_mara_below_threshold():
     product = CATALOG["prod_2005hw904"]
-    assert product["price_brl"] == 50.00
-    assert product["price_brl"] < MARA_STORES_FREE_SHIPPING_THRESHOLD
-    assert "mara_stores" in product["stores"]
+    assert product["prices_by_store"]["mara_stores"] == 42.79
+    assert (
+        product["prices_by_store"]["mara_stores"]
+        < MARA_STORES_FREE_SHIPPING_THRESHOLD
+    )
+    assert "mara_stores" in product["prices_by_store"]
