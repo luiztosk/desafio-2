@@ -276,13 +276,12 @@ function assertZeroForbiddenTypes(template: TemplateJson, stack: string): void {
 // Buyer CORS preflight (live preflight fix): the deployed buyer HTTP
 // APIs returned no Access-Control-Allow-Origin on OPTIONS, so the web
 // origins must be pinned exactly (no wildcard). AllowMethods mirrors
-// the only browser routes (POST /chat, PUT /settings,
-// POST /admin/invites) plus OPTIONS itself; GET is an ALB
-// health-check method, not a browser route. ExposeHeaders stays empty:
+// the browser routes (GET /admin/traces, POST /chat, PUT /settings,
+// POST /admin/invites) plus OPTIONS itself. ExposeHeaders stays empty:
 // the web code reads no response headers.
 const EXPECTED_BUYER_CORS_CONFIGURATION = {
   AllowHeaders: ['Authorization', 'Content-Type'],
-  AllowMethods: ['POST', 'PUT', 'OPTIONS'],
+  AllowMethods: ['GET', 'POST', 'PUT', 'OPTIONS'],
   AllowOrigins: [
     'http://desafio2-web-826373215570.s3-website-us-east-1.amazonaws.com',
     'https://desafio2-web-826373215570.s3.amazonaws.com',
@@ -431,7 +430,7 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
 describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
   const template = templates.buyerLambda;
 
-  it('has exactly 1 function, 1 API, 3 routes, 1 authorizer', () => {
+  it('has exactly 1 function, 1 API, 4 routes, 1 authorizer', () => {
     assert.equal(countOfType(template, 'AWS::Lambda::Function'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
@@ -439,11 +438,47 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
       .map(([, r]) => r.Properties?.RouteKey)
       .sort();
     assert.deepEqual(routeKeys, [
+      'GET /admin/traces',
       'POST /admin/invites',
       'POST /chat',
       'PUT /settings',
     ]);
     assertLambdaRoutes(template, 'BuyerLambdaStack');
+  });
+
+  it('carries the explicit task-ledger grant standalone (Plan 59 §D-D)', () => {
+    // Shared-role grants synthesize into the KmsStack role policy (the
+    // invites precedent in cognito-invites.test.ts), and in the main
+    // harness BuyerApiStack grants the identical statement, so pin the
+    // Lambda grant in a standalone App WITHOUT BuyerApiStack: there the
+    // task-ledger statement exists only if buyer-lambda.ts grants it.
+    const standalone = new App();
+    const secrets = new SecretsManagerStack(standalone, 'SecretsManagerStack');
+    const pool = new CognitoStack(standalone, 'CognitoStack');
+    const kms = new KmsStack(standalone, 'KmsStack', {
+      allowLambdaSign: true,
+    });
+    const seller = new SellerLambdaStack(standalone, 'SellerLambdaStack', {
+      sellerAddressSecret: secrets.sellerAddressSecret,
+      cdpCredentialsSecret: secrets.cdpCredentialsSecret,
+    });
+    new BuyerLambdaStack(standalone, 'BuyerLambdaStack', {
+      cognitoStack: pool,
+      kmsStack: kms,
+      sellerAddressSecret: secrets.sellerAddressSecret,
+      sellerApiUrl: seller.apiUrl,
+    });
+    const kmsTemplate = Template.fromStack(kms).toJSON() as TemplateJson;
+    const policyJson = resourcesOfType(kmsTemplate, 'AWS::IAM::Policy')
+      .map(([, r]) => JSON.stringify(r.Properties?.PolicyDocument ?? {}))
+      .join('\n');
+    for (const needle of [
+      'task-ledger',
+      'dynamodb:PutItem',
+      'dynamodb:Scan',
+    ]) {
+      assert.ok(policyJson.includes(needle), `standalone buyer lambda IAM must contain ${needle}`);
+    }
   });
 
   it('contains zero ELB/ECS/EC2/CloudFront/VpcLink/table types (SCP point)', () => {

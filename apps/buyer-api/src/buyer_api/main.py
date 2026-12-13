@@ -1,6 +1,7 @@
 """Buyer chat front door (Plan 24 §2, sub-slice 4.4c-a).
 
-App factory + ``POST /chat`` + ``PUT /settings`` + ``POST /admin/invites``.
+App factory + ``POST /chat`` + ``PUT /settings`` + ``POST /admin/invites``
++ ``GET /admin/traces`` (admin-only turn traces, Plan 59).
 The auth dependency is
 built inside the factory from the injected ``verify_fn`` (never the
 module-level dummy ``require_auth``); production default ``verify_fn=None``
@@ -23,10 +24,11 @@ is injected by composition and lands in sub-slice 4.4c-b.
 
 import os
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -49,6 +51,13 @@ from .stores import (
     SessionRecord,
     SessionStore,
     SettingsStore,
+)
+from .traces import (
+    DynamoTraceStore,
+    InMemoryTraceStore,
+    TraceStore,
+    log_trace_access,
+    log_trace_record_failure,
 )
 from .turn_runner import TurnRequest, TurnRunner
 
@@ -182,7 +191,7 @@ def _resolve_session(
 
 
 def _settings_snapshot(settings_store: SettingsStore, sub: str) -> AccountSettings:
-    """Fresh per-turn settings copy; D5 defaults when unset.
+    """Fresh per-turn settings copy; defaults when unset (Plan 59: 0.05 USDC).
 
     The ``customer_profile`` dict is copied so a runner mutating the
     snapshot can never mutate the stored settings.
@@ -289,22 +298,72 @@ def _dynamo_client_for(env, dynamo_client, table_name):
     return resource.Table(table_name)
 
 
-def _resolve_ledger(ledger=None, *, dynamo_client=None, environ=None):
-    if ledger is not None:
-        return ledger
+def _ledger_backend(environ):
+    """Shared ``(env, backend)`` resolution for ledger/trace stores.
+
+    Validates ``LEDGER_BACKEND`` exactly as the ledger resolver always
+    has: unset/empty means ``memory``; anything but ``memory``/``dynamo``
+    fails at factory build with the pinned ``ValueError`` message.
+    """
     env = os.environ if environ is None else environ
     backend = env.get("LEDGER_BACKEND") or "memory"
-    if backend == "memory":
-        return InMemoryLedger()
-    if backend != "dynamo":
+    if backend not in ("memory", "dynamo"):
         raise ValueError(
             f"unknown LEDGER_BACKEND {backend!r}: expected 'memory' or 'dynamo'"
         )
+    return env, backend
+
+
+def _task_ledger_table(env, dynamo_client):
+    """Shared ``task-ledger`` Table via the lazy dynamo client factory."""
     table_name = env.get("DYNAMODB_TASK_LEDGER_TABLE") or "task-ledger"
-    client = _dynamo_client_for(env, dynamo_client, table_name)
+    return _dynamo_client_for(env, dynamo_client, table_name)
+
+
+def _resolve_ledger_and_table(ledger=None, *, dynamo_client=None, environ=None):
+    """Resolve the ledger and (for the dynamo backend) its shared Table.
+
+    Returns ``(ledger, table_or_None)``; the table is the exact object
+    the ledger wraps so the trace store can share it without a second
+    boto3 resource-factory call.
+    """
+    if ledger is not None:
+        return ledger, None
+    env, backend = _ledger_backend(environ)
+    if backend == "memory":
+        return InMemoryLedger(), None
+    client = _task_ledger_table(env, dynamo_client)
     from shared_python.dynamo_ledger import DynamoLedger  # lazy, dynamo branch only
 
-    return DynamoLedger(client)
+    return DynamoLedger(client), client
+
+
+def _resolve_ledger(ledger=None, *, dynamo_client=None, environ=None):
+    resolved, _table = _resolve_ledger_and_table(
+        ledger, dynamo_client=dynamo_client, environ=environ
+    )
+    return resolved
+
+
+def _resolve_trace_store(
+    trace_store=None, *, ledger=None, table=None, dynamo_client=None, environ=None
+):
+    """Resolve the trace store (Plan 59 §D-B), mirroring ledger env logic.
+
+    Injected store wins; an injected ledger (tests) keeps traces
+    in-memory so no boto3 resource is constructed; the dynamo backend
+    reuses the ledger's already-resolved Table when given.
+    """
+    if trace_store is not None:
+        return trace_store
+    if ledger is not None:
+        return InMemoryTraceStore()
+    env, backend = _ledger_backend(environ)
+    if backend == "memory":
+        return InMemoryTraceStore()
+    if table is not None:
+        return DynamoTraceStore(table)
+    return DynamoTraceStore(_task_ledger_table(env, dynamo_client))
 
 
 def create_app(
@@ -314,6 +373,7 @@ def create_app(
     session_store: SessionStore | None = None,
     ledger: Any = None,
     dynamo_client: Any = None,
+    trace_store: TraceStore | None = None,
     turn_runner: TurnRunner,
     remaining_credits: int = 1000,
     cognito_admin: CognitoAdmin | None = None,
@@ -325,7 +385,16 @@ def create_app(
     resolved_sessions: SessionStore = (
         session_store if session_store is not None else InMemorySessionStore()
     )
-    resolved_ledger = _resolve_ledger(ledger, dynamo_client=dynamo_client)
+    resolved_ledger, resolved_table = _resolve_ledger_and_table(
+        ledger, dynamo_client=dynamo_client
+    )
+    # Table already resolved above; the dynamo_client fallback in
+    # _resolve_trace_store is unreachable from here.
+    resolved_traces = _resolve_trace_store(
+        trace_store,
+        ledger=ledger,
+        table=resolved_table,
+    )
     authorizer = CognitoAuthorizer("", "", "", verify_fn=verify_fn)
     # Factory-local dependency singleton (ruff B008), never module-level.
     auth_dependency = Depends(authorizer)
@@ -363,6 +432,24 @@ def create_app(
             )
             outcome = turn_runner.run(request)
             _release_unsettled(resolved_ledger, task_id, outcome.unsettled)
+            # Plan 59 §D-B: metadata-only trace at finalize. Recording
+            # failure must never break /chat (off the critical path).
+            try:
+                cap_usdc = float(snapshot.per_turn_spending_usdc)
+                trace = {
+                    "task_id": task_id,
+                    "user_id": sub,
+                    "created_at": datetime.now(UTC).isoformat(),
+                    "status": outcome.status,
+                    "cap_usdc": cap_usdc,
+                    "spend_total_usdc": cap_usdc
+                    - float(resolved_ledger.remaining(task_id)),
+                    "commits": [_commit_payload(c) for c in outcome.commits],
+                    "blocked": list(outcome.blocked),
+                }
+                resolved_traces.record(trace)
+            except Exception:  # noqa: BLE001  (swallow; generic log only)
+                log_trace_record_failure()
             record.history.append(
                 {
                     "role": "assistant",
@@ -408,5 +495,42 @@ def create_app(
                 detail="Invite service unavailable",
             )
         return _run_invite(cognito_admin, payload, sub)
+
+    @app.get("/admin/traces")
+    def get_traces(
+        user_id: str | None = Query(default=None),
+        limit: int = Query(default=20, ge=1, le=100),
+        claims: dict[str, Any] = auth_dependency,
+    ) -> dict[str, Any]:
+        # Order (Plan 59 §D-C): auth dep 401 -> sub 401 -> Admins group
+        # 403 (store not read) -> blank user_id 422 -> store read.
+        # Framework limit validation 422 precedes this handler (R6).
+        sub = _require_sub(claims)
+        if not _is_admin_claims(claims):
+            log_trace_access(sub, user_id, "forbidden", 0)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
+            )
+        if user_id is not None and not user_id.strip():
+            log_trace_access(sub, user_id, "invalid", 0)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Invalid user_id",
+            )
+        try:
+            traces = resolved_traces.list_traces(user_id=user_id, limit=limit)
+        except Exception:  # noqa: BLE001  (generic 500; never leak store text)
+            log_trace_access(sub, user_id, "failed", 0)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Trace service unavailable",
+            ) from None
+        log_trace_access(sub, user_id, "ok", len(traces))
+        return {
+            "traces": traces,
+            "count": len(traces),
+            "limit": limit,
+            "user_id": user_id,
+        }
 
     return app

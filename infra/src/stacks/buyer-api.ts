@@ -100,6 +100,7 @@ export class BuyerApiStack extends Stack {
           'https://desafio2-web-826373215570.s3.amazonaws.com',
         ],
         allowMethods: [
+          apigwv2.CorsHttpMethod.GET,
           apigwv2.CorsHttpMethod.POST,
           apigwv2.CorsHttpMethod.PUT,
           apigwv2.CorsHttpMethod.OPTIONS,
@@ -155,6 +156,17 @@ export class BuyerApiStack extends Stack {
       routeKey: apigwv2.HttpRouteKey.with(
         '/admin/invites',
         apigwv2.HttpMethod.POST,
+      ),
+      integration: albIntegration,
+      authorizer: this.authorizer,
+    });
+    // Admin traces (Plan 59 §D-D): same JWT authorizer, audience
+    // unchanged; admin-group enforcement lives in the buyer app.
+    new apigwv2.HttpRoute(this, 'TracesRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/admin/traces',
+        apigwv2.HttpMethod.GET,
       ),
       integration: albIntegration,
       authorizer: this.authorizer,

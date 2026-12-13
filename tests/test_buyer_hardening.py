@@ -103,6 +103,7 @@ from buyer_api.tools import (
     commit_order,
     get_checkout_context,
 )
+from buyer_api.traces import InMemoryTraceStore
 from buyer_api.turn_runner import TurnOutcome, TurnRequest, UnsettledReservation
 from seller_api.main import InMemoryReplayStore, SettleResult, VerifyResult, create_app
 from shared_python.in_memory_ledger import InMemoryLedger
@@ -2267,11 +2268,17 @@ def test_dict_json_body_broken_json_is_none():
 CHAT_MIRROR_TOKENS = {
     "chatmirror-token-a": {"sub": "user-a", "token_use": "id"},
     "chatmirror-token-b": {"sub": "user-b", "token_use": "id"},
+    "chatmirror-token-admin": {
+        "sub": "admin-sub",
+        "token_use": "id",
+        "cognito:groups": ["Admins"],
+    },
     "chatmirror-token-nosub": {"email": "a@example.com", "token_use": "id"},
     "chatmirror-token-empty-sub": {"sub": "", "token_use": "id"},
 }
 CHAT_MIRROR_AUTH_A = {"Authorization": "Bearer chatmirror-token-a"}
 CHAT_MIRROR_AUTH_B = {"Authorization": "Bearer chatmirror-token-b"}
+CHAT_MIRROR_AUTH_ADMIN = {"Authorization": "Bearer chatmirror-token-admin"}
 CHAT_MIRROR_COMMIT = OrderCommit(
     store="libre_store", product_id="fone-xyz", coupon_code="PRIMEIRA30"
 )
@@ -2307,6 +2314,37 @@ class ChatMirrorSessionStore(InMemorySessionStore):
     def create(self, owner_sub):
         self.create_calls += 1
         return super().create(owner_sub)
+
+
+class ChatMirrorTraceStore(InMemoryTraceStore):
+    """Real trace store counting reads/writes (Plan 59 mirror probe)."""
+
+    def __init__(self):
+        super().__init__()
+        self.list_calls = 0
+        self.record_calls = 0
+        self.recorded = []
+
+    def record(self, trace):
+        self.record_calls += 1
+        self.recorded.append(trace)
+        super().record(trace)
+
+    def list_traces(self, *, user_id, limit):
+        self.list_calls += 1
+        return super().list_traces(user_id=user_id, limit=limit)
+
+
+class ChatMirrorExplodingRecordStore:
+    def __init__(self):
+        self.record_calls = 0
+
+    def record(self, trace):
+        self.record_calls += 1
+        raise RuntimeError("mirror-record-boom-secret")
+
+    def list_traces(self, *, user_id, limit):
+        return []
 
 
 class ChatMirrorRunner:
@@ -2357,11 +2395,12 @@ class ChatMirrorReservingRunner:
         )
 
 
-def chatmirror_stack(runner=None, remaining_credits=1000):
+def chatmirror_stack(runner=None, remaining_credits=1000, trace_store=None):
     ledger = ChatMirrorLedger()
     settings_store = InMemorySettingsStore()
     session_store = ChatMirrorSessionStore()
     runner = runner if runner is not None else ChatMirrorRunner()
+    trace_store = trace_store if trace_store is not None else ChatMirrorTraceStore()
     app = buyer_create_app(
         verify_fn=chatmirror_verify,
         settings_store=settings_store,
@@ -2369,6 +2408,7 @@ def chatmirror_stack(runner=None, remaining_credits=1000):
         ledger=ledger,
         turn_runner=runner,
         remaining_credits=remaining_credits,
+        trace_store=trace_store,
     )
     return SimpleNamespace(
         app=app,
@@ -2377,6 +2417,7 @@ def chatmirror_stack(runner=None, remaining_credits=1000):
         ledger=ledger,
         settings_store=settings_store,
         session_store=session_store,
+        trace_store=trace_store,
     )
 
 
@@ -2408,7 +2449,7 @@ def test_chatmirror_account_settings_defaults_and_profile_independence():
     assert first.postal_code is None
     assert first.shipping_method is None
     assert first.customer_profile == {}
-    assert first.per_turn_spending_usdc == 0.0
+    assert first.per_turn_spending_usdc == 0.05
     assert isinstance(first.per_turn_spending_usdc, float)
     first.customer_profile["tier"] = "gold"
     assert second.customer_profile == {}
@@ -2553,7 +2594,7 @@ def test_chatmirror_settings_snapshot_defaults_and_copy_isolation():
     assert unset.postal_code is None
     assert unset.shipping_method is None
     assert unset.customer_profile == {}
-    assert unset.per_turn_spending_usdc == 0.0
+    assert unset.per_turn_spending_usdc == 0.05
     stored = AccountSettings(
         postal_code="01310-000",
         shipping_method="standard",
@@ -2681,7 +2722,7 @@ def test_chatmirror_settings_payload_exact_shape_and_profile_copy():
         "postal_code": None,
         "shipping_method": None,
         "customer_profile": {},
-        "per_turn_spending_usdc": 0.0,
+        "per_turn_spending_usdc": 0.05,
     }
 
 
@@ -2930,7 +2971,7 @@ def test_chatmirror_explicit_null_session_id_creates_new_session():
     assert stack.runner.requests[1].session_id == second.json()["session_id"]
 
 
-def test_chatmirror_unset_settings_turn_defaults_and_zero_cap():
+def test_chatmirror_unset_settings_turn_defaults_and_cap_005():
     stack = chatmirror_stack()
     response = stack.client.post(
         "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
@@ -2941,8 +2982,38 @@ def test_chatmirror_unset_settings_turn_defaults_and_zero_cap():
     assert request.invocation_state["user_postal_code"] is None
     assert request.invocation_state["shipping_method"] is None
     assert request.invocation_state["customer_profile"] == {}
-    assert stack.runner.remaining_at_entry == [0.0]
-    assert stack.ledger.set_cap_calls == [(request.task_id, 0.0)]
+    assert stack.runner.remaining_at_entry == [0.05]
+    assert stack.ledger.set_cap_calls == [(request.task_id, 0.05)]
+
+
+def test_chatmirror_traces_non_admin_403_store_not_read():
+    stack = chatmirror_stack()
+    response = stack.client.get("/admin/traces", headers=CHAT_MIRROR_AUTH_A)
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Forbidden"}
+    assert stack.trace_store.list_calls == 0
+
+
+def test_chatmirror_traces_admin_200_and_exploding_record_chat_200():
+    stack = chatmirror_stack()
+    chat = stack.client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert chat.status_code == 200, chat.text
+    assert stack.trace_store.record_calls == 1
+    listed = stack.client.get(
+        "/admin/traces", headers=CHAT_MIRROR_AUTH_ADMIN
+    )
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["count"] == 1
+    assert listed.json()["traces"][0]["task_id"] == chat.json()["task_id"]
+    exploding = chatmirror_stack(trace_store=ChatMirrorExplodingRecordStore())
+    response = exploding.client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"]["text"] == "ok"
+    assert exploding.trace_store.record_calls == 1
 
 
 def test_chatmirror_remaining_credits_default_and_custom():
@@ -3473,8 +3544,13 @@ def test_chatmirror_create_app_authorizer_wiring_empty_pool_strings():
             call = dependency.call
             if type(call).__name__ == "CognitoAuthorizer":
                 authorizers[route.path] = call
-    assert set(authorizers) == {"/chat", "/settings", "/admin/invites"}
-    for path in ("/chat", "/settings", "/admin/invites"):
+    assert set(authorizers) == {
+        "/chat",
+        "/settings",
+        "/admin/invites",
+        "/admin/traces",
+    }
+    for path in ("/chat", "/settings", "/admin/invites", "/admin/traces"):
         authorizer = authorizers[path]
         assert authorizer.user_pool_id == ""
         assert isinstance(authorizer.user_pool_id, str)
@@ -5130,3 +5206,931 @@ def test_invitemirror_endpoint_created_201_and_resent_200(caplog):
         ("create_user", INVITE_MIRROR_EMAIL),
         ("reset_password", INVITE_MIRROR_EMAIL),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Plan 59 mutation hardening: trace store + audit lines + resolver
+# precedence. Mirror of apps/buyer-api/tests/test_admin_traces.py over the
+# same public seams (mutmut collects root tests/ only), plus white-box
+# pins on the Dynamo scan helpers and the create_app wiring branches the
+# endpoint surface cannot reach. Local imports keep the header untouched.
+# ---------------------------------------------------------------------------
+import logging as _tracemirror_logging
+
+from buyer_api import main as _tracemirror_main
+from buyer_api.main import (
+    _ledger_backend as _tracemirror_ledger_backend,
+)
+from buyer_api.main import (
+    _resolve_ledger_and_table as _tracemirror_resolve_ledger_and_table,
+)
+from buyer_api.main import (
+    _resolve_trace_store as _tracemirror_resolve_trace_store,
+)
+from buyer_api.traces import (
+    MAX_SCAN_ITEMS as _TRACEMIRROR_MAX_SCAN_ITEMS,
+)
+from buyer_api.traces import (
+    DynamoTraceStore as _TraceMirrorDynamoStore,
+)
+from buyer_api.traces import (
+    InMemoryTraceStore as _TraceMirrorMemoryStore,
+)
+from buyer_api.traces import (
+    _from_dynamo_numbers as _tracemirror_from_numbers,
+)
+from buyer_api.traces import (
+    _scan_page_items as _tracemirror_scan_items,
+)
+from buyer_api.traces import (
+    _sort_newest_first as _tracemirror_sort,
+)
+from buyer_api.traces import (
+    _to_dynamo_numbers as _tracemirror_to_numbers,
+)
+from buyer_api.traces import (
+    _trace_from_dynamo_item as _tracemirror_trace_from_item,
+)
+from buyer_api.traces import (
+    fingerprint as _tracemirror_fingerprint,
+)
+from buyer_api.traces import (
+    log_trace_access as _tracemirror_log_access,
+)
+from buyer_api.traces import (
+    log_trace_record_failure as _tracemirror_log_failure,
+)
+
+_TRACEMIRROR_COMMIT_PAYLOAD = {
+    "store": "libre_store",
+    "product_id": "fone-xyz",
+    "coupon_code": "PRIMEIRA30",
+}
+_TRACEMIRROR_BLOCKED = {
+    "blocked": "budget",
+    "tool": "shipping_quotes",
+    "required": 0.02,
+    "remaining": 0.0,
+}
+
+
+def _tracemirror_fp(value):
+    return hashlib.sha256(value.encode()).hexdigest()[:12]
+
+
+def _tracemirror_trace(task_id, **overrides):
+    trace = {
+        "task_id": task_id,
+        "user_id": "user-a",
+        "created_at": "2026-12-13T10:00:00+00:00",
+        "status": "completed",
+        "cap_usdc": 0.05,
+        "spend_total_usdc": 0.0,
+        "commits": [dict(_TRACEMIRROR_COMMIT_PAYLOAD)],
+        "blocked": [dict(_TRACEMIRROR_BLOCKED)],
+    }
+    trace.update(overrides)
+    return trace
+
+
+def _tracemirror_item(task_id, **overrides):
+    item = {
+        "pk": f"TASK#{task_id}",
+        "sk": "TRACE",
+        "task_id": task_id,
+        "user_id": "user-a",
+        "created_at": "2026-12-13T10:00:00+00:00",
+        "status": "completed",
+        "cap_usdc": Decimal("0.05"),
+        "spend_total_usdc": Decimal("0.02"),
+        "commits": [dict(_TRACEMIRROR_COMMIT_PAYLOAD)],
+        "blocked": [
+            {
+                "blocked": "budget",
+                "tool": "shipping_quotes",
+                "required": Decimal("0.02"),
+                "remaining": Decimal(0),
+            }
+        ],
+    }
+    item.update(overrides)
+    return item
+
+
+class _TraceMirrorTable:
+    """Scripted scan pages; records put_item/scan calls."""
+
+    def __init__(self, pages=None):
+        self.put_calls = []
+        self.scan_calls = []
+        self.pages = list(pages or [])
+
+    def put_item(self, **kwargs):
+        self.put_calls.append(kwargs)
+        return {}
+
+    def scan(self, **kwargs):
+        self.scan_calls.append(kwargs)
+        if self.pages:
+            return self.pages.pop(0)
+        return {"Items": []}
+
+
+class _TraceMirrorLedgerTable(_LedgerCompFake):
+    """Ledger fake plus trace put/scan surface on the same object."""
+
+    def __init__(self):
+        super().__init__()
+        self.put_calls = []
+        self.scan_calls = []
+
+    def put_item(self, **kwargs):
+        self.put_calls.append(kwargs)
+        return {}
+
+    def scan(self, **kwargs):
+        self.scan_calls.append(kwargs)
+        return {"Items": []}
+
+
+class _TraceMirrorExplodingListStore:
+    def __init__(self):
+        self.list_calls = 0
+
+    def record(self, trace):
+        pass
+
+    def list_traces(self, *, user_id, limit):
+        self.list_calls += 1
+        raise RuntimeError("mirror-trace-list-boom-secret")
+
+
+class _TraceMirrorSettlingRunner:
+    """Reserves then settles one 0.02 shipping call (spend = cap - rest)."""
+
+    def __init__(self):
+        self.requests = []
+
+    def run(self, request):
+        self.requests.append(request)
+        core = BudgetGuardCore(request.ledger)
+        reserved = core.reserve_for("shipping_quotes", request.task_id, "tu-ship")
+        assert reserved.get("reserved") is True
+        core.settle_for(
+            "shipping_quotes", request.task_id, "tu-ship", success=True
+        )
+        return TurnOutcome(
+            text="ok",
+            commits=[CHAT_MIRROR_COMMIT],
+            blocked=[dict(CHAT_MIRROR_BLOCKED)],
+        )
+
+
+def test_tracemirror_fingerprint_exact_twelve_hex():
+    for value in ("admin-sub", "user-a", "", "x" * 100):
+        expected = hashlib.sha256(value.encode()).hexdigest()[:12]
+        assert _tracemirror_fingerprint(value) == expected
+        assert len(_tracemirror_fingerprint(value)) == 12
+
+
+def test_tracemirror_log_trace_access_exact_lines(caplog):
+    with caplog.at_level(
+        _tracemirror_logging.INFO, logger="buyer_api.traces"
+    ):
+        _tracemirror_log_access("admin-sub", "user-a", "ok", 3)
+        _tracemirror_log_access("admin-sub", None, "forbidden", 0)
+        _tracemirror_log_access("user-b", "user-c", "failed", 0)
+        _tracemirror_log_access("user-b", "  ", "invalid", 0)
+    records = [r for r in caplog.records if r.name == "buyer_api.traces"]
+    assert [r.getMessage() for r in records] == [
+        (
+            f"trace access actor={_tracemirror_fp('admin-sub')} "
+            f"filter={_tracemirror_fp('user-a')} outcome=ok count=3"
+        ),
+        (
+            f"trace access actor={_tracemirror_fp('admin-sub')} "
+            "filter=none outcome=forbidden count=0"
+        ),
+        (
+            f"trace access actor={_tracemirror_fp('user-b')} "
+            f"filter={_tracemirror_fp('user-c')} outcome=failed count=0"
+        ),
+        (
+            f"trace access actor={_tracemirror_fp('user-b')} "
+            f"filter={_tracemirror_fp('  ')} outcome=invalid count=0"
+        ),
+    ]
+    assert all(r.levelno == _tracemirror_logging.INFO for r in records)
+
+
+def test_tracemirror_log_trace_record_failure_exact_line(caplog):
+    with caplog.at_level(
+        _tracemirror_logging.WARNING, logger="buyer_api.traces"
+    ):
+        _tracemirror_log_failure()
+    records = [r for r in caplog.records if r.name == "buyer_api.traces"]
+    assert [r.getMessage() for r in records] == ["trace record failed"]
+    assert records[0].levelno == _tracemirror_logging.WARNING
+
+
+def test_tracemirror_sort_newest_first_desc_tiebreak_and_defaults():
+    newest = {"task_id": "task-c", "created_at": "2026-12-13T12:00:00+00:00"}
+    tie_b = {"task_id": "task-b", "created_at": "2026-12-13T11:00:00+00:00"}
+    tie_a = {"task_id": "task-a", "created_at": "2026-12-13T11:00:00+00:00"}
+    zero = {"task_id": "0-task", "created_at": "2026-12-13T11:00:00+00:00"}
+    missing_task = {"created_at": "2026-12-13T11:00:00+00:00"}
+    missing_created = {"task_id": "task-z"}
+    shuffled = [missing_created, tie_a, missing_task, newest, zero, tie_b]
+    assert _tracemirror_sort(shuffled) == [
+        newest,
+        tie_b,
+        tie_a,
+        zero,
+        missing_task,
+        missing_created,
+    ]
+    assert _tracemirror_sort([]) == []
+
+
+def test_tracemirror_to_dynamo_numbers_exact_conversions():
+    assert _tracemirror_to_numbers(True) is True
+    assert _tracemirror_to_numbers(False) is False
+    one = _tracemirror_to_numbers(1)
+    assert one == Decimal(1) and isinstance(one, Decimal)
+    assert _tracemirror_to_numbers(0.05) == Decimal("0.05")
+    assert _tracemirror_to_numbers(Decimal("1.5")) == Decimal("1.5")
+    assert _tracemirror_to_numbers("text") == "text"
+    assert _tracemirror_to_numbers(None) is None
+    assert _tracemirror_to_numbers(
+        {"a": [1, True, {"b": 0.5}], "c": "s"}
+    ) == {"a": [Decimal(1), True, {"b": Decimal("0.5")}], "c": "s"}
+
+
+def test_tracemirror_from_dynamo_numbers_float_readback():
+    got = _tracemirror_from_numbers(Decimal("0.05"))
+    assert got == 0.05 and type(got) is float
+    assert _tracemirror_from_numbers(
+        {"a": Decimal(1), "b": [Decimal(2), "s", True, 7]}
+    ) == {"a": 1.0, "b": [2.0, "s", True, 7]}
+    assert type(_tracemirror_from_numbers(7)) is int
+    assert _tracemirror_from_numbers("x") == "x"
+    assert _tracemirror_from_numbers(None) is None
+
+
+def test_tracemirror_scan_page_items_dict_and_non_dict():
+    items = [{"sk": "TRACE"}]
+    assert _tracemirror_scan_items({"Items": items}) is items
+    assert _tracemirror_scan_items({}) == []
+    assert _tracemirror_scan_items({"Items": []}) == []
+    assert _tracemirror_scan_items(None) == []
+    assert _tracemirror_scan_items(items) == []
+    assert _tracemirror_scan_items("Items") == []
+    assert _tracemirror_scan_items(0) == []
+
+
+def test_tracemirror_trace_from_item_filters_and_fields():
+    item = _tracemirror_item("task-1", extra_attr="must-be-stripped")
+    got = _tracemirror_trace_from_item(item, None)
+    assert got == {
+        "task_id": "task-1",
+        "user_id": "user-a",
+        "created_at": "2026-12-13T10:00:00+00:00",
+        "status": "completed",
+        "cap_usdc": 0.05,
+        "spend_total_usdc": 0.02,
+        "commits": [_TRACEMIRROR_COMMIT_PAYLOAD],
+        "blocked": [
+            {
+                "blocked": "budget",
+                "tool": "shipping_quotes",
+                "required": 0.02,
+                "remaining": 0.0,
+            }
+        ],
+    }
+    assert type(got["cap_usdc"]) is float
+    assert type(got["blocked"][0]["required"]) is float
+    assert _tracemirror_trace_from_item({**item, "sk": "LEDGER"}, None) is None
+    no_sk = {k: v for k, v in item.items() if k != "sk"}
+    assert _tracemirror_trace_from_item(no_sk, None) is None
+    assert _tracemirror_trace_from_item(item, "user-b") is None
+    assert _tracemirror_trace_from_item(item, "user-a") == got
+    sparse = {"sk": "TRACE", "task_id": "task-9"}
+    assert _tracemirror_trace_from_item(sparse, None) == {"task_id": "task-9"}
+
+
+def test_tracemirror_dynamo_record_exact_put_item():
+    table = _TraceMirrorTable()
+    store = _TraceMirrorDynamoStore(table)
+    store.record(_tracemirror_trace("task-1", spend_total_usdc=0.02))
+    assert table.put_calls == [
+        {
+            "Item": {
+                "pk": "TASK#task-1",
+                "sk": "TRACE",
+                "task_id": "task-1",
+                "user_id": "user-a",
+                "created_at": "2026-12-13T10:00:00+00:00",
+                "status": "completed",
+                "cap_usdc": Decimal("0.05"),
+                "spend_total_usdc": Decimal("0.02"),
+                "commits": [_TRACEMIRROR_COMMIT_PAYLOAD],
+                "blocked": [
+                    {
+                        "blocked": "budget",
+                        "tool": "shipping_quotes",
+                        "required": Decimal("0.02"),
+                        "remaining": Decimal("0.0"),
+                    }
+                ],
+            }
+        }
+    ]
+
+
+def test_tracemirror_dynamo_record_field_selection_and_bool():
+    table = _TraceMirrorTable()
+    store = _TraceMirrorDynamoStore(table)
+    store.record(
+        {
+            "task_id": "task-2",
+            "status": "ok",
+            "surprise": 5,
+            "blocked": [{"flag": True, "off": False, "n": 1}],
+        }
+    )
+    item = table.put_calls[0]["Item"]
+    assert item == {
+        "pk": "TASK#task-2",
+        "sk": "TRACE",
+        "task_id": "task-2",
+        "status": "ok",
+        "blocked": [{"flag": True, "off": False, "n": Decimal(1)}],
+    }
+    assert item["blocked"][0]["flag"] is True
+    assert item["blocked"][0]["off"] is False
+    assert isinstance(item["blocked"][0]["n"], Decimal)
+
+
+def test_tracemirror_dynamo_list_pagination_filter_sort_float_readback():
+    page1 = {
+        "Items": [
+            _tracemirror_item(
+                "task-old", created_at="2026-12-13T09:00:00+00:00"
+            ),
+            {"pk": "TASK#task-ledger", "sk": "LEDGER", "cap_usdc": Decimal(1)},
+            _tracemirror_item(
+                "task-other-user",
+                user_id="user-b",
+                created_at="2026-12-13T13:00:00+00:00",
+            ),
+        ],
+        "LastEvaluatedKey": {"pk": "TASK#task-old", "sk": "TRACE"},
+    }
+    page2 = {
+        "Items": [
+            _tracemirror_item(
+                "task-new",
+                created_at="2026-12-13T11:00:00+00:00",
+                extra_attr="must-be-stripped",
+            )
+        ]
+    }
+    table = _TraceMirrorTable(pages=[page1, page2])
+    traces = _TraceMirrorDynamoStore(table).list_traces(
+        user_id="user-a", limit=10
+    )
+    assert [t["task_id"] for t in traces] == ["task-new", "task-old"]
+    assert table.scan_calls[0] == {}
+    assert table.scan_calls[1] == {
+        "ExclusiveStartKey": {"pk": "TASK#task-old", "sk": "TRACE"}
+    }
+    newest = traces[0]
+    assert set(newest) == {
+        "task_id",
+        "user_id",
+        "created_at",
+        "status",
+        "cap_usdc",
+        "spend_total_usdc",
+        "commits",
+        "blocked",
+    }
+    assert newest["cap_usdc"] == 0.05 and type(newest["cap_usdc"]) is float
+    assert newest["blocked"][0]["required"] == 0.02
+    assert type(newest["blocked"][0]["required"]) is float
+    assert newest["blocked"][0]["remaining"] == 0.0
+
+
+def test_tracemirror_dynamo_list_truncates_to_limit_after_sort():
+    table = _TraceMirrorTable(
+        pages=[
+            {
+                "Items": [
+                    _tracemirror_item(
+                        "task-1", created_at="2026-12-13T09:00:00+00:00"
+                    ),
+                    _tracemirror_item(
+                        "task-2", created_at="2026-12-13T11:00:00+00:00"
+                    ),
+                    _tracemirror_item(
+                        "task-3", created_at="2026-12-13T10:00:00+00:00"
+                    ),
+                ]
+            }
+        ]
+    )
+    traces = _TraceMirrorDynamoStore(table).list_traces(
+        user_id=None, limit=2
+    )
+    assert [t["task_id"] for t in traces] == ["task-2", "task-3"]
+
+
+def test_tracemirror_dynamo_list_non_dict_and_itemless_responses_stop():
+    for payload in (None, [{"sk": "TRACE"}], "junk", 0, {}):
+        table = _TraceMirrorTable(pages=[payload])
+        traces = _TraceMirrorDynamoStore(table).list_traces(
+            user_id=None, limit=10
+        )
+        assert traces == []
+        assert len(table.scan_calls) == 1
+    # A falsy LastEvaluatedKey stops pagination after the first page.
+    table = _TraceMirrorTable(
+        pages=[
+            {
+                "Items": [_tracemirror_item("task-1")],
+                "LastEvaluatedKey": {},
+            },
+            {"Items": [_tracemirror_item("task-2")]},
+        ]
+    )
+    traces = _TraceMirrorDynamoStore(table).list_traces(
+        user_id=None, limit=10
+    )
+    assert [t["task_id"] for t in traces] == ["task-1"]
+    assert len(table.scan_calls) == 1
+
+
+def test_tracemirror_dynamo_budget_mid_page_stop(monkeypatch):
+    monkeypatch.setattr("buyer_api.traces.MAX_SCAN_ITEMS", 3)
+    items = [
+        _tracemirror_item(
+            f"task-{i}", created_at=f"2026-12-13T1{i}:00:00+00:00"
+        )
+        for i in range(5)
+    ]
+    table = _TraceMirrorTable(
+        pages=[
+            {
+                "Items": items,
+                "LastEvaluatedKey": {"pk": "TASK#task-0", "sk": "TRACE"},
+            },
+            {"Items": [_tracemirror_item("task-later")]},
+        ]
+    )
+    traces = _TraceMirrorDynamoStore(table).list_traces(
+        user_id=None, limit=10
+    )
+    assert len(table.scan_calls) == 1
+    assert {t["task_id"] for t in traces} == {"task-0", "task-1", "task-2"}
+
+
+def test_tracemirror_dynamo_budget_counts_non_trace_items(monkeypatch):
+    monkeypatch.setattr("buyer_api.traces.MAX_SCAN_ITEMS", 3)
+    table = _TraceMirrorTable(
+        pages=[
+            {
+                "Items": [
+                    {"pk": "TASK#ledger", "sk": "LEDGER"},
+                    _tracemirror_item("task-1"),
+                    _tracemirror_item("task-2"),
+                    _tracemirror_item("task-3"),
+                ]
+            }
+        ]
+    )
+    traces = _TraceMirrorDynamoStore(table).list_traces(
+        user_id=None, limit=10
+    )
+    assert {t["task_id"] for t in traces} == {"task-1", "task-2"}
+
+
+def test_tracemirror_dynamo_budget_spans_pages(monkeypatch):
+    monkeypatch.setattr("buyer_api.traces.MAX_SCAN_ITEMS", 4)
+    lek = {"pk": "TASK#task-1", "sk": "TRACE"}
+    table = _TraceMirrorTable(
+        pages=[
+            {
+                "Items": [
+                    _tracemirror_item("task-1"),
+                    _tracemirror_item("task-2"),
+                ],
+                "LastEvaluatedKey": lek,
+            },
+            {
+                "Items": [
+                    _tracemirror_item("task-3"),
+                    _tracemirror_item("task-4"),
+                    _tracemirror_item("task-5"),
+                ],
+                "LastEvaluatedKey": lek,
+            },
+            {"Items": [_tracemirror_item("task-6")]},
+        ]
+    )
+    traces = _TraceMirrorDynamoStore(table).list_traces(
+        user_id=None, limit=10
+    )
+    assert len(table.scan_calls) == 2
+    assert {t["task_id"] for t in traces} == {
+        "task-1",
+        "task-2",
+        "task-3",
+        "task-4",
+    }
+
+
+def test_tracemirror_dynamo_budget_constant_is_10000():
+    assert _TRACEMIRROR_MAX_SCAN_ITEMS == 10_000
+
+
+def test_tracemirror_dynamo_list_missing_fields_sort_defaults():
+    when = "2026-12-13T10:00:00+00:00"
+    with_task = _tracemirror_item("0-task", created_at=when)
+    without_task = {
+        k: v for k, v in _tracemirror_item("task-x").items() if k != "task_id"
+    }
+    without_task["created_at"] = when
+    without_created = {
+        k: v
+        for k, v in _tracemirror_item("task-c").items()
+        if k != "created_at"
+    }
+    table = _TraceMirrorTable(
+        pages=[{"Items": [without_created, without_task, with_task]}]
+    )
+    traces = _TraceMirrorDynamoStore(table).list_traces(
+        user_id=None, limit=10
+    )
+    assert [t.get("task_id") for t in traces] == ["0-task", None, "task-c"]
+
+
+def test_tracemirror_inmemory_ordering_filter_truncate_copy_isolation():
+    store = _TraceMirrorMemoryStore()
+    store.record(
+        _tracemirror_trace("task-b", created_at="2026-12-13T10:00:00+00:00")
+    )
+    store.record(
+        _tracemirror_trace("task-a", created_at="2026-12-13T10:00:00+00:00")
+    )
+    store.record(
+        _tracemirror_trace(
+            "task-c",
+            user_id="user-b",
+            created_at="2026-12-13T12:00:00+00:00",
+        )
+    )
+    store.record(
+        _tracemirror_trace("task-d", created_at="2026-12-13T11:00:00+00:00")
+    )
+    all_traces = store.list_traces(user_id=None, limit=10)
+    assert [t["task_id"] for t in all_traces] == [
+        "task-c",
+        "task-d",
+        "task-b",
+        "task-a",
+    ]
+    filtered = store.list_traces(user_id="user-a", limit=10)
+    assert [t["task_id"] for t in filtered] == ["task-d", "task-b", "task-a"]
+    assert store.list_traces(user_id="user-a2", limit=10) == []
+    assert store.list_traces(user_id="user-", limit=10) == []
+    truncated = store.list_traces(user_id=None, limit=2)
+    assert [t["task_id"] for t in truncated] == ["task-c", "task-d"]
+    assert store.list_traces(user_id="nobody", limit=10) == []
+    # Overwrite on the same task_id replaces the stored record.
+    store.record(_tracemirror_trace("task-a", status="clarification"))
+    traces = store.list_traces(user_id="user-a", limit=10)
+    assert [t["task_id"] for t in traces].count("task-a") == 1
+    assert next(t for t in traces if t["task_id"] == "task-a")[
+        "status"
+    ] == "clarification"
+    # Deep-copy isolation on record: later mutation of the caller's dict
+    # (top level and nested) never leaks into the store.
+    original = _tracemirror_trace("task-copy", user_id="copy-user")
+    store.record(original)
+    original["status"] = "mutated-after-record"
+    original["commits"].append({"store": "evil"})
+    listed = store.list_traces(user_id="copy-user", limit=10)
+    assert len(listed) == 1
+    assert listed[0]["status"] == "completed"
+    assert listed[0]["commits"] == [_TRACEMIRROR_COMMIT_PAYLOAD]
+    # Deep-copy isolation on list: mutating a returned trace never leaks.
+    listed[0]["status"] = "mutated-after-list"
+    listed[0]["commits"].append({"store": "evil-2"})
+    relisted = store.list_traces(user_id="copy-user", limit=10)
+    assert relisted[0]["status"] == "completed"
+    assert relisted[0]["commits"] == [_TRACEMIRROR_COMMIT_PAYLOAD]
+
+
+def test_tracemirror_chat_recorded_trace_spend_and_no_text():
+    stack = chatmirror_stack(runner=_TraceMirrorSettlingRunner())
+    response = stack.client.post(
+        "/chat",
+        json={"message": "secret user message"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert response.status_code == 200, response.text
+    assert stack.trace_store.record_calls == 1
+    trace = stack.trace_store.recorded[0]
+    assert set(trace) == {
+        "task_id",
+        "user_id",
+        "created_at",
+        "status",
+        "cap_usdc",
+        "spend_total_usdc",
+        "commits",
+        "blocked",
+    }
+    assert trace["task_id"] == response.json()["task_id"]
+    assert trace["user_id"] == "user-a"
+    assert trace["status"] == "completed"
+    assert trace["cap_usdc"] == 0.05
+    assert trace["spend_total_usdc"] == pytest.approx(0.02)
+    assert trace["commits"] == [_TRACEMIRROR_COMMIT_PAYLOAD]
+    assert trace["blocked"] == [CHAT_MIRROR_BLOCKED]
+    assert "message" not in trace and "text" not in trace
+    assert "secret user message" not in repr(trace)
+    assert trace["created_at"]
+
+
+def test_tracemirror_chat_exploding_record_exact_warning(caplog):
+    stack = chatmirror_stack(
+        trace_store=ChatMirrorExplodingRecordStore()
+    )
+    with caplog.at_level(
+        _tracemirror_logging.WARNING, logger="buyer_api.traces"
+    ):
+        response = stack.client.post(
+            "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"]["text"] == "ok"
+    records = [r for r in caplog.records if r.name == "buyer_api.traces"]
+    assert [r.getMessage() for r in records] == ["trace record failed"]
+    assert "mirror-record-boom-secret" not in caplog.text
+    assert "user-a" not in caplog.text
+
+
+def test_tracemirror_endpoint_limit_bounds_blank_and_ordering():
+    stack = chatmirror_stack()
+    for task_id in ("task-1", "task-2", "task-3"):
+        stack.trace_store.record(_tracemirror_trace(task_id))
+    one = stack.client.get(
+        "/admin/traces", params={"limit": 1}, headers=CHAT_MIRROR_AUTH_ADMIN
+    )
+    assert one.status_code == 200, one.text
+    assert one.json()["count"] == 1 and one.json()["limit"] == 1
+    hundred = stack.client.get(
+        "/admin/traces",
+        params={"limit": 100},
+        headers=CHAT_MIRROR_AUTH_ADMIN,
+    )
+    assert hundred.status_code == 200, hundred.text
+    assert hundred.json()["count"] == 3 and hundred.json()["limit"] == 100
+    reads_before = stack.trace_store.list_calls
+    for bad in ("0", "101", "abc"):
+        rejected = stack.client.get(
+            "/admin/traces",
+            params={"limit": bad},
+            headers=CHAT_MIRROR_AUTH_ADMIN,
+        )
+        assert rejected.status_code == 422, bad
+    for blank in ("", "   ", "\t"):
+        rejected = stack.client.get(
+            "/admin/traces",
+            params={"user_id": blank},
+            headers=CHAT_MIRROR_AUTH_ADMIN,
+        )
+        assert rejected.status_code == 422, repr(blank)
+    # The handler-side 403 still precedes the blank-user_id 422.
+    forbidden = stack.client.get(
+        "/admin/traces",
+        params={"user_id": "  "},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert forbidden.status_code == 403
+    assert stack.trace_store.list_calls == reads_before
+
+
+def test_tracemirror_endpoint_exploding_list_500_exact_audit(caplog):
+    stack = chatmirror_stack(trace_store=_TraceMirrorExplodingListStore())
+    with caplog.at_level(
+        _tracemirror_logging.INFO, logger="buyer_api.traces"
+    ):
+        response = stack.client.get(
+            "/admin/traces", headers=CHAT_MIRROR_AUTH_ADMIN
+        )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Trace service unavailable"}
+    assert "mirror-trace-list-boom-secret" not in response.text
+    records = [r for r in caplog.records if r.name == "buyer_api.traces"]
+    assert [r.getMessage() for r in records] == [
+        (f"trace access actor={_tracemirror_fp('admin-sub')} "
+        "filter=none outcome=failed count=0")
+    ]
+    assert "admin-sub" not in caplog.text
+
+
+def test_tracemirror_endpoint_audit_exact_lines(caplog):
+    stack = chatmirror_stack()
+    stack.trace_store.record(_tracemirror_trace("task-1"))
+    with caplog.at_level(
+        _tracemirror_logging.INFO, logger="buyer_api.traces"
+    ):
+        forbidden = stack.client.get(
+            "/admin/traces", headers=CHAT_MIRROR_AUTH_A
+        )
+        invalid = stack.client.get(
+            "/admin/traces",
+            params={"user_id": "  "},
+            headers=CHAT_MIRROR_AUTH_ADMIN,
+        )
+        ok = stack.client.get(
+            "/admin/traces",
+            params={"user_id": "user-a"},
+            headers=CHAT_MIRROR_AUTH_ADMIN,
+        )
+    assert forbidden.status_code == 403
+    assert invalid.status_code == 422
+    assert ok.status_code == 200, ok.text
+    records = [r for r in caplog.records if r.name == "buyer_api.traces"]
+    assert [r.getMessage() for r in records] == [
+        (f"trace access actor={_tracemirror_fp('user-a')} "
+        "filter=none outcome=forbidden count=0"),
+        (f"trace access actor={_tracemirror_fp('admin-sub')} "
+        f"filter={_tracemirror_fp('  ')} outcome=invalid count=0"),
+        (f"trace access actor={_tracemirror_fp('admin-sub')} "
+        f"filter={_tracemirror_fp('user-a')} outcome=ok count=1"),
+    ]
+    assert "admin-sub" not in caplog.text
+    assert "user-a" not in caplog.text.replace(
+        _tracemirror_fp("user-a"), ""
+    )
+
+
+def test_tracemirror_resolve_ledger_dynamo_client_passthrough():
+    fake = _LedgerCompFake()
+    resolved = _ledger_comp_resolve(
+        dynamo_client=fake, environ={"LEDGER_BACKEND": "dynamo"}
+    )
+    assert isinstance(resolved, _LedgerCompDynamoLedger)
+    assert resolved._table is fake
+
+
+def test_tracemirror_ledger_backend_resolution_and_errors():
+    env = {"LEDGER_BACKEND": "dynamo"}
+    got_env, backend = _tracemirror_ledger_backend(env)
+    assert got_env is env
+    assert backend == "dynamo"
+    assert _tracemirror_ledger_backend({})[1] == "memory"
+    assert _tracemirror_ledger_backend({"LEDGER_BACKEND": ""})[1] == "memory"
+    assert _tracemirror_ledger_backend({"LEDGER_BACKEND": "memory"})[1] == (
+        "memory"
+    )
+    with pytest.raises(ValueError) as excinfo:
+        _tracemirror_ledger_backend({"LEDGER_BACKEND": "postgres"})
+    assert str(excinfo.value) == (
+        "unknown LEDGER_BACKEND 'postgres': expected 'memory' or 'dynamo'"
+    )
+
+
+def test_tracemirror_resolve_ledger_and_table_shapes():
+    stub = ChatMirrorLedger()
+    resolved, table = _tracemirror_resolve_ledger_and_table(stub)
+    assert resolved is stub and table is None
+    resolved, table = _tracemirror_resolve_ledger_and_table(
+        environ={"LEDGER_BACKEND": "memory"}
+    )
+    assert isinstance(resolved, _LedgerCompInMemoryLedger)
+    assert table is None
+    fake = _LedgerCompFake()
+    resolved, table = _tracemirror_resolve_ledger_and_table(
+        dynamo_client=fake, environ={"LEDGER_BACKEND": "dynamo"}
+    )
+    assert isinstance(resolved, _LedgerCompDynamoLedger)
+    assert table is fake and resolved._table is fake
+
+
+def test_tracemirror_resolve_trace_store_precedence(monkeypatch):
+    monkeypatch.delenv("LEDGER_BACKEND", raising=False)
+    sentinel = object()
+    assert (
+        _tracemirror_resolve_trace_store(
+            sentinel, environ={"LEDGER_BACKEND": "dynamo"}
+        )
+        is sentinel
+    )
+    # An injected ledger keeps traces in-memory even under a dynamo env.
+    memory_store = _tracemirror_resolve_trace_store(
+        ledger=object(),
+        environ={"LEDGER_BACKEND": "dynamo"},
+        dynamo_client=_TraceMirrorTable(),
+    )
+    assert isinstance(memory_store, _TraceMirrorMemoryStore)
+    # The passed environ is honoured (os.environ stays unset here).
+    table = _TraceMirrorTable()
+    dynamo_store = _tracemirror_resolve_trace_store(
+        environ={"LEDGER_BACKEND": "dynamo"}, table=table
+    )
+    assert isinstance(dynamo_store, _TraceMirrorDynamoStore)
+    assert dynamo_store._table is table
+    with pytest.raises(ValueError) as excinfo:
+        _tracemirror_resolve_trace_store(
+            environ={"LEDGER_BACKEND": "postgres"}
+        )
+    assert str(excinfo.value) == (
+        "unknown LEDGER_BACKEND 'postgres': expected 'memory' or 'dynamo'"
+    )
+    # The memory backend precedes the shared-table branch.
+    assert isinstance(
+        _tracemirror_resolve_trace_store(
+            environ={"LEDGER_BACKEND": "memory"}, table=table
+        ),
+        _TraceMirrorMemoryStore,
+    )
+    # A given table wins over the dynamo client factory branch.
+    other = _TraceMirrorTable()
+    shared = _tracemirror_resolve_trace_store(
+        environ={"LEDGER_BACKEND": "dynamo"},
+        table=table,
+        dynamo_client=other,
+    )
+    assert shared._table is table
+    # Without a table, the injected dynamo client becomes the store table.
+    fallback = _tracemirror_resolve_trace_store(
+        environ={"LEDGER_BACKEND": "dynamo"}, dynamo_client=other
+    )
+    assert isinstance(fallback, _TraceMirrorDynamoStore)
+    assert fallback._table is other
+    # Defaults: no injection and no env means in-memory.
+    assert isinstance(
+        _tracemirror_resolve_trace_store(), _TraceMirrorMemoryStore
+    )
+
+
+def test_tracemirror_create_app_injected_ledger_keeps_traces_in_memory(
+    monkeypatch,
+):
+    monkeypatch.setenv("LEDGER_BACKEND", "dynamo")
+    table = _TraceMirrorTable()
+    app = buyer_create_app(
+        verify_fn=chatmirror_verify,
+        ledger=ChatMirrorLedger(),
+        dynamo_client=table,
+        turn_runner=ChatMirrorRunner(),
+    )
+    client = TestClient(app, raise_server_exceptions=False)
+    posted = client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert posted.status_code == 200, posted.text
+    # Traces stay in-memory: nothing is written to the dynamo table.
+    assert table.put_calls == []
+    listed = client.get(
+        "/admin/traces", headers=CHAT_MIRROR_AUTH_ADMIN
+    )
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["count"] == 1
+    assert listed.json()["traces"][0]["task_id"] == posted.json()["task_id"]
+
+
+def test_tracemirror_create_app_dynamo_single_table_factory_call(
+    monkeypatch,
+):
+    monkeypatch.setenv("LEDGER_BACKEND", "dynamo")
+    table = _TraceMirrorLedgerTable()
+    calls = []
+
+    def counting_table(env, dynamo_client):
+        get = getattr(env, "get", None)
+        calls.append(get("LEDGER_BACKEND") if get is not None else None)
+        return table
+
+    monkeypatch.setattr(
+        _tracemirror_main, "_task_ledger_table", counting_table
+    )
+    app = buyer_create_app(
+        verify_fn=chatmirror_verify,
+        turn_runner=ChatMirrorRunner(),
+    )
+    client = TestClient(app, raise_server_exceptions=False)
+    posted = client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert posted.status_code == 200, posted.text
+    # The ledger's already-resolved Table is reused for traces: exactly
+    # one factory call at build time (Plan 59 single-factory invariant).
+    assert calls == ["dynamo"]
+    assert [call["Item"]["sk"] for call in table.put_calls] == ["TRACE"]
+    assert table.put_calls[0]["Item"]["pk"].startswith("TASK#")
