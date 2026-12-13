@@ -1,10 +1,15 @@
-// Buyer API client (Plan 30 §4): browser fetch only, the two §1 endpoints
-// (POST /chat, PUT /settings), typed ApiError mapping per §1.4. Components
-// never see raw Response objects. axios stays declared-but-unused (Plan 30 R4).
+// Buyer API client (Plan 30 §4, Plan 55 §D5.1): browser fetch only, the
+// §1 endpoints (POST /chat, PUT /settings) plus POST /admin/invites,
+// typed ApiError mapping per §1.4. Components never see raw Response
+// objects. The bearer token is the Cognito ID token from the auth layer
+// (lib/auth.ts), held in memory by App.
 
+import { appConfig } from "./lib/app-config";
 import type {
   ChatRequest,
   ChatResponse,
+  InviteRequest,
+  InviteResponse,
   SettingsPatch,
   SettingsPayload,
 } from "./types";
@@ -24,17 +29,12 @@ export class ApiError extends Error {
   }
 }
 
-interface ImportMetaWithEnv {
-  env?: Record<string, string | undefined>;
-}
-
-const meta = import.meta as unknown as ImportMetaWithEnv;
-
-// §4 resolution: VITE_BUYER_API_BASE_URL verbatim if set, else same-origin
-// "/buyer-api" (Vite proxy in dev/preview). Trailing slashes are stripped so
-// "/chat" and "/settings" join cleanly; an empty value falls back to default.
+// §4 resolution (Plan 55 §D3): runtime config (window.__APP_CONFIG__ via
+// appConfig) wins, build-time env is the dev fallback inside appConfig;
+// unset falls back to same-origin "/buyer-api" (Vite proxy in
+// dev/preview). Trailing slashes are stripped so paths join cleanly.
 const BASE_URL =
-  (meta.env?.VITE_BUYER_API_BASE_URL ?? "/buyer-api").replace(/\/+$/, "") ||
+  (appConfig.buyerApiBaseUrl ?? "/buyer-api").replace(/\/+$/, "") ||
   "/buyer-api";
 
 function authHeaders(token: string): Record<string, string> {
@@ -136,6 +136,18 @@ export function saveSettings(
   return requestJson<SettingsPayload>(
     "/settings",
     { method: "PUT", body: JSON.stringify(patch) },
+    token,
+  );
+}
+
+/** POST /admin/invites — admin-group enforced server-side (§D5.1). */
+export function createInvite(
+  token: string,
+  request: InviteRequest,
+): Promise<InviteResponse> {
+  return requestJson<InviteResponse>(
+    "/admin/invites",
+    { method: "POST", body: JSON.stringify(request) },
     token,
   );
 }

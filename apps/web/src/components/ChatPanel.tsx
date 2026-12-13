@@ -1,8 +1,10 @@
-// Chat panel (Plan 30 §2.1): transcript, composer, in-memory session list.
-// Conversation state lives in App; this panel sends through callbacks.
+// Chat panel (Plan 30 §2.1, Plan 55 slice B polish): transcript,
+// textarea composer (Enter submits, Shift+Enter newline), in-memory
+// session list. Conversation state lives in App; this panel sends
+// through callbacks. Model/user text stays plain-text-safe.
 
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import type { ChatResponse } from "../types";
 import TurnOutcomeView from "./TurnOutcomeView";
 
@@ -52,7 +54,7 @@ interface ChatPanelProps {
 export default function ChatPanel(props: ChatPanelProps) {
   const { conversations, activeConversation, sending } = props;
   const [draft, setDraft] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -64,8 +66,7 @@ export default function ChatPanel(props: ChatPanelProps) {
     }
   }, [sending]);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitDraft = () => {
     const message = draft.trim();
     if (!message || sending) {
       return;
@@ -73,6 +74,18 @@ export default function ChatPanel(props: ChatPanelProps) {
     props.onSend(message);
     setDraft("");
     inputRef.current?.focus();
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    submitDraft();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      submitDraft();
+    }
   };
 
   return (
@@ -103,6 +116,9 @@ export default function ChatPanel(props: ChatPanelProps) {
 
         <div style={{ flex: 1 }}>
           <div aria-live="polite">
+            {activeConversation.turns.length === 0 ? (
+              <p>Envie uma mensagem para começar.</p>
+            ) : null}
             {activeConversation.turns.map((turn) => (
               <div
                 key={turn.id}
@@ -127,14 +143,17 @@ export default function ChatPanel(props: ChatPanelProps) {
             ))}
           </div>
 
+          {sending ? <p aria-live="polite">Pensando…</p> : null}
+
           <form onSubmit={handleSubmit}>
             <label htmlFor="chat-message">Mensagem</label>{" "}
-            <input
+            <textarea
               id="chat-message"
               ref={inputRef}
-              type="text"
+              rows={3}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={handleKeyDown}
               disabled={sending}
             />{" "}
             <button

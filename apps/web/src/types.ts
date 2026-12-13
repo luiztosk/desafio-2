@@ -63,3 +63,16 @@ export interface SettingsPatch {
   customer_profile?: Record<string, unknown>;
   per_turn_spending_usdc?: number;
 }
+
+/** POST /admin/invites request body (Plan 55 §D5.1). */
+export interface InviteRequest {
+  email: string;
+  admin: boolean;
+}
+
+/** POST /admin/invites response body (Plan 55 §D5.1). */
+export interface InviteResponse {
+  status: string;
+  email: string;
+  admin: boolean;
+}
