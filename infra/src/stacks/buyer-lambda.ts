@@ -45,6 +45,20 @@ export class BuyerLambdaStack extends Stack {
     );
     props.sellerAddressSecret.grantRead(role);
 
+    // Admin invites (Plan 55 §D5.2): exactly the three Cognito admin
+    // actions on the pool ARN on the shared buyer-payment role (same
+    // cross-stack pattern as the secret grant above; no AdminGetUser).
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'cognito-idp:AdminCreateUser',
+          'cognito-idp:AdminAddUserToGroup',
+          'cognito-idp:AdminResetUserPassword',
+        ],
+        resources: [props.cognitoStack.userPool.userPoolArn],
+      }),
+    );
+
     this.lambdaFunction = new lambda.Function(this, 'Function', {
       // Lib 2.279.0: see seller-lambda.ts — AssetImageCode is the
       // Code-subclass factory (DockerImageCode serves
@@ -107,6 +121,17 @@ export class BuyerLambdaStack extends Stack {
       routeKey: apigwv2.HttpRouteKey.with(
         '/settings',
         apigwv2.HttpMethod.PUT,
+      ),
+      integration,
+      authorizer: this.authorizer,
+    });
+    // Admin invites (Plan 55 §D5.1): same JWT authorizer, audience
+    // unchanged; admin-group enforcement lives in the buyer app.
+    new apigwv2.HttpRoute(this, 'InvitesRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/admin/invites',
+        apigwv2.HttpMethod.POST,
       ),
       integration,
       authorizer: this.authorizer,

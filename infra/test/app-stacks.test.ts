@@ -274,14 +274,18 @@ describe('buyer-api stack (D6.3)', () => {
     );
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
-    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 2);
+    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 3);
   });
 
-  it('exposes exactly POST /chat and PUT /settings, no /tasks anywhere', () => {
+  it('exposes exactly POST /admin/invites, POST /chat and PUT /settings, no /tasks anywhere', () => {
     const routeKeys = resourcesOfType(template, 'AWS::ApiGatewayV2::Route')
       .map(([, r]) => r.Properties?.RouteKey)
       .sort();
-    assert.deepEqual(routeKeys, ['POST /chat', 'PUT /settings']);
+    assert.deepEqual(routeKeys, [
+      'POST /admin/invites',
+      'POST /chat',
+      'PUT /settings',
+    ]);
     assert.equal(JSON.stringify(template).includes('/tasks'), false);
   });
 

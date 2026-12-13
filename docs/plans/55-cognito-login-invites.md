@@ -642,3 +642,33 @@ loops: 0
 pending: slices A/B may start post-freeze (parallel, path-disjoint; deploy A→B); P0-0 operator pin-test before slice-A deploy; Plan 54 lands via PR #45 independently
 risks: R1–R6 (§7); headline: token type is the load-bearing decision — ID token is forced by the groups claim + pinned jwtAudience, access token cannot carry admin enforcement
 ```
+
+## 11. Slice A outcome (2026-12-13, appended by gauntlet_main)
+
+Slice A (backend + infra + scripts) implemented under human authorization
+2026-12-13 on branch `slice/cognito-login-backend`; delivered as a PR to
+`main` (no merge, no deploy by the slice session). `features/008-…` was
+written verbatim from §4 before coding (ACC-072…078; unbound in
+`features/conftest.py`, so scenarios collect as explicit skips — backend
+legs are proven by pytest at the public endpoint, per §5). Zero-delta on
+ACC-001…071: the only existing-binding change is the §D2-mandated test
+fixture churn (`token_use: "id"` in `features/steps/buyer_steps.py`
+`CHAT_TOKENS` and allowed test mirrors). Decisions recorded during the
+slice: seam `None`/faults fail closed with the spec'd generic **500**
+(not 503); `MessageAction` omitted from `AdminCreateUser` (the boto3 enum
+is `RESEND`/`SUPPRESS` only — the frozen §D4/§D5.1 call shape omits it and
+the default sends the invite); no `signInAliases` (username **is** the
+email, per §D4.1); strict body `extra="forbid"` (non-admin + extra keys
+gets FastAPI 422 before the handler 403). Gauntlet: coder → cleaner
+(1-line docstring) → architect PASS (deps 4 contracts KEPT) → hardender
+→ QA PASS for slice-A scope. Loops: 1 (equivalent-mutant cause, resolved
+by a 2-line behavior-preserving `invites.py` restructure). Final gates
+(run by the principal, verbatim summary): all six PASS — test, lint,
+complexity, deps, duplication, mutation (`survived=0 unchecked=0`).
+Infra `npm test`: 73 passed. ACC-076/077 remain slice-B/operator legs;
+ACC-078 proven as the zero-delta guard (seller surface untouched). No
+live AWS/Cognito calls were made by any gate. **Deploy remains a
+coordinator/human step**: P0-0 operator pin-test (§D2) before the
+slice-A deploy, then update-on-top deploys (never destroy) — see the
+slice handoff/PR for exact commands. KmsStack has no changes in this
+slice (deploying it would be a no-op).

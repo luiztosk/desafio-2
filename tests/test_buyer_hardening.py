@@ -31,16 +31,27 @@ from buyer_api import hooks as hooks_module
 from buyer_api import signer as signer_module
 from buyer_api.agent import invocation_state_for
 from buyer_api.hooks import TOOL_PRICES_USDC, BudgetGuardCore
+from buyer_api.invites import (
+    ADMIN_GROUP,
+    InviteInvalidParameter,
+    email_fingerprint,
+    is_valid_invite_email,
+    log_invite_attempt,
+)
 from buyer_api.main import (
     ChatRequest,
+    InviteRequest,
     SettingsRequest,
     _chat_response,
     _commit_payload,
+    _invite_response,
+    _is_admin_claims,
     _merged_settings,
     _present_or,
     _release_unsettled,
     _require_sub,
     _resolve_session,
+    _run_invite,
     _settings_payload,
     _settings_snapshot,
     _unsettled_parts,
@@ -1657,14 +1668,14 @@ def test_authorizer_success_returns_claims_and_passes_token():
 
     def verify(token):
         seen.append(token)
-        return {"sub": "user-1", "email": "a@example.com"}
+        return {"sub": "user-1", "email": "a@example.com", "token_use": "id"}
 
     authorizer = CognitoAuthorizer("pool-1", "eu-west-1", "client-1", verify_fn=verify)
     assert authorizer.user_pool_id == "pool-1"
     assert authorizer.region == "eu-west-1"
     assert authorizer.app_client_id == "client-1"
     claims = authorizer(credentials=_credentials("tok-123"))
-    assert claims == {"sub": "user-1", "email": "a@example.com"}
+    assert claims == {"sub": "user-1", "email": "a@example.com", "token_use": "id"}
     assert seen == ["tok-123"]
 
 
@@ -2254,10 +2265,10 @@ def test_dict_json_body_broken_json_is_none():
 # ---------------------------------------------------------------------------
 
 CHAT_MIRROR_TOKENS = {
-    "chatmirror-token-a": {"sub": "user-a"},
-    "chatmirror-token-b": {"sub": "user-b"},
-    "chatmirror-token-nosub": {"email": "a@example.com"},
-    "chatmirror-token-empty-sub": {"sub": ""},
+    "chatmirror-token-a": {"sub": "user-a", "token_use": "id"},
+    "chatmirror-token-b": {"sub": "user-b", "token_use": "id"},
+    "chatmirror-token-nosub": {"email": "a@example.com", "token_use": "id"},
+    "chatmirror-token-empty-sub": {"sub": "", "token_use": "id"},
 }
 CHAT_MIRROR_AUTH_A = {"Authorization": "Bearer chatmirror-token-a"}
 CHAT_MIRROR_AUTH_B = {"Authorization": "Bearer chatmirror-token-b"}
@@ -3462,8 +3473,8 @@ def test_chatmirror_create_app_authorizer_wiring_empty_pool_strings():
             call = dependency.call
             if type(call).__name__ == "CognitoAuthorizer":
                 authorizers[route.path] = call
-    assert set(authorizers) == {"/chat", "/settings"}
-    for path in ("/chat", "/settings"):
+    assert set(authorizers) == {"/chat", "/settings", "/admin/invites"}
+    for path in ("/chat", "/settings", "/admin/invites"):
         authorizer = authorizers[path]
         assert authorizer.user_pool_id == ""
         assert isinstance(authorizer.user_pool_id, str)
@@ -4400,7 +4411,7 @@ def test_ledger_composition_unknown_backend_raises_from_create_app(monkeypatch):
     runner = _LedgerCompRunner()
     with pytest.raises(ValueError) as excinfo:
         buyer_create_app(
-            verify_fn=lambda token: {"sub": "user-a"}, turn_runner=runner
+            verify_fn=lambda token: {"sub": "user-a", "token_use": "id"}, turn_runner=runner
         )
     assert str(excinfo.value) == (
         "unknown LEDGER_BACKEND 'postgres': expected 'memory' or 'dynamo'"
@@ -4436,7 +4447,7 @@ def test_ledger_composition_dynamo_via_create_app_and_fake(monkeypatch):
     fake = _LedgerCompFake()
     runner = _LedgerCompRunner()
     app = buyer_create_app(
-        verify_fn=lambda token: {"sub": "user-a"},
+        verify_fn=lambda token: {"sub": "user-a", "token_use": "id"},
         turn_runner=runner,
         dynamo_client=fake,
     )
@@ -4509,7 +4520,7 @@ def test_ledger_composition_factory_raising_no_fallback(monkeypatch):
     runner = _LedgerCompRunner()
     with pytest.raises(RuntimeError, match="factory boom"):
         buyer_create_app(
-            verify_fn=lambda token: {"sub": "user-a"}, turn_runner=runner
+            verify_fn=lambda token: {"sub": "user-a", "token_use": "id"}, turn_runner=runner
         )
     assert runner.requests == []
 
@@ -4603,3 +4614,519 @@ def test_build_header_accepted_carries_expected_extra_and_asset():
     assert decoded.accepted.asset == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     assert decoded.accepted.extra == {"name": "USDC", "version": "2"}
     assert decoded.accepted.extra == signer_module.EXPECTED_EXTRA
+
+
+# ---------------------------------------------------------------------------
+# Root mirror: admin invites + token_use pin (Plan 55 D2/D5.1)
+#
+# The mutmut sandbox copies only root ``tests/`` (plus ``src/``), so the
+# killing predicates for ``buyer_api.invites``, the ``token_use`` pin in
+# ``buyer_api.auth``, and the invite helpers/endpoint in
+# ``buyer_api.main`` live here over the same seams as
+# ``apps/buyer-api/tests/test_admin_invites.py`` (fake ``verify_fn`` token
+# map + recording ``CognitoAdmin`` double). No AWS/Cognito is contacted.
+# ---------------------------------------------------------------------------
+
+INVITE_MIRROR_EMAIL = "invitee@example.com"
+INVITE_MIRROR_TOKENS = {
+    "invitemirror-admin-token": {
+        "sub": "admin-sub",
+        "token_use": "id",
+        "cognito:groups": ["Admins"],
+    },
+    "invitemirror-user-token": {"sub": "user-sub", "token_use": "id"},
+    "invitemirror-access-admin-token": {
+        "sub": "admin-sub",
+        "token_use": "access",
+        "cognito:groups": ["Admins"],
+    },
+    "invitemirror-nosub-admin-token": {
+        "token_use": "id",
+        "cognito:groups": ["Admins"],
+    },
+    "invitemirror-group-string-token": {
+        "sub": "user-sub",
+        "token_use": "id",
+        "cognito:groups": "Admins",
+    },
+}
+INVITE_MIRROR_ADMIN_AUTH = {"Authorization": "Bearer invitemirror-admin-token"}
+INVITE_MIRROR_USER_AUTH = {"Authorization": "Bearer invitemirror-user-token"}
+
+
+def invitemirror_verify(token):
+    if token not in INVITE_MIRROR_TOKENS:
+        raise ValueError("invalid token")
+    return dict(INVITE_MIRROR_TOKENS[token])
+
+
+class InviteMirrorSeam:
+    """Recording ``CognitoAdmin`` double with scriptable faults."""
+
+    def __init__(self, create_result="created", create_error=None,
+                 reset_error=None, group_error=None):
+        self.create_result = create_result
+        self.create_error = create_error
+        self.reset_error = reset_error
+        self.group_error = group_error
+        self.calls = []
+
+    def create_user(self, email):
+        self.calls.append(("create_user", email))
+        if self.create_error is not None:
+            raise self.create_error
+        return self.create_result
+
+    def reset_password(self, email):
+        self.calls.append(("reset_password", email))
+        if self.reset_error is not None:
+            raise self.reset_error
+
+    def add_to_group(self, email, group):
+        self.calls.append(("add_to_group", email, group))
+        if self.group_error is not None:
+            raise self.group_error
+
+
+def invitemirror_client(seam=...):
+    seam = InviteMirrorSeam() if seam is ... else seam
+    app = buyer_create_app(
+        verify_fn=invitemirror_verify,
+        turn_runner=ChatMirrorRunner(),
+        cognito_admin=seam,
+    )
+    return TestClient(app, raise_server_exceptions=False), seam
+
+
+def _body(response):
+    return json.loads(response.body)
+
+
+# --- auth: token_use pin (Plan 55 D2) -----------------------------------------
+@pytest.mark.parametrize(
+    "token_use", ["access", "refresh", "ID", "id ", "", None],
+)
+def test_invitemirror_authorizer_rejects_non_id_token_use(token_use):
+    from buyer_api.auth import CognitoAuthorizer
+
+    claims = {"sub": "user-1", "token_use": token_use}
+    authorizer = CognitoAuthorizer("p", "r", "c", verify_fn=lambda token: dict(claims))
+    with pytest.raises(HTTPException) as excinfo:
+        authorizer(credentials=_credentials("tok"))
+    assert excinfo.value.status_code == 401
+    assert excinfo.value.detail == "Invalid token"
+    assert excinfo.value.headers == {"WWW-Authenticate": "Bearer"}
+
+
+def test_invitemirror_authorizer_missing_token_use_is_401_id_passes():
+    from buyer_api.auth import CognitoAuthorizer
+
+    missing = CognitoAuthorizer(
+        "p", "r", "c", verify_fn=lambda token: {"sub": "user-1"}
+    )
+    with pytest.raises(HTTPException) as excinfo:
+        missing(credentials=_credentials("tok"))
+    assert excinfo.value.status_code == 401
+    assert excinfo.value.detail == "Invalid token"
+
+    good = {"sub": "user-1", "token_use": "id", "extra": [1, 2]}
+    authorizer = CognitoAuthorizer("p", "r", "c", verify_fn=lambda token: good)
+    assert authorizer(credentials=_credentials("tok")) is good
+
+
+# --- invites: email validator branches -----------------------------------------
+@pytest.mark.parametrize(
+    "email",
+    [
+        "no-at.example.com",       # no "@"
+        "two@@example.com",        # double "@"
+        "a@b@example.com",         # second "@" in domain
+        "@example.com",            # empty local
+        "local@",                  # empty domain
+        "@",                       # both empty
+        "",                        # empty (no "@")
+        "local@nodot",             # domain without dot
+        "local@.example.com",      # leading dot / empty first label
+        "local@example.com.",      # trailing dot / empty last label
+        "local@example..com",      # empty middle label
+        "local@.com",              # leading dot, single-char label after
+        "has space@example.com",   # whitespace in local
+        "local@exam ple.com",      # whitespace in domain
+        "local@example.com ",      # trailing whitespace
+        "\tlocal@example.com",     # tab whitespace
+    ],
+)
+def test_invitemirror_invalid_invite_emails(email):
+    assert is_valid_invite_email(email) is False
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "a@b.co",
+        "invitee@example.com",
+        "a.b+c@sub.domain.example.org",
+        # Domains containing the literal XX.XX shape must stay valid:
+        # startswith/endswith guards only reject a leading/trailing dot.
+        "local@XX.XXcom",
+        "local@foo.XX.XX",
+    ],
+)
+def test_invitemirror_valid_invite_emails(email):
+    assert is_valid_invite_email(email) is True
+
+
+# --- invites: fingerprint + audit line -----------------------------------------
+def test_invitemirror_email_fingerprint_exact_value():
+    assert ADMIN_GROUP == "Admins"
+    assert email_fingerprint(INVITE_MIRROR_EMAIL) == "edae53d24792"
+    assert email_fingerprint("admin@example.com") == "258d8dc916db"
+    assert email_fingerprint("user@exämple.com") == "f1017af767bb"
+    for email in (INVITE_MIRROR_EMAIL, "admin@example.com", "user@exämple.com"):
+        expected = hashlib.sha256(email.encode("utf-8")).hexdigest()[:12]
+        assert email_fingerprint(email) == expected
+        assert len(email_fingerprint(email)) == 12
+
+
+def test_invitemirror_log_invite_attempt_exact_line_no_raw_email(caplog):
+    with caplog.at_level("INFO", logger="buyer_api.invites"):
+        log_invite_attempt("admin-sub", "invites.create", "invited", INVITE_MIRROR_EMAIL)
+    assert len(caplog.records) == 1
+    record = caplog.records[0]
+    assert record.name == "buyer_api.invites"
+    assert record.getMessage() == (
+        "invite sub=admin-sub action=invites.create outcome=invited "
+        "fingerprint=edae53d24792"
+    )
+    assert INVITE_MIRROR_EMAIL not in caplog.text
+
+
+# --- main: _is_admin_claims -----------------------------------------------------
+@pytest.mark.parametrize(
+    "claims,expected",
+    [
+        ({"cognito:groups": ["Admins"]}, True),
+        ({"cognito:groups": ["Users", "Admins"]}, True),
+        ({"cognito:groups": ["Users"]}, False),
+        ({"cognito:groups": []}, False),
+        ({}, False),
+        ({"cognito:groups": None}, False),
+        ({"cognito:groups": "Admins"}, False),
+        ({"cognito:groups": ("Admins",)}, False),
+        ({"cognito:groups": 123}, False),
+        ({"cognito:groups": {"Admins"}}, False),
+        ({"groups": ["Admins"]}, False),
+    ],
+)
+def test_invitemirror_is_admin_claims(claims, expected):
+    assert _is_admin_claims(claims) is expected
+
+
+def test_invitemirror_invite_response_exact_shape():
+    payload = InviteRequest(email=INVITE_MIRROR_EMAIL, admin=True)
+    response = _invite_response(201, "invited", payload)
+    assert response.status_code == 201
+    assert _body(response) == {
+        "status": "invited",
+        "email": INVITE_MIRROR_EMAIL,
+        "admin": True,
+    }
+    payload = InviteRequest(email=INVITE_MIRROR_EMAIL)
+    response = _invite_response(200, "invite_resent", payload)
+    assert response.status_code == 200
+    assert _body(response) == {
+        "status": "invite_resent",
+        "email": INVITE_MIRROR_EMAIL,
+        "admin": False,
+    }
+
+
+# --- main: _run_invite ordering + fault mapping --------------------------------
+def test_invitemirror_run_invite_created_201_no_reset_no_group(caplog):
+    seam = InviteMirrorSeam(create_result="created")
+    with caplog.at_level("INFO", logger="buyer_api.invites"):
+        response = _run_invite(
+            seam, InviteRequest(email=INVITE_MIRROR_EMAIL), "admin-sub"
+        )
+    assert response.status_code == 201
+    assert _body(response) == {
+        "status": "invited",
+        "email": INVITE_MIRROR_EMAIL,
+        "admin": False,
+    }
+    assert seam.calls == [("create_user", INVITE_MIRROR_EMAIL)]
+    assert [record.getMessage() for record in caplog.records] == [
+        ("invite sub=admin-sub action=invites.create outcome=invited "
+        "fingerprint=edae53d24792")
+    ]
+
+
+def test_invitemirror_run_invite_created_admin_201_group_after_create():
+    seam = InviteMirrorSeam(create_result="created")
+    payload = InviteRequest(email=INVITE_MIRROR_EMAIL, admin=True)
+    response = _run_invite(seam, payload, "admin-sub")
+    assert response.status_code == 201
+    assert _body(response)["admin"] is True
+    assert seam.calls == [
+        ("create_user", INVITE_MIRROR_EMAIL),
+        ("add_to_group", INVITE_MIRROR_EMAIL, "Admins"),
+    ]
+
+
+def test_invitemirror_run_invite_exists_200_reset_before_group_iff_admin(caplog):
+    seam = InviteMirrorSeam(create_result="exists")
+    with caplog.at_level("INFO", logger="buyer_api.invites"):
+        response = _run_invite(
+            seam, InviteRequest(email=INVITE_MIRROR_EMAIL), "admin-sub"
+        )
+    assert response.status_code == 200
+    assert _body(response) == {
+        "status": "invite_resent",
+        "email": INVITE_MIRROR_EMAIL,
+        "admin": False,
+    }
+    assert seam.calls == [
+        ("create_user", INVITE_MIRROR_EMAIL),
+        ("reset_password", INVITE_MIRROR_EMAIL),
+    ]
+    assert [record.getMessage() for record in caplog.records] == [
+        ("invite sub=admin-sub action=invites.resend outcome=invite_resent "
+        "fingerprint=edae53d24792")
+    ]
+
+    seam = InviteMirrorSeam(create_result="exists")
+    payload = InviteRequest(email=INVITE_MIRROR_EMAIL, admin=True)
+    response = _run_invite(seam, payload, "admin-sub")
+    assert response.status_code == 200
+    assert seam.calls == [
+        ("create_user", INVITE_MIRROR_EMAIL),
+        ("reset_password", INVITE_MIRROR_EMAIL),
+        ("add_to_group", INVITE_MIRROR_EMAIL, "Admins"),
+    ]
+
+
+def test_invitemirror_run_invite_invalid_parameter_422_generic(caplog):
+    seam = InviteMirrorSeam(
+        create_error=InviteInvalidParameter("backend: " + INVITE_MIRROR_EMAIL)
+    )
+    with caplog.at_level("INFO", logger="buyer_api.invites"), pytest.raises(
+        HTTPException
+    ) as excinfo:
+        _run_invite(seam, InviteRequest(email=INVITE_MIRROR_EMAIL), "admin-sub")
+    assert excinfo.value.status_code == 422
+    assert excinfo.value.detail == "Invalid email"
+    assert INVITE_MIRROR_EMAIL not in excinfo.value.detail
+    assert seam.calls == [("create_user", INVITE_MIRROR_EMAIL)]
+    assert [record.getMessage() for record in caplog.records] == [
+        ("invite sub=admin-sub action=invites.create "
+        "outcome=invalid_parameter fingerprint=edae53d24792")
+    ]
+    assert INVITE_MIRROR_EMAIL not in caplog.text
+
+
+def test_invitemirror_run_invite_reset_invalid_parameter_422_resend_action(caplog):
+    seam = InviteMirrorSeam(
+        create_result="exists",
+        reset_error=InviteInvalidParameter("backend detail"),
+    )
+    payload = InviteRequest(email=INVITE_MIRROR_EMAIL, admin=True)
+    with caplog.at_level("INFO", logger="buyer_api.invites"), pytest.raises(
+        HTTPException
+    ) as excinfo:
+        _run_invite(seam, payload, "admin-sub")
+    assert excinfo.value.status_code == 422
+    assert excinfo.value.detail == "Invalid email"
+    assert seam.calls == [
+        ("create_user", INVITE_MIRROR_EMAIL),
+        ("reset_password", INVITE_MIRROR_EMAIL),
+    ]
+    assert [record.getMessage() for record in caplog.records] == [
+        ("invite sub=admin-sub action=invites.resend "
+        "outcome=invalid_parameter fingerprint=edae53d24792")
+    ]
+
+
+@pytest.mark.parametrize(
+    "seam,expected_action",
+    [
+        (InviteMirrorSeam(create_error=RuntimeError("boom " + INVITE_MIRROR_EMAIL)),
+         "invites.create"),
+        (InviteMirrorSeam(create_result="exists",
+                          reset_error=RuntimeError("reset boom")),
+         "invites.resend"),
+        (InviteMirrorSeam(create_result="weird"), "invites.create"),
+        (InviteMirrorSeam(create_result=None), "invites.create"),
+        (InviteMirrorSeam(create_result=""), "invites.create"),
+    ],
+)
+def test_invitemirror_run_invite_generic_and_unknown_500(seam, expected_action, caplog):
+    payload = InviteRequest(email=INVITE_MIRROR_EMAIL, admin=True)
+    with caplog.at_level("INFO", logger="buyer_api.invites"), pytest.raises(
+        HTTPException
+    ) as excinfo:
+        _run_invite(seam, payload, "admin-sub")
+    assert excinfo.value.status_code == 500
+    assert excinfo.value.detail == "Invite service unavailable"
+    assert "boom" not in excinfo.value.detail
+    assert INVITE_MIRROR_EMAIL not in excinfo.value.detail
+    assert seam.calls[0] == ("create_user", INVITE_MIRROR_EMAIL)
+    assert all(call[0] != "add_to_group" for call in seam.calls)
+    assert [record.getMessage() for record in caplog.records] == [
+        (f"invite sub=admin-sub action={expected_action} outcome=failed "
+        "fingerprint=edae53d24792")
+    ]
+    assert INVITE_MIRROR_EMAIL not in caplog.text
+
+
+def test_invitemirror_run_invite_unknown_result_log_call_args(monkeypatch):
+    # White-box pin: recording stub at the ``log_invite_attempt`` boundary
+    # captures the exact (sub, action, outcome, email) tuple the
+    # unknown-result branch passes, so arg-drop/swap/None mutants there
+    # cannot hide behind the generic-handler fallback log.
+    import buyer_api.main as main_module
+
+    recorded = []
+    monkeypatch.setattr(
+        main_module, "log_invite_attempt", lambda *args: recorded.append(args)
+    )
+    seam = InviteMirrorSeam(create_result="weird")
+    payload = InviteRequest(email=INVITE_MIRROR_EMAIL, admin=True)
+    with pytest.raises(HTTPException) as excinfo:
+        _run_invite(seam, payload, "admin-sub")
+    assert excinfo.value.status_code == 500
+    assert excinfo.value.detail == "Invite service unavailable"
+    assert recorded == [
+        ("admin-sub", "invites.create", "failed", INVITE_MIRROR_EMAIL)
+    ]
+    assert seam.calls == [("create_user", INVITE_MIRROR_EMAIL)]
+
+
+def test_invitemirror_run_invite_group_fault_500_and_invalid_param_422():
+    seam = InviteMirrorSeam(
+        create_result="created", group_error=RuntimeError("group boom")
+    )
+    payload = InviteRequest(email=INVITE_MIRROR_EMAIL, admin=True)
+    with pytest.raises(HTTPException) as excinfo:
+        _run_invite(seam, payload, "admin-sub")
+    assert excinfo.value.status_code == 500
+    assert excinfo.value.detail == "Invite service unavailable"
+    assert seam.calls == [
+        ("create_user", INVITE_MIRROR_EMAIL),
+        ("add_to_group", INVITE_MIRROR_EMAIL, "Admins"),
+    ]
+
+    seam = InviteMirrorSeam(
+        create_result="created",
+        group_error=InviteInvalidParameter("group param"),
+    )
+    with pytest.raises(HTTPException) as excinfo:
+        _run_invite(seam, payload, "admin-sub")
+    assert excinfo.value.status_code == 422
+    assert excinfo.value.detail == "Invalid email"
+
+
+# --- endpoint: 401/403/422 precedence with valid bodies -------------------------
+def test_invitemirror_endpoint_401_403_422_precedence_no_seam_calls():
+    client, seam = invitemirror_client()
+    valid = {"email": INVITE_MIRROR_EMAIL}
+    # No token -> 401 (auth dependency first).
+    assert client.post("/admin/invites", json=valid).status_code == 401
+    # Access-token (token_use pin) admin claim -> 401, never reaches handler.
+    response = client.post(
+        "/admin/invites",
+        json=valid,
+        headers={"Authorization": "Bearer invitemirror-access-admin-token"},
+    )
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid token"}
+    # ID token without sub -> 401 before the Admins-group check.
+    response = client.post(
+        "/admin/invites",
+        json=valid,
+        headers={"Authorization": "Bearer invitemirror-nosub-admin-token"},
+    )
+    assert response.status_code == 401
+    # Non-admin (incl. string groups) -> 403 Forbidden.
+    for headers in (
+        INVITE_MIRROR_USER_AUTH,
+        {"Authorization": "Bearer invitemirror-group-string-token"},
+    ):
+        response = client.post(
+            "/admin/invites", json={"email": INVITE_MIRROR_EMAIL, "admin": True},
+            headers=headers,
+        )
+        assert response.status_code == 403
+        assert response.json() == {"detail": "Forbidden"}
+    # Non-admin precedence over email format: 403, not 422.
+    response = client.post(
+        "/admin/invites", json={"email": "not-an-email"}, headers=INVITE_MIRROR_USER_AUTH
+    )
+    assert response.status_code == 403
+    # Admin + malformed email -> generic 422.
+    response = client.post(
+        "/admin/invites", json={"email": "not-an-email"}, headers=INVITE_MIRROR_ADMIN_AUTH
+    )
+    assert response.status_code == 422
+    assert seam.calls == []
+
+
+def test_invitemirror_endpoint_strict_body_422_and_seam_none_500():
+    client, seam = invitemirror_client()
+    for payload in (
+        {"email": INVITE_MIRROR_EMAIL, "groups": ["Admins"]},
+        {"email": INVITE_MIRROR_EMAIL, "admin": "yes"},
+        {"email": 123},
+        {},
+    ):
+        response = client.post(
+            "/admin/invites", json=payload, headers=INVITE_MIRROR_ADMIN_AUTH
+        )
+        assert response.status_code == 422, payload
+    assert seam.calls == []
+
+    client, seam = invitemirror_client(seam=None)
+    response = client.post(
+        "/admin/invites", json={"email": INVITE_MIRROR_EMAIL},
+        headers=INVITE_MIRROR_ADMIN_AUTH,
+    )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Invite service unavailable"}
+    assert seam is None
+
+
+def test_invitemirror_endpoint_created_201_and_resent_200(caplog):
+    client, seam = invitemirror_client()
+    with caplog.at_level("INFO", logger="buyer_api.invites"):
+        response = client.post(
+            "/admin/invites",
+            json={"email": INVITE_MIRROR_EMAIL, "admin": True},
+            headers=INVITE_MIRROR_ADMIN_AUTH,
+        )
+    assert response.status_code == 201
+    assert response.json() == {
+        "status": "invited",
+        "email": INVITE_MIRROR_EMAIL,
+        "admin": True,
+    }
+    assert seam.calls == [
+        ("create_user", INVITE_MIRROR_EMAIL),
+        ("add_to_group", INVITE_MIRROR_EMAIL, "Admins"),
+    ]
+    assert "outcome=invited" in caplog.text
+    assert INVITE_MIRROR_EMAIL not in caplog.text
+
+    client, seam = invitemirror_client(seam=InviteMirrorSeam(create_result="exists"))
+    response = client.post(
+        "/admin/invites", json={"email": INVITE_MIRROR_EMAIL},
+        headers=INVITE_MIRROR_ADMIN_AUTH,
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "invite_resent",
+        "email": INVITE_MIRROR_EMAIL,
+        "admin": False,
+    }
+    assert seam.calls == [
+        ("create_user", INVITE_MIRROR_EMAIL),
+        ("reset_password", INVITE_MIRROR_EMAIL),
+    ]

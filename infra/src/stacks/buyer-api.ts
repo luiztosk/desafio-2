@@ -6,6 +6,7 @@ import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as authorizers from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import { CognitoStack } from './cognito';
@@ -75,6 +76,21 @@ export class BuyerApiStack extends Stack {
     dynamodb.Table.fromTableName(this, 'TaskLedgerTable', 'task-ledger')
       .grantReadWriteData(this.taskDefinition.taskRole);
 
+    // Admin invites (Plan 55 §D5.2): exactly the three Cognito admin
+    // actions on the pool ARN, attached to the shared buyer-payment
+    // role (same cross-stack pattern as the ledger grant above). No
+    // AdminGetUser — the app learns existence from the create attempt.
+    props.kmsStack.buyerPaymentRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'cognito-idp:AdminCreateUser',
+          'cognito-idp:AdminAddUserToGroup',
+          'cognito-idp:AdminResetUserPassword',
+        ],
+        resources: [props.cognitoStack.userPool.userPoolArn],
+      }),
+    );
+
     this.httpApi = new apigwv2.HttpApi(this, 'HttpApi');
 
     const pool = props.cognitoStack.userPool;
@@ -111,6 +127,17 @@ export class BuyerApiStack extends Stack {
       routeKey: apigwv2.HttpRouteKey.with(
         '/settings',
         apigwv2.HttpMethod.PUT,
+      ),
+      integration: albIntegration,
+      authorizer: this.authorizer,
+    });
+    // Admin invites (Plan 55 §D5.1): same JWT authorizer, audience
+    // unchanged; admin-group enforcement lives in the buyer app.
+    new apigwv2.HttpRoute(this, 'InvitesRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/admin/invites',
+        apigwv2.HttpMethod.POST,
       ),
       integration: albIntegration,
       authorizer: this.authorizer,
