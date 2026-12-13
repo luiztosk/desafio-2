@@ -114,7 +114,7 @@ def group_exists(client, pool_id: str) -> bool:
         kwargs = {"UserPoolId": pool_id}
         if token:
             kwargs["NextToken"] = token
-        response = client.admin_list_groups(**kwargs)
+        response = client.list_groups(**kwargs)
         for group in response.get("Groups", []):
             if group.get("GroupName") == ADMIN_GROUP:
                 return True

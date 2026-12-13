@@ -1557,7 +1557,7 @@ def test_build_agent_wiring_via_fake_agent(monkeypatch):
     )
     kwargs = FakeAgent.instances[-1].kwargs
     assert agent is FakeAgent.instances[-1]
-    assert kwargs["model"] == "anthropic.claude-haiku-4-5"
+    assert kwargs["model"] == "anthropic.claude-haiku-4-5-20251001-v1:0"
     assert kwargs["system_prompt"] == SYSTEM_PROMPT
     assert kwargs["tools"] == [
         get_checkout_context, commit_order, clear_product_lock,
