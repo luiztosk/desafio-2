@@ -1,7 +1,8 @@
 # 55 — Cognito login + email invites + root-admin bootstrap (spec-only)
 
-> **Status: SPEC-ONLY. No code in this document.** Recommendation-first
-> decisions D1–D7 await the human gate (§8). Evidence base:
+> **Status: SPEC-ONLY. No code in this document. APPROVED at human
+> gate 2026-12-13** — Q1–Q7 answered (§8 records each resolution;
+> §D2/§D4 carry the Q1/Q2 clarifications). Evidence base:
 > `apps/web/**` + `apps/buyer-api/src/buyer_api/{auth,main}.py` +
 > `infra/runtime/buyer-api/app.py` + `infra/src/stacks/{cognito,buyer-api,
 > buyer-lambda}.ts` + `infra/src/main.ts` at branch base `053dda0`;
@@ -206,9 +207,11 @@ Normative points:
 - **Pool client config (slice A infra):** pin
   `authFlows: { userPassword: true, userSrp: true }`,
   `generateSecret: false` unchanged, on the existing client
-  (`cognito.ts:17-20` today pins neither flow). Amplify prefers
-  SRP when offered; `USER_PASSWORD_AUTH` is the documented
-  fallback. Both are in-place client updates, no replacement.
+  (`cognito.ts:17-20` today pins neither flow) — the same pair
+  Desafio-1 pins (`api-stack.ts` `authFlows`, refetched 2026-12-13).
+  Amplify prefers SRP when offered; `USER_PASSWORD_AUTH` is the
+  documented fallback. Both are in-place client updates, no
+  replacement.
 - **Memory-only tokens:** Plan 54 §3.2/§3.3 already decided this —
   S3-website hosting has no CSP, so Amplify's default localStorage
   persistence is **not** adopted. Observable contract: tokens live
@@ -303,6 +306,37 @@ receives a fresh invite email → signs in, sets password (§D6) →
 re-invites everyone else via the WebUI (§D5). Each step is
 operator-run; gates never call live Cognito (§5).
 
+### D4.1 Invitation email template (gate Q2: polish within Cognito's format)
+
+Cognito invitation emails are **HTML-subset, not markdown**: the
+`userInvitation` template (`emailSubject` + `emailBody`) accepts
+simple markup (`<br/>`, `<b>`, …) plus the `{username}` and
+`{####}` (temporary password) placeholders — the exact format
+Desafio-1 ships (`infra/lib/api-stack.ts:44-52` on
+`fellow/luiz-henrique-desafio-1`, refetched 2026-12-13: pt-BR
+subject, body lines joined with `<br/>`, `Usuário: {username}`,
+`Senha temporária: {####}`, first-access password-change notice).
+Gabriel's starter uses the same shape (`<br/>`-joined lines).
+
+Normative for slice A (pool-owned, CDK `userInvitation` on
+`CognitoStack` — portal-level config, no app code):
+
+- Subject: pt-BR invitation subject naming the app (user-facing
+  string; identifiers in prose stay English per repo rule —
+  subject/body copy itself is end-user copy, exception class 2).
+- Body (HTML subset): greets `{username}`, states an administrator
+  created the account, shows the temporary password `{####}`,
+  and states a new password is required on first sign-in.
+  Username **is** the email (sign-in alias, §D3) — plain
+  username+password invite per gate Q2; no app URL is hardcoded
+  into the template (the deployed frontend origin is an operator
+  deploy fact, not a pool constant; the invitee signs in at the
+  WebUI they were told about).
+- The same template serves bootstrap invites (§D4 script) and
+  WebUI invites (§D5) — one format, one place to polish. Resend
+  (`AdminResetUserPassword`, §D4 step 5 / §D5) reuses Cognito's
+  temporary-password email path.
+
 ## D5. Admin invites via WebUI (`POST /admin/invites`)
 
 **Recommendation: one additive backend route on buyer-api,
@@ -392,20 +426,17 @@ Flow rules:
   to login language ("sua sessão expirou…") — ACC-071's
   generic-error *property* is preserved, its copy evolves (§4).
 
-## D7. OPEN decision for the human (not invented here)
+## D7. Instructor posture — RESOLVED at gate (plain invite)
 
-**Does the instructor-as-invitee need anything special** — e.g. a
-read-only/demo account (cap forced to 0, no purchases), or
-membership in `Admins`? The human direction says the root user
-invites "the instructor"; nothing in the challenge statement
-requires a distinct instructor posture. Options if the human wants
-one: plain invited user (default, zero extra work) vs `admin:false`
-+ a backend-enforced read-only flag (new claims/group semantics +
-settings interaction — a slice of its own, not smuggled into A/B).
-**This spec records the question and builds the default plain
-invitee; the human answers at the gate (§8 Q2).**
+**Resolved 2026-12-13 (§8 Q2): plain invite, Desafio-1 style.**
+The instructor is invited like any other user: username = email,
+Cognito-generated temporary password mailed by the invitation
+template (§D4.1), forced password change on first login, optional
+`Admins` membership only if the inviting admin checks the box
+(§D5, Q3). No read-only/demo account semantics, no backend flag —
+recorded so no slice invents one.
 
-## 4. Gherkin delta proposal (specifier proposes; human freezes)
+## 4. Gherkin delta proposal (APPROVED at gate 2026-12-13, §8 Q6)
 
 New file proposed: `features/008-cognito_login_and_invites.feature`,
 ids continuing the freeze sequence (ACC-067…071 reserved by Plan 30
@@ -491,32 +522,42 @@ speculatively); `features/` frozen before both. C shares
   account already deploys (Plan 52 context). Diff review at
   deploy remains the human's cost gate (Plan 48 §3.1.7).
 
-## 8. Decision points for the human gate
+## 8. Human gate resolutions (2026-12-13)
 
-Recommendation-first; silence = recommendation stands only where
-the ADR 0005 process says so — each item below needs an explicit
-answer or acceptance at the freeze gate:
+All seven questions answered by the human; recommendations adopted
+except where noted. These resolutions are frozen inputs to slices
+A/B (§6) — changing any of them is a new gate decision, not a
+coder improvisation.
 
-- **Q1 — Token type (§D2):** adopt **ID token everywhere** +
-  backend `token_use=="id"` enforcement (slice A), gateway
-  unchanged, P0-0 pin-test as a pre-deploy operator step?
-- **Q2 — Instructor posture (§D7):** plain invited user (default)
-  or special read-only/demo treatment?
-- **Q3 — Admin grant on invite (§D5.1):** keep the `admin: bool`
-  option on the invite form (root can mint a second admin from
-  the WebUI), or first-admins-only via script forever?
-- **Q4 — Amplify vs lighter (§D3):** accept Amplify v6 embedded
-  (+ exact pins, vitest added in slice B) as recommended — or
-  prefer the raw SDK / Hosted UI despite §D3's comparison?
-- **Q5 — Reload behavior (§D3/D6):** accept memory-only tokens
-  (re-login per reload) until/unless security headers exist
-  (Plan 54 D2 linkage)?
-- **Q6 — Gherkin freeze (§4):** approve `features/008-…` +
-  ACC-072…078 as proposed (with edits), and the zero-delta stance
-  on ACC-001…071?
-- **Q7 — Slice order (§6):** A (backend+infra) and B (frontend)
-  in parallel sessions after freeze, deploy A→B; C after B —
-  accepted?
+- **Q1 — Token type (§D2): RESOLVED — ID token.** Human
+  clarification recorded: the challenge's "access token" means the
+  Cognito/Amplify **login JWT** (x402 clients never present
+  validated tokens; they use the x402 payment flow only, L48c).
+  Implementation pin stands: the login token sent is the Cognito
+  **ID token** (the JWT carrying `aud`=client id + `cognito:groups`);
+  backend enforces `token_use=="id"` (slice A), gateway unchanged,
+  P0-0 pin-test remains a pre-deploy operator step.
+- **Q2 — Instructor posture (§D7): RESOLVED — plain invite.**
+  Keep it similar to Desafio-1: plain invite with username (email)
+  + Cognito-generated temporary password, forced change on first
+  login — standard internal/company pattern. No read-only/demo
+  special casing. Email polish adopted within Cognito's format
+  (§D4.1): HTML-subset template like Desafio-1's, not plain prose.
+- **Q3 — Admin grant on invite (§D5.1): RESOLVED — yes.** The
+  invite form carries the `admin: bool` option (root can mint a
+  second admin from the WebUI).
+- **Q4 — Auth library (§D3): RESOLVED — Amplify** v6 embedded,
+  exact pins, vitest added in slice B.
+- **Q5 — Reload behavior (§D3/D6): RESOLVED — memory-only tokens**
+  accepted (re-login per reload) until security headers exist.
+- **Q6 — Gherkin freeze (§4): RESOLVED — approved.** `features/008-…`
+  + ACC-072…078 as proposed; zero-delta stance on ACC-001…071
+  stands. The `.feature` file is written verbatim from §4 by the
+  first coding slice (A) as part of its frozen-acceptance setup —
+  this spec slice does not write it.
+- **Q7 — Slice order (§6): RESOLVED — approved.** A (backend+infra)
+  and B (frontend) may run in parallel sessions post-freeze,
+  path-disjoint; deploy A→B; C after B.
 
 ## 9. Sources
 
@@ -533,7 +574,9 @@ answer or acceptance at the freeze gate:
   reservation).
 - Plans: 54 (PR #45 — P0-0/P0-1, §3.2–3.4, D1–D2), 48 (Desafio-1:
   §1.4 Amplify + `config.json`, §1.6 operator-script user creation,
-  §3.1.2/§3.1.4/§3.1.5), 52 (Lambda variant + shared role),
+  §3.1.2/§3.1.4/§3.1.5); Desafio-1 invitation template + client
+  flows refetched 2026-12-13 (`api-stack.ts:44-64` on
+  `fellow/luiz-henrique-desafio-1`); 52 (Lambda variant + shared role),
   31 §5.5 (bootstrap-off-template), 25 D1 (RETAIN tables).
 - Gabriel Missio (`gabrielmissio/aws-agentic-app-starter`, via
   GitHub API 2026-12-13): `chatbot-frontend/package.json`
@@ -549,10 +592,10 @@ answer or acceptance at the freeze gate:
 
 ```
 goal: spec-only — Cognito login + email invites + root-admin bootstrap (this doc, Plan 55)
-acceptance: none bound (spec slice; §4 proposes ACC-072…078 for human freeze; ADR 0005 item 3)
-diff: docs/plans/55-cognito-login-invites.md only (spec-only; no code, no .feature writes)
+acceptance: ACC-072…078 APPROVED at human gate 2026-12-13 (§8 Q6); features/008 written verbatim by slice A setup, zero-delta on ACC-001…071
+diff: docs/plans/55-cognito-login-invites.md only (spec-only; no code)
 gates: N/A (no gate claimed for a spec; verification = file anchors in §1/§9 re-checkable at 053dda0)
 loops: 0
-pending: human gate Q1–Q7 (§8); P0-0 operator pin-test before slice-A deploy; Plan 54 lands via PR #45 independently
+pending: slices A/B may start post-freeze (parallel, path-disjoint; deploy A→B); P0-0 operator pin-test before slice-A deploy; Plan 54 lands via PR #45 independently
 risks: R1–R6 (§7); headline: token type is the load-bearing decision — ID token is forced by the groups claim + pinned jwtAudience, access token cannot carry admin enforcement
 ```
