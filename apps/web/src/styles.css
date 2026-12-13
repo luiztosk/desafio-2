@@ -1,27 +1,54 @@
-/* Bubble chat styling (Plan 54 P1-1/P1-2, slice C).
-   Neutral tokens derived from the pre-existing inline palette
-   (#ddd borders, #ccc accents, system-ui); no brand theme exists
-   in this repo and none is invented here. */
+/* Web semantic tokens — sourced from presentation/slides/assets/deck.css
+   :root (dark-primary v0, Plan 58 §D3). Root design/identity/tokens.css
+   governance is a Phase-5 follow-up; until then deck.css is canonical
+   and this block must not drift from it. Hex canonical; no OKLCH here. */
 
 :root {
-  --color-border: #ddd;
-  --color-border-strong: #ccc;
-  --color-surface: #fff;
-  --color-surface-soft: #f7f7f7;
-  --color-user-bubble: #ececec;
-  --color-avatar: #d9d9d9;
-  --color-text: #222;
-  --color-text-muted: #666;
-  --color-error-surface: #fdf0f0;
-  --color-error-border: #a00;
-  --color-warning-surface: #fdf6e0;
-  --color-warning-border: #d9c27a;
-  --color-clarification-surface: #f0f3f8;
-  --focus-ring: #555;
-  --bubble-radius: 16px;
-  --space-xs: 6px;
-  --space-sm: 10px;
-  --space-md: 16px;
+  --surface-ground: #07090d;
+  --surface-ground-2: #0d1117;
+  --surface-card: rgba(255, 255, 255, 0.045);
+  --text-primary: #e8e6df;
+  --text-secondary: #d6dae1;
+  --text-muted: #9aa3ad;
+  --accent-text: #6aa2ff;
+  --accent-brand: #0052ff;
+  --text-on-brand: #ffffff;
+  --proof: #e8b64c;
+  --proof-soft: #f5d78a;
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --danger: #ff8a7a;
+  --danger-surface: rgba(255, 138, 122, 0.10);
+  --warning-surface: rgba(232, 182, 76, 0.08);
+  --warning-border: rgba(232, 182, 76, 0.45);
+  --clarification-surface: rgba(106, 162, 255, 0.08);
+  --clarification-border: rgba(106, 162, 255, 0.35);
+  --bubble-user-surface: rgba(255, 255, 255, 0.12);
+  --bubble-assistant-surface: rgba(255, 255, 255, 0.06);
+  --avatar-surface: rgba(255, 255, 255, 0.12);
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --space-xs: 8px;
+  --space-sm: 16px;
+  --space-md: 24px;
+  --space-lg: 32px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-card: 16px;
+  --radius-panel: 16px;
+  --radius-bubble: 16px;
+  --shadow-auth: 0 24px 64px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--surface-ground);
+  margin: 0;
 }
 
 .sr-only {
@@ -38,17 +65,247 @@
 
 button:focus-visible,
 textarea:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--focus-ring);
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
+}
+
+/* --- Auth shell --- */
+
+.auth-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-md);
+  box-sizing: border-box;
+}
+
+.auth-card {
+  width: min(400px, 100%);
+  padding: var(--space-lg);
+  background: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-auth);
+  color: var(--text-primary);
+  box-sizing: border-box;
+}
+
+.auth-card .app-title {
+  text-align: center;
+  margin-bottom: var(--space-sm);
+}
+
+.app-title {
+  font-family: var(--font-display);
+  font-size: 32px;
+  line-height: 1.15;
+  font-weight: 600;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.auth-screen h2 {
+  margin-top: 0;
+}
+
+.dev-token-block {
+  margin-top: var(--space-md);
+  border-top: 1px solid var(--border-hairline);
+  padding-top: var(--space-sm);
+}
+
+/* --- App shell --- */
+
+.app-shell {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: var(--space-md);
+  box-sizing: border-box;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.error-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--danger);
+  background: var(--danger-surface);
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  padding: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.app-main {
+  display: flex;
+  gap: var(--space-md);
+  align-items: flex-start;
+}
+
+.app-sidebar {
+  flex: 1 1 340px;
+  max-width: 400px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+/* --- Collapsible panels --- */
+
+.panel {
+  background: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-panel);
+  padding: var(--space-md);
+  color: var(--text-primary);
+  box-sizing: border-box;
+}
+
+.panel-heading {
+  margin: 0;
+}
+
+.panel-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.panel-chevron {
+  display: inline-block;
+  transition: transform 120ms ease-in-out;
+}
+
+.panel-toggle[aria-expanded="false"] .panel-chevron {
+  transform: rotate(-90deg);
+}
+
+.panel-toggle[aria-expanded="true"] .panel-chevron {
+  transform: rotate(0deg);
+}
+
+.panel-body {
+  margin-top: var(--space-sm);
+}
+
+.panel-body[hidden] {
+  display: none;
+}
+
+.account-email {
+  margin: 0 0 var(--space-sm);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* --- Form fields and buttons --- */
+
+.field {
+  margin-bottom: var(--space-sm);
+}
+
+.field label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.field input:not([type="checkbox"]),
+.field select,
+.field textarea {
+  background: var(--surface-ground);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent-text);
+}
+
+.field-help {
+  font-size: 14px;
+  color: var(--text-muted);
+  margin: 6px 0 0;
+}
+
+fieldset {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: var(--space-sm);
+}
+
+legend {
+  font-weight: 600;
+}
+
+.btn-primary,
+.send-button {
+  background: var(--accent-brand);
+  color: var(--text-on-brand);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 10px 16px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn-primary:disabled,
+.send-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: var(--surface-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 8px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* --- Chat layout --- */
 
 .chat-panel {
-  flex: 2 1 420px;
+  flex: 2 1 520px;
   min-width: 300px;
-  color: var(--color-text);
+  color: var(--text-primary);
 }
 
 .chat-layout {
@@ -61,14 +318,31 @@ a:focus-visible {
   min-width: 160px;
 }
 
+.conversation-nav button {
+  background: var(--surface-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  font: inherit;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  box-sizing: border-box;
+}
+
 .conversation-list {
   list-style: none;
   padding: 0;
   margin: var(--space-sm) 0;
 }
 
+.conversation-list li {
+  margin-bottom: 8px;
+}
+
 .conversation-note {
-  color: var(--color-text-muted);
+  color: var(--text-muted);
   font-size: 0.875rem;
 }
 
@@ -82,10 +356,11 @@ a:focus-visible {
 .transcript {
   max-height: min(60vh, 560px);
   overflow-y: auto;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
   padding: var(--space-md);
-  background: var(--color-surface-soft);
+  background: var(--surface-ground-2);
+  color: var(--text-primary);
 }
 
 .transcript > .bubble-row {
@@ -129,36 +404,37 @@ a:focus-visible {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--color-avatar);
+  background: var(--avatar-surface);
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 0.8125rem;
   font-weight: 700;
-  color: var(--color-text);
 }
 
 .bubble {
   max-width: 78%;
   padding: var(--space-sm) 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--bubble-radius);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-bubble);
   overflow-wrap: anywhere;
+  color: var(--text-primary);
 }
 
 .bubble-user {
-  background: var(--color-user-bubble);
+  background: var(--bubble-user-surface);
   border-bottom-right-radius: 4px;
 }
 
 .bubble-assistant {
-  background: var(--color-surface);
+  background: var(--bubble-assistant-surface);
   border-bottom-left-radius: 4px;
 }
 
 .bubble-error {
-  background: var(--color-error-surface);
-  border-color: var(--color-error-border);
+  background: var(--danger-surface);
+  border-color: var(--danger);
 }
 
 .bubble-meta {
@@ -168,12 +444,12 @@ a:focus-visible {
   justify-content: space-between;
   margin-bottom: 4px;
   font-size: 0.75rem;
-  color: var(--color-text-muted);
+  color: var(--text-muted);
 }
 
 .bubble-author {
   font-weight: 700;
-  color: var(--color-text);
+  color: var(--text-primary);
 }
 
 .bubble-text {
@@ -187,6 +463,12 @@ a:focus-visible {
 
 .retry-button {
   cursor: pointer;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 6px 12px;
+  font: inherit;
 }
 
 /* --- Thinking / pending --- */
@@ -207,7 +489,7 @@ a:focus-visible {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--color-text-muted);
+  background: var(--text-muted);
   animation: thinking-dot 1.2s ease-in-out infinite;
 }
 
@@ -235,12 +517,13 @@ a:focus-visible {
 /* --- Empty state / welcome / suggestion chips --- */
 
 .welcome-bubble {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--bubble-radius);
+  background: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-bubble);
   border-bottom-left-radius: 4px;
   padding: var(--space-sm) 12px;
   margin-bottom: 14px;
+  color: var(--text-primary);
 }
 
 .welcome-bubble p {
@@ -257,9 +540,10 @@ a:focus-visible {
 }
 
 .suggestion-chip {
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: var(--color-surface);
+  background: var(--surface-card);
+  color: var(--text-primary);
   padding: 6px 12px;
   cursor: pointer;
   font: inherit;
@@ -293,25 +577,15 @@ a:focus-visible {
   max-height: 160px;
   padding: 10px;
   font: inherit;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 12px;
-  background: var(--color-surface);
-  color: var(--color-text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-ground);
+  color: var(--text-primary);
+  box-sizing: border-box;
 }
 
 .send-button {
   flex: none;
-  padding: 10px 16px;
-  cursor: pointer;
-  font: inherit;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 12px;
-  background: var(--color-surface);
-}
-
-.send-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 /* --- Assistant markdown (inside the assistant bubble only) --- */
@@ -344,18 +618,20 @@ a:focus-visible {
 
 .bubble-markdown th,
 .bubble-markdown td {
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--border-strong);
   padding: 4px 8px;
   text-align: left;
   vertical-align: top;
 }
 
 .bubble-markdown code {
-  background: var(--color-surface-soft);
-  border: 1px solid var(--color-border);
+  background: var(--surface-ground);
+  border: 1px solid var(--border-hairline);
   border-radius: 4px;
   padding: 0 4px;
+  font-family: var(--font-mono);
   font-size: 0.8125em;
+  color: var(--text-primary);
 }
 
 .bubble-markdown pre {
@@ -369,7 +645,7 @@ a:focus-visible {
 }
 
 .bubble-markdown a {
-  color: inherit;
+  color: var(--accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -377,12 +653,13 @@ a:focus-visible {
 /* --- Outcome pieces inside the assistant bubble --- */
 
 .clarification-callout {
-  background: var(--color-clarification-surface);
-  border: 1px solid var(--color-border-strong);
-  border-left: 4px solid var(--color-border-strong);
-  border-radius: 8px;
+  background: var(--clarification-surface);
+  border: 1px solid var(--clarification-border);
+  border-left: 4px solid var(--clarification-border);
+  border-radius: var(--radius-sm);
   padding: var(--space-sm) 12px;
   margin-bottom: 8px;
+  color: var(--text-primary);
 }
 
 .clarification-callout:last-child {
@@ -400,26 +677,30 @@ a:focus-visible {
 }
 
 .commit-chip {
-  border: 1px solid var(--color-border-strong);
-  border-radius: 10px;
-  background: var(--color-surface-soft);
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--proof);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  color: var(--text-primary);
   padding: 8px 10px;
   font-size: 0.875rem;
 }
 
 .blocked-row {
-  border: 1px solid var(--color-warning-border);
-  border-radius: 10px;
-  background: var(--color-warning-surface);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-card);
+  background: var(--warning-surface);
+  color: var(--text-primary);
   padding: 8px 10px;
   font-size: 0.875rem;
 }
 
 .status-badge {
   display: inline-block;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: var(--color-warning-surface);
+  background: var(--surface-card);
+  color: var(--text-primary);
   padding: 2px 10px;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -428,7 +709,48 @@ a:focus-visible {
 .task-id {
   display: block;
   margin-top: 8px;
-  font-family: monospace;
-  font-size: 0.6875rem;
-  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* --- Responsive: single-column stack at narrow widths --- */
+
+@media (max-width: 900px) {
+  .app-shell {
+    padding: var(--space-sm);
+  }
+
+  .auth-shell {
+    padding: var(--space-sm);
+  }
+
+  .auth-card {
+    padding: var(--space-md);
+  }
+
+  .app-main {
+    flex-direction: column;
+  }
+
+  .app-sidebar {
+    width: 100%;
+    max-width: none;
+    flex: none;
+  }
+
+  .chat-panel {
+    min-width: 0;
+    flex: none;
+    width: 100%;
+  }
+
+  .chat-layout {
+    flex-direction: column;
+  }
+
+  .conversation-nav {
+    min-width: 0;
+    width: 100%;
+  }
 }

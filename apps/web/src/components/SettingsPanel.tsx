@@ -185,11 +185,10 @@ export default function SettingsPanel({
   };
 
   return (
-    <section aria-label="Configurações" style={{ flex: "1 1 280px", minWidth: 260 }}>
-      <h2>Configurações</h2>
+    <>
       <form onSubmit={handleSave}>
-        <div style={{ marginBottom: 12 }}>
-          <label htmlFor="spend-cap">Gasto por mensagem (USDC)</label>
+        <div className="field">
+          <label htmlFor="spend-cap">Gasto por tarefa (USDC)</label>
           <input
             id="spend-cap"
             type="number"
@@ -197,16 +196,17 @@ export default function SettingsPanel({
             step="any"
             inputMode="decimal"
             value={spendInput}
+            aria-describedby="spend-cap-help"
             onChange={(event) => {
               setSpendInput(event.target.value);
               setSpendDirty(true);
               setSavedMessage(null);
             }}
           />
-          <p>Alterar este valor vale a partir da próxima mensagem.</p>
+          <p id="spend-cap-help" className="field-help">Teto de gasto por tarefa: cada mensagem sua inicia uma tarefa — o ciclo do agente até a resposta — e este valor limita o gasto de toda a tarefa. Alterações valem a partir da próxima mensagem.</p>
         </div>
 
-        <div style={{ marginBottom: 12 }}>
+        <div className="field">
           <label htmlFor="postal-code">CEP</label>{" "}
           <input
             id="postal-code"
@@ -219,13 +219,13 @@ export default function SettingsPanel({
               setSavedMessage(null);
             }}
           />{" "}
-          <button type="button" onClick={clearPostal}>
+          <button type="button" className="btn-secondary" onClick={clearPostal}>
             Limpar CEP
           </button>
-          {postalCleared ? <p>Será removido ao salvar.</p> : null}
+          {postalCleared ? <p className="field-help">Será removido ao salvar.</p> : null}
         </div>
 
-        <div style={{ marginBottom: 12 }}>
+        <div className="field">
           <label htmlFor="shipping-method">Forma de entrega</label>{" "}
           <select
             id="shipping-method"
@@ -244,13 +244,13 @@ export default function SettingsPanel({
               </option>
             ))}
           </select>{" "}
-          <button type="button" onClick={clearShipping}>
+          <button type="button" className="btn-secondary" onClick={clearShipping}>
             Limpar forma de entrega
           </button>
-          {shippingCleared ? <p>Será removido ao salvar.</p> : null}
+          {shippingCleared ? <p className="field-help">Será removido ao salvar.</p> : null}
         </div>
 
-        <fieldset style={{ marginBottom: 12 }}>
+        <fieldset className="field">
           <legend>Já comprei nesta loja</legend>
           {STORE_OPTIONS.map((store) => (
             <div key={store.id}>
@@ -267,15 +267,15 @@ export default function SettingsPanel({
               </label>
             </div>
           ))}
-          <p>Ao salvar, o perfil passa a ser exatamente as lojas marcadas.</p>
+          <p className="field-help">Ao salvar, o perfil passa a ser exatamente as lojas marcadas.</p>
         </fieldset>
 
-        <button type="submit" disabled={saving}>
+        <button type="submit" className="btn-primary" disabled={saving}>
           Salvar
         </button>
       </form>
       <p aria-live="polite">{localError ?? ""}</p>
       <p aria-live="polite">{savedMessage ?? ""}</p>
-    </section>
+    </>
   );
 }

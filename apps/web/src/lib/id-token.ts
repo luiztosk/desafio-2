@@ -48,3 +48,22 @@ export function hasAdminGroup(
   return Array.isArray(groups) && groups.includes("Admins");
 }
 
+/**
+ * The display email claim (cosmetic only, same trust class as
+ * hasAdminGroup): the trimmed `email` claim iff it is a non-empty
+ * string after trim, else null. Never throws. Never sent or logged.
+ */
+export function emailFromClaims(
+  claims: Record<string, unknown> | null,
+): string | null {
+  if (claims === null) {
+    return null;
+  }
+  const email = claims["email"];
+  if (typeof email !== "string") {
+    return null;
+  }
+  const trimmed = email.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
