@@ -977,3 +977,110 @@ artifacts and fails spuriously): `./scripts/gates/check.sh` exit 0
 (`PASS test / lint / complexity / deps / duplication / mutation`).
 Independent QA verdict (author ≠ reviewer) is recorded on the fix
 PR; merge/deploy remain coordinator-owned, never from this session.
+
+## 9. Follow-up fix (2026-12-13) — Lambda images cannot start: no RIC in base, uvicorn CMD
+
+> **Status: fix slice `slice/lambda-image-fix`; specifier CONFIRM
+> under coordinator deploy authorization (same pre-approved pattern
+> as the header and §8); no `.feature` delta, no new ACC id. No deploy
+> from the fix session — the coordinator redeploys the two Lambda
+> stacks on top post-merge (no destroy). This section supersedes D3's
+> "one image per service serves both runtimes" for the Lambda side;
+> all other D-pins stand.**
+
+**Live failure.** After the §8 redeploy both stacks reached
+`CREATE_COMPLETE`, but every invoke failed: the seller Lambda logs
+show `Runtime.InvalidEntrypoint`. The buyer image carries the
+identical fault.
+
+**Root cause (double — both halves required).** (1) The Plan 45 base
+`python:3.13-slim` ships no Lambda Runtime Interface Client and no
+Lambda entrypoint; the container contract Lambda requires is the
+RIC entrypoint (`/lambda-entrypoint.sh` in `public.ecr.aws/lambda/*`,
+which consumes exactly one CMD argument — the handler string — then
+execs `awslambdaric`, or `aws-lambda-rie` locally). (2) The image CMD
+was the five-argument uvicorn server line; a Lambda image CMD must be
+the handler (`app.handler`). CDK's `ImageConfig.Command`
+`['app.handler']` override (D3) was already deployed and still could
+not save the function: an override cannot conjure a RIC into a
+non-Lambda base. **Why Plan 52 missed it:** the §3 step-5b smoke ran
+Mangum in-process (`python /smoke/handler_smoke.py`) inside the
+Fargate image — it proved ASGI translation while bypassing the
+container runtime contract entirely. The fix is therefore verified at
+that contract level (RIE) below, not in-process.
+
+**Fix (scope-locked; Fargate-safe).**
+
+- New separate Dockerfiles `infra/runtime/seller-lambda/Dockerfile`
+  and `infra/runtime/buyer-lambda/Dockerfile`. The Fargate Dockerfiles
+  and entrypoints are byte-untouched (proof below).
+- Base: `public.ecr.aws/lambda/python:3.13@sha256:d36f671f53febfe40de813fd07a541df16961b3893b2f44cf09f4e623e188539`
+  — the index digest pulled 2026-12-13 (amd64 manifest
+  `sha256:0ceb269f8c135ed85cb1108994f42d4ab3837c6352447d558055a060b129ceec`;
+  stacks are `X86_64`).
+- Same source trees as the Fargate images, rooted at `/var/task` (the
+  Lambda task root) with the same `PYTHONPATH` shape; the entrypoint
+  `app.py` is copied from the Fargate runtime dirs, so there is
+  exactly one entrypoint source per service and both keep the D4
+  loader + `handler = Mangum(app)` unchanged.
+- Same exact pip pins as the Fargate Dockerfiles, including
+  `mangum==0.22.0`, **except `uvicorn` dropped**: Lambda invokes the
+  handler in-process via the RIC — no HTTP server process exists for
+  uvicorn to be — and zero app code imports it (grep-verified: the
+  sole hit is a pyproject dependency declaration). The RIE runs below
+  import and serve both apps with no uvicorn installed.
+- `CMD ["app.handler"]` in both images; the CDK `cmd` override is
+  retained at the same value (deploy-time pin, D7.3 assertion
+  unchanged). `EXPOSE` dropped (no listener exists on Lambda).
+- Non-root posture retained as **numeric** `USER 10001:10001` +
+  `chown -R 10001:10001 /var/task`. Justification for differing from
+  the Fargate named-user form: the Lambda base ships no shadow-utils
+  (loop 1: first build failed `groupadd: command not found`, exit
+  127) — installing a distro package just for a username is churn,
+  and neither the RIC nor Python resolves the name (`HOME=/var/task`
+  is set explicitly). `/tmp` is mode 1777 in the base, so the
+  unprivileged RIC starts cleanly — proven below (`id -u` = 10001
+  in-container, both smokes).
+- Stacks: `AssetImageCode` file paths repointed at the new dirs and
+  header comments corrected; env/IAM/routes unchanged from §8.
+  `infra/test/lambda-stacks.test.ts` carries no asset-path assertions
+  (the template exposes only the `ImageUri` intrinsic + CMD), so it
+  stays byte-untouched.
+
+**Gate evidence (2026-12-13).** Image builds: both OK
+(`desafio2-seller-lambda:image-fix`,
+`desafio2-buyer-lambda:image-fix`). RIE smokes — `docker run` +
+`POST /2015-03-31/functions/function/invocations` with payload-2.0
+events; dummy envs only (`SELLER_ADDRESS` preset → loader skip path;
+no `*_SECRET_ARN` envs; no AWS calls on any smoked path):
+
+- seller `GET /offers` → `200`, routes body:
+  `{"statusCode": 200, "body":
+  "{\"routes\":[{\"route\":\"/agregador/cupons\",\"price_usdc\":0.01,...` (seller address = the preset dummy).
+- seller `GET /agregador/cupons` unsigned → `402` with a
+  `payment-required` response header present (payload-2.0 casing is
+  Mangum's; presence is the pin — same pin as §3 step 5b) and the
+  x402 `accepts` body.
+- buyer `POST /chat` without an Authorization header → app-level
+  `401`, exact shape:
+  `{"statusCode": 401, "body": "{\"detail\":\"Missing bearer token\"}",
+  "headers": {"www-authenticate": "Bearer", ...}}` (in AWS the
+  gateway JWT authorizer 401s first; this is the app-composition
+  proof). Buyer `GET /chat` → `405` (parity bonus).
+- Both containers: `INIT RTDONE(status: success)`;
+  `docker exec … id -u` = `10001`.
+
+Jest `npm test --prefix infra` (web built first per Plan 45 D5):
+`tests 66 / pass 66 / fail 0`, exit 0. Python gates after removing
+generated trees (`apps/web/node_modules`, `infra/cdk.out*`,
+`infra/dist`, `infra/node_modules`): `./scripts/gates/check.sh`
+exit 0 (`PASS test / lint / complexity / deps / duplication /
+mutation`). Fargate proof: `git diff -- infra/runtime/seller-api
+infra/runtime/buyer-api` is empty, and `git status` shows only the
+two Lambda stacks modified + the two new `*-lambda` dirs + this
+section. Loop ledger: 1 (cause: `groupadd` absent in Lambda base →
+numeric USER, above). Independent QA verdict (author ≠ reviewer,
+diff + RIE evidence only) is recorded on the fix PR; merge/deploy
+remain coordinator-owned, never from this session. The coordinator
+redeploys `SellerLambdaStack`/`BuyerLambdaStack` on top — the new
+image assets replace the broken ones, no destroy anywhere.
