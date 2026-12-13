@@ -1,10 +1,13 @@
-// Chat panel (Plan 30 §2.1, Plan 55 slice B polish): transcript,
-// textarea composer (Enter submits, Shift+Enter newline), in-memory
+// Chat panel (Plan 30 §2.1, Plan 55 slice B, Plan 54 P1-1/P1-2 slice C):
+// bubble transcript (user right / assistant left), thinking bubble,
+// suggestion chips, autosizing textarea composer (Enter submits,
+// Shift+Enter newline), follow-bottom scrolling, and the in-memory
 // session list. Conversation state lives in App; this panel sends
-// through callbacks. Model/user text stays plain-text-safe.
+// through callbacks. User text stays plain text; only assistant text
+// (inside TurnOutcomeView) goes through the safe markdown renderer.
 
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import type { ChatResponse } from "../types";
 import TurnOutcomeView from "./TurnOutcomeView";
 
@@ -14,6 +17,8 @@ export interface LocalTurn {
   response: ChatResponse | null;
   /** True when the send failed with a retryable 500/network error (§2.4). */
   failed: boolean;
+  /** Epoch milliseconds when the turn was created; optional for older turns. */
+  createdAt?: number;
 }
 
 export interface LocalConversation {
@@ -51,10 +56,129 @@ interface ChatPanelProps {
   onRetry: (turnId: string) => void;
 }
 
+// Starter prompts for the empty state (pt-BR user-facing copy). Clicking
+// a chip goes through the exact same onSend path as typed text, so the
+// App-side sending guard still applies.
+const SUGGESTION_PROMPTS: string[] = [
+  "Olá! Como você pode me ajudar?",
+  "Quero comprar um produto. Por onde eu começo?",
+  "O que você consegue fazer?",
+];
+
+const COMPOSER_MAX_HEIGHT_PX = 160;
+const FOLLOW_BOTTOM_SLACK_PX = 48;
+
+function formatTimestamp(createdAt: number): { iso: string; label: string } | null {
+  const date = new Date(createdAt);
+  if (!Number.isFinite(date.getTime())) {
+    return null;
+  }
+  return {
+    iso: date.toISOString(),
+    label: date.toLocaleTimeString("pt-BR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  };
+}
+
+// Shared shell for every assistant-side bubble (outcome, error, thinking):
+// assistant row + "A" avatar + bubble div + "Agente" author meta. Only the
+// bubble class/role and the body differ per call site.
+function AssistantBubble({
+  children,
+  bubbleClassName = "bubble bubble-assistant",
+  showAuthor = true,
+  role,
+  ariaLabel,
+}: {
+  children: ReactNode;
+  bubbleClassName?: string;
+  showAuthor?: boolean;
+  role?: "status";
+  ariaLabel?: string;
+}) {
+  return (
+    <article className="bubble-row bubble-row-assistant" aria-label="Agente">
+      <span className="avatar" aria-hidden="true">
+        A
+      </span>
+      <div className={bubbleClassName} role={role} aria-label={ariaLabel}>
+        {showAuthor ? (
+          <div className="bubble-meta">
+            <span className="bubble-author">Agente</span>
+          </div>
+        ) : null}
+        {children}
+      </div>
+    </article>
+  );
+}
+
+// One transcript turn: the user's bubble plus, when present, the
+// assistant outcome bubble or the retryable-error bubble.
+function TurnBubble({
+  turn,
+  sending,
+  onRetry,
+}: {
+  turn: LocalTurn;
+  sending: boolean;
+  onRetry: (turnId: string) => void;
+}) {
+  const timestamp =
+    turn.createdAt !== undefined ? formatTimestamp(turn.createdAt) : null;
+  const showErrorBubble = turn.failed && turn.response === null;
+  return (
+    <li className="turn">
+      <article className="bubble-row bubble-row-user" aria-label="Você">
+        <span className="avatar" aria-hidden="true">
+          V
+        </span>
+        <div className="bubble bubble-user">
+          <div className="bubble-meta">
+            <span className="bubble-author">Você</span>
+            {timestamp !== null ? (
+              <time dateTime={timestamp.iso}>{timestamp.label}</time>
+            ) : null}
+          </div>
+          {/* Plain React text children: user input is
+              never parsed as markdown or HTML. */}
+          <p className="bubble-text">{turn.userMessage}</p>
+        </div>
+      </article>
+
+      {turn.response !== null ? (
+        <AssistantBubble>
+          <TurnOutcomeView response={turn.response} />
+        </AssistantBubble>
+      ) : null}
+
+      {showErrorBubble ? (
+        <AssistantBubble bubbleClassName="bubble bubble-assistant bubble-error">
+          <p className="error-text">
+            Não foi possível enviar sua mensagem. Tente novamente.
+          </p>
+          <button
+            type="button"
+            className="retry-button"
+            onClick={() => onRetry(turn.id)}
+            disabled={sending}
+          >
+            Tentar novamente
+          </button>
+        </AssistantBubble>
+      ) : null}
+    </li>
+  );
+}
+
 export default function ChatPanel(props: ChatPanelProps) {
   const { conversations, activeConversation, sending } = props;
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const pinnedToBottomRef = useRef(true);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -65,6 +189,47 @@ export default function ChatPanel(props: ChatPanelProps) {
       inputRef.current?.focus();
     }
   }, [sending]);
+
+  // Textarea autosize: grow with content up to the cap, shrink back on
+  // clear/send (draft resets to "" in submitDraft). Height is written
+  // imperatively so no style prop fights the layout.
+  useEffect(() => {
+    const element = inputRef.current;
+    if (!element) {
+      return;
+    }
+    element.style.height = "auto";
+    const nextHeight = Math.min(element.scrollHeight, COMPOSER_MAX_HEIGHT_PX);
+    element.style.height = `${nextHeight}px`;
+  }, [draft]);
+
+  // Follow-bottom tracking: scrolling up yields (pinned = false);
+  // returning near the bottom re-pins. Switching conversations restarts
+  // pinned so the new transcript opens at its latest turn.
+  useEffect(() => {
+    pinnedToBottomRef.current = true;
+  }, [activeConversation.id]);
+
+  useEffect(() => {
+    if (!pinnedToBottomRef.current) {
+      return;
+    }
+    const element = transcriptRef.current;
+    if (!element) {
+      return;
+    }
+    element.scrollTop = element.scrollHeight;
+  }, [activeConversation.turns, sending, activeConversation.id]);
+
+  const handleTranscriptScroll = () => {
+    const element = transcriptRef.current;
+    if (!element) {
+      return;
+    }
+    const distanceFromBottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight;
+    pinnedToBottomRef.current = distanceFromBottom <= FOLLOW_BOTTOM_SLACK_PX;
+  };
 
   const submitDraft = () => {
     const message = draft.trim();
@@ -88,14 +253,24 @@ export default function ChatPanel(props: ChatPanelProps) {
     }
   };
 
+  const handleSuggestionClick = (prompt: string) => {
+    if (sending) {
+      return;
+    }
+    props.onSend(prompt);
+    inputRef.current?.focus();
+  };
+
+  const isEmpty = activeConversation.turns.length === 0;
+
   return (
-    <section aria-label="Conversa" style={{ flex: "2 1 420px", minWidth: 300 }}>
-      <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-        <nav aria-label="Conversas" style={{ minWidth: 160 }}>
+    <section aria-label="Conversa" className="chat-panel">
+      <div className="chat-layout">
+        <nav aria-label="Conversas" className="conversation-nav">
           <button type="button" onClick={props.onNewConversation}>
             Nova conversa
           </button>
-          <ul style={{ listStyle: "none", padding: 0 }}>
+          <ul className="conversation-list">
             {conversations.map((conversation) => (
               <li key={conversation.id}>
                 <button
@@ -111,44 +286,73 @@ export default function ChatPanel(props: ChatPanelProps) {
               </li>
             ))}
           </ul>
-          <p>As conversas ficam apenas nesta página e somem ao recarregar.</p>
+          <p className="conversation-note">
+            As conversas ficam apenas nesta página e somem ao recarregar.
+          </p>
         </nav>
 
-        <div style={{ flex: 1 }}>
-          <div aria-live="polite">
-            {activeConversation.turns.length === 0 ? (
-              <p>Envie uma mensagem para começar.</p>
-            ) : null}
-            {activeConversation.turns.map((turn) => (
-              <div
-                key={turn.id}
-                style={{ border: "1px solid #ddd", padding: 10, marginBottom: 10 }}
-              >
-                <p>
-                  <strong>Você:</strong> {turn.userMessage}
-                </p>
-                {turn.response !== null ? (
-                  <TurnOutcomeView response={turn.response} />
-                ) : null}
-                {turn.failed && turn.response === null ? (
-                  <button
-                    type="button"
-                    onClick={() => props.onRetry(turn.id)}
-                    disabled={sending}
-                  >
-                    Tentar novamente
-                  </button>
-                ) : null}
+        <div className="chat-main">
+          <div
+            ref={transcriptRef}
+            className="transcript"
+            aria-live="polite"
+            onScroll={handleTranscriptScroll}
+          >
+            {isEmpty ? (
+              <div className="welcome-bubble">
+                <p>Olá! Envie uma mensagem para começar.</p>
+                <ul className="suggestion-chips">
+                  {SUGGESTION_PROMPTS.map((prompt) => (
+                    <li key={prompt}>
+                      <button
+                        type="button"
+                        className="suggestion-chip"
+                        onClick={() => handleSuggestionClick(prompt)}
+                        disabled={sending}
+                      >
+                        {prompt}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            ))}
+            ) : (
+              <ol className="bubble-list">
+                {activeConversation.turns.map((turn) => (
+                  <TurnBubble
+                    key={turn.id}
+                    turn={turn}
+                    sending={sending}
+                    onRetry={props.onRetry}
+                  />
+                ))}
+              </ol>
+            )}
+
+            {sending ? (
+              <AssistantBubble
+                bubbleClassName="bubble bubble-assistant bubble-thinking"
+                showAuthor={false}
+                role="status"
+                ariaLabel="Pensando…"
+              >
+                <span className="sr-only">Pensando…</span>
+                <span className="thinking-dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </AssistantBubble>
+            ) : null}
           </div>
 
-          {sending ? <p aria-live="polite">Pensando…</p> : null}
-
-          <form onSubmit={handleSubmit}>
-            <label htmlFor="chat-message">Mensagem</label>{" "}
+          <form className="composer" onSubmit={handleSubmit}>
+            <label htmlFor="chat-message" className="composer-label">
+              Mensagem
+            </label>{" "}
             <textarea
               id="chat-message"
+              className="composer-input"
               ref={inputRef}
               rows={3}
               value={draft}
@@ -158,6 +362,7 @@ export default function ChatPanel(props: ChatPanelProps) {
             />{" "}
             <button
               type="submit"
+              className="send-button"
               disabled={sending || draft.trim() === ""}
             >
               Enviar

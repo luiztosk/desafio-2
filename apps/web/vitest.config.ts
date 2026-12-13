@@ -1,9 +1,11 @@
 import { defineConfig } from "vitest/config";
 
-// Slice B: pure-function unit tests only (component tests are slice C).
+// Pure-function lib tests run in the node environment (slice B).
+// Component tests opt into jsdom per file with a
+// `// @vitest-environment jsdom` docblock (slice C).
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
   },
 });

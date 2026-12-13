@@ -296,7 +296,13 @@ export default function App() {
               )
             : [
                 ...current.turns,
-                { id: newId(), userMessage: message, response, failed: false },
+                {
+                  id: newId(),
+                  userMessage: message,
+                  response,
+                  failed: false,
+                  createdAt: Date.now(),
+                },
               ],
       }));
     } catch (caught) {
@@ -320,6 +326,7 @@ export default function App() {
                   userMessage: message,
                   response: null,
                   failed: apiError.status === 500 || apiError.status === 0,
+                  createdAt: Date.now(),
                 },
               ],
       }));

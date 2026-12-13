@@ -510,3 +510,28 @@ spend, or remaining-budget computation (ADR 0001).
   (`cheatsheetseries.owasp.org`) §HTML Sanitization (DOMPurify) and safe
   sinks; OWASP JWT Cheat Sheet / RFC 9700 OAuth Security BCP (token
   storage posture, §3.3). No secret values appear in this document.
+
+## 7. Slice C outcome (2026-12-13, appended by gauntlet_main)
+
+Plan 54 P1-1/P1-2 delivered on branch `slice/frontend-bubbles` as a PR to
+`main` (no merge, no deploy by the slice session; coordinator publishes
+the build after merge). `apps/web/**` only: bubble message interface
+(user/assistant alignment, avatars, timestamps via optional
+`LocalTurn.createdAt`, follow-bottom auto-scroll, textarea autosize,
+thinking bubble with animated dots, error bubble reusing the failed
+turn's retry), safe assistant markdown (`react-markdown` 9.0.3 +
+`remark-gfm` 4.0.1 exact pins, no `rehype-raw`, links
+`rel="noopener noreferrer"`; user text stays plain), commit/blocked
+chips from the existing outcome shape (no invented amounts),
+clarification callout, empty-state suggestion chips, and a11y basics
+(`aria-live`, `role="status"` pending, focus management,
+`:focus-visible`). Backend contract unchanged (sync `POST /chat`, no
+streaming invented); slice-B auth/settings/invite semantics untouched
+(`apiClient.ts`/`types.ts` byte-untouched). Gauntlet: coder → cleaner
+(behavior-preserving dedupe + standalone lockfile sync) → QA PASS
+(diff+evidence only). Loops: 0. Gates: web `npm test` 39 passed (22
+pre-existing + 17 new component tests), typecheck 0, `npm run build`
+green, bundle secret grep: no secret values (benign React
+property-table tokens only); Python `scripts/gates/check.sh`: all six
+PASS (`survived=0 unchecked=0`). Streaming (P1-3) remains a separate
+backend slice, unfunded here.
