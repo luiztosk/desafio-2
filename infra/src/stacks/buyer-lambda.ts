@@ -3,6 +3,7 @@ import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as authorizers from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
@@ -44,6 +45,12 @@ export class BuyerLambdaStack extends Stack {
       ),
     );
     props.sellerAddressSecret.grantRead(role);
+
+    // Task-ledger grant (Plan 59 §D-D.3): explicit in this stack so the
+    // Lambda variant is correct standalone, mirroring BuyerApiStack.
+    // fromTableName creates no table resource here.
+    dynamodb.Table.fromTableName(this, 'TaskLedgerTable', 'task-ledger')
+      .grantReadWriteData(role);
 
     // Admin invites (Plan 55 §D5.2): exactly the three Cognito admin
     // actions on the pool ARN on the shared buyer-payment role (same
@@ -99,6 +106,7 @@ export class BuyerLambdaStack extends Stack {
           'https://desafio2-web-826373215570.s3.amazonaws.com',
         ],
         allowMethods: [
+          apigwv2.CorsHttpMethod.GET,
           apigwv2.CorsHttpMethod.POST,
           apigwv2.CorsHttpMethod.PUT,
           apigwv2.CorsHttpMethod.OPTIONS,
@@ -149,6 +157,17 @@ export class BuyerLambdaStack extends Stack {
       routeKey: apigwv2.HttpRouteKey.with(
         '/admin/invites',
         apigwv2.HttpMethod.POST,
+      ),
+      integration,
+      authorizer: this.authorizer,
+    });
+    // Admin traces (Plan 59 §D-D): same JWT authorizer, audience
+    // unchanged; admin-group enforcement lives in the buyer app.
+    new apigwv2.HttpRoute(this, 'TracesRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/admin/traces',
+        apigwv2.HttpMethod.GET,
       ),
       integration,
       authorizer: this.authorizer,

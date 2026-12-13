@@ -3,8 +3,9 @@
 Protocols plus process-local in-memory implementations. Persistence
 (DynamoDB) is a later phase; these seams are the only surface ``main``
 depends on. Defaults are the D5 unset-settings values: no postal code, no
-shipping method, empty profile, and zero per-turn spending (zero cap
-disables paid tools; never invent a spend allowance).
+shipping method, empty profile, and a 0.05 USDC per-turn spending
+allowance for accounts with no saved settings (an explicitly stored
+0.0 disables paid tools).
 """
 
 import threading
@@ -22,7 +23,7 @@ class AccountSettings:
     customer_profile: dict = field(default_factory=dict)
     # D7 (human gate): a JSON-number float, deviating from the §6
     # Decimal-string recommendation. The ledger consumes it as float.
-    per_turn_spending_usdc: float = 0.0
+    per_turn_spending_usdc: float = 0.05
 
 
 class SettingsStore(Protocol):

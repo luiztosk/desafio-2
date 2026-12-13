@@ -1,0 +1,207 @@
+"""Buyer-api-owned turn trace store (Plan 59 §D-B/§D-C).
+
+One metadata-only record per completed ``/chat`` turn (task, user,
+timestamp, status, cap, settled spend, commits, blocked — never
+message or assistant text), written at turn finalize and read back by
+admins only via ``GET /admin/traces``. The in-memory store serves the
+``memory`` ledger backend; ``DynamoTraceStore`` writes ``sk=TRACE``
+items onto the same ``task-ledger`` table and lists them by bounded
+sequential scan. Importing this module never imports boto3.
+
+Audit lines carry only SHA-256 fingerprint prefixes of the actor and
+filter subs — never a raw ``sub``, message text, or commits content.
+"""
+
+import copy
+import hashlib
+import logging
+import threading
+from decimal import Decimal
+from typing import Protocol
+
+logger = logging.getLogger("buyer_api.traces")
+
+MAX_SCAN_ITEMS = 10_000
+
+_RECORD_FIELDS = (
+    "task_id",
+    "user_id",
+    "created_at",
+    "status",
+    "cap_usdc",
+    "spend_total_usdc",
+    "commits",
+    "blocked",
+)
+
+
+class TraceStore(Protocol):
+    """Completed-turn trace persistence seam (structural)."""
+
+    def record(self, trace: dict) -> None:
+        """Persist one completed-turn trace record."""
+        ...
+
+    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+        """Return traces newest-first, already truncated to ``limit``."""
+        ...
+
+
+def fingerprint(value: str) -> str:
+    """Correlatable fingerprint: ``sha256(value)[:12]`` hex."""
+    return hashlib.sha256(value.encode()).hexdigest()[:12]
+
+
+def log_trace_access(
+    actor_sub: str, filter_user_id: str | None, outcome: str, count: int
+) -> None:
+    """Emit one structured audit line (fingerprints only, never raw subs)."""
+    filter_print = (
+        fingerprint(filter_user_id) if filter_user_id is not None else "none"
+    )
+    logger.info(
+        "trace access actor=%s filter=%s outcome=%s count=%s",
+        fingerprint(actor_sub),
+        filter_print,
+        outcome,
+        count,
+    )
+
+
+def log_trace_record_failure() -> None:
+    """Emit one generic line for a swallowed trace-record failure."""
+    logger.warning("trace record failed")
+
+
+def _sort_newest_first(traces: list[dict]) -> list[dict]:
+    """Sort by ``created_at`` desc; ties break by ``task_id`` desc."""
+    return sorted(
+        traces,
+        key=lambda trace: (trace.get("created_at", ""), trace.get("task_id", "")),
+        reverse=True,
+    )
+
+
+class InMemoryTraceStore:
+    """Dict + lock trace store keyed by ``task_id``."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by_task_id: dict[str, dict] = {}
+
+    def record(self, trace: dict) -> None:
+        with self._lock:
+            self._by_task_id[trace["task_id"]] = copy.deepcopy(trace)
+
+    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+        with self._lock:
+            traces = [
+                copy.deepcopy(trace)
+                for trace in self._by_task_id.values()
+                if user_id is None or trace.get("user_id") == user_id
+            ]
+        return _sort_newest_first(traces)[:limit]
+
+
+def _to_dynamo_numbers(value: object) -> object:
+    """Recursively convert numbers to ``Decimal(str(...))`` for DynamoDB."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float, Decimal)):
+        return Decimal(str(value))
+    if isinstance(value, dict):
+        return {key: _to_dynamo_numbers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_to_dynamo_numbers(item) for item in value]
+    return value
+
+
+def _from_dynamo_numbers(value: object) -> object:
+    """Recursively convert ``Decimal`` read-back values to ``float``."""
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {key: _from_dynamo_numbers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_from_dynamo_numbers(item) for item in value]
+    return value
+
+
+def _scan_page_items(response: object) -> list:
+    """Items of one scan response (empty for a non-dict response)."""
+    if isinstance(response, dict):
+        return response.get("Items", [])
+    return []
+
+
+def _trace_from_dynamo_item(item: dict, user_id: str | None) -> dict | None:
+    """Trace record for one scanned item, or None when filtered out."""
+    if item.get("sk") != "TRACE":
+        return None
+    if user_id is not None and item.get("user_id") != user_id:
+        return None
+    return {
+        field_name: _from_dynamo_numbers(item[field_name])
+        for field_name in _RECORD_FIELDS
+        if field_name in item
+    }
+
+
+def _collect_scan_page(
+    items: list, user_id: str | None, scanned: int
+) -> tuple[list[dict], int]:
+    """Collect one page's traces within the scan budget.
+
+    ``scanned`` counts every item examined (TRACE or not); collection
+    stops as soon as the budget is exhausted, mid-page included.
+    """
+    collected: list[dict] = []
+    for item in items:
+        if scanned >= MAX_SCAN_ITEMS:
+            break
+        scanned += 1
+        trace = _trace_from_dynamo_item(item, user_id)
+        if trace is not None:
+            collected.append(trace)
+    return collected, scanned
+
+
+class DynamoTraceStore:
+    """``sk=TRACE`` trace records on the shared ``task-ledger`` table."""
+
+    def __init__(self, table: object) -> None:
+        self._table = table
+
+    def record(self, trace: dict) -> None:
+        item: dict[str, object] = {
+            "pk": f"TASK#{trace['task_id']}",
+            "sk": "TRACE",
+        }
+        for field_name in _RECORD_FIELDS:
+            if field_name in trace:
+                item[field_name] = _to_dynamo_numbers(trace[field_name])
+        self._table.put_item(Item=item)
+
+    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+        collected: list[dict] = []
+        scanned = 0
+        start_key = None
+        while True:
+            scan_kwargs: dict[str, object] = {}
+            if start_key is not None:
+                scan_kwargs["ExclusiveStartKey"] = start_key
+            response = self._table.scan(**scan_kwargs)
+            page, scanned = _collect_scan_page(
+                _scan_page_items(response), user_id, scanned
+            )
+            collected.extend(page)
+            if scanned >= MAX_SCAN_ITEMS:
+                break
+            start_key = (
+                response.get("LastEvaluatedKey")
+                if isinstance(response, dict)
+                else None
+            )
+            if not start_key:
+                break
+        return _sort_newest_first(collected)[:limit]
