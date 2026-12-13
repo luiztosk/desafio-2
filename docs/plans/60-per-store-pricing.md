@@ -1,8 +1,9 @@
 # 60 — Per-store product pricing and best-offer presentation (working spec)
 
-> **Status: SPEC ONLY — D3 decided by human 2026-12-13 (seeded random
-> derivation, §2.3); remaining gate questions §7. No code, data, seed, or
-> `.feature` file is changed by this document.** Authority: ADR 0005,
+> **Status: SPEC ONLY — human gate DECIDED 2026-12-13 (Q1–Q7, §7;
+> Q6 tie = present both offers, §3.4; budget-degradation ACC-087…
+> proposed for S4 freeze, §5). No code, data, seed, or `.feature`
+> file is changed by this document.** Authority: ADR 0005,
 > Plan 12 (Phases 2/4), Plan 14 (frozen acceptance ACC-001…078), Plan 15
 > (role protocol), Plan 17 §1 (the decision this spec proposes to
 > supersede), Plan 19 (parallel-slice safety), Plan 41 §4 (caveats).
@@ -12,10 +13,9 @@
 > **best offer combining store price + shipping + coupons**, which
 > presupposes a saved product price **per store**.
 >
-> **Recommendation-first:** §0 is the decision list for the human gate.
-> §1 proves the current state with file:line anchors. Nothing in §2–§5
-> may be implemented until the gate questions in §7 are answered and,
-> where §5 says so, acceptance is re-frozen.
+> **Recommendation-first:** §0 is the decision list (all DECIDED, §7).
+> §1 proves the current state with file:line anchors. Code follows
+> only via S1–S4 (§6) against the re-frozen literals (§5).
 
 ## 0. Verdict and decisions for the human gate
 
@@ -44,7 +44,7 @@ Decisions (recommendation first; each needs an explicit human answer):
 | D3 | Price derivation | **DECIDED by human 2026-12-13: seeded random multiplier ×0.8–1.2 per (product, store) pair, uniform (§2.3).** Anchor = current global `price_brl`; multiplier derived deterministically from `SHA256("{store}:{product_id}")` so regeneration reproduces identical literals; snapped to BRL 2dp; values re-derived at S1 from the seed, then frozen as literals. Supersedes the earlier tier-multiplier candidate (0.95/1.00/1.05) — `price_tier` ordering is no longer monotonic (§2.3). |
 | D4 | Legacy fixtures `fone-xyz`/`fone-abc` | **Re-freeze honestly (§5):** let their per-store prices diverge like every other product and amend ACC-035…043/062 numbers. The zero-delta alternative (fixtures exempt from the seeded derivation) is offered but creates two price classes in one catalog — not recommended; D3 as decided applies to fixtures too. |
 | D5 | Best-offer computation home | **Shared oracle, buyer-side presentation (§3).** One deterministic `rank_offers`-style function in `shared_python.oracle`, reused by buyer presentation and the evaluator. **No new seller endpoint and no new paid route** (challenge fixes three paid routes; a fourth breaks ACC-025). Seller keeps serving per-store coupon/shipping resources; buyer loops stores. |
-| D6 | Buyer access to per-store prices for presentation | **Free seller catalog read (§4):** per-store prices are public catalog data (challenge: publish price/coverage free, `DONT-MODIFY…:45`), so expose them on a free (non-x402) seller read or extend the free offers surface — **not** behind payment and **not** by buyer importing sim-data literals (ADR 0004 buyer↔seller-over-HTTP direction, `apps/buyer-api/src/buyer_api/paid.py:64`). Exact surface is a gate question (Q5). |
+| D6 | Buyer access to per-store prices for presentation | **DECIDED (Q5 YES): new free (non-x402) `GET` catalog endpoint (§4)** — not an `/offers` extension, not behind payment, not a buyer-side sim-data import (ADR 0004 buyer↔seller-over-HTTP direction, `apps/buyer-api/src/buyer_api/paid.py:64`). Presentation prompt amendment approved (§3.2). Per-store prices are public catalog data (challenge: publish price/coverage free, `DONT-MODIFY…:45`). |
 | D7 | Currency/rounding | **BRL 2dp for all product/shipping/total money; USDC 6dp only for x402 access fees (§3.3).** The brief's "USDC 6dp" applies to route prices (10000/30000/20000 smallest units), never to catalog totals. No BRL→USDC conversion anywhere. |
 | D8 | Acceptance impact | **Re-freeze required (§5).** Changing oracle literals changes frozen ACC numbers; per ADR 0005 item 3 that is an acceptance-level change needing human freeze approval before any coder starts. Zero-delta is only possible under D4's rejected variant and only for the legacy-fixture ACCs — the expanded-catalog tests, seed pins, and `EXPECTED_COMMITS` price-driver cases still move. |
 | D9 | Slice order | **Sequential S1→S4 (§6), never parallel** (shared oracle/sim-data literals and `features/` — Plan 19 path-disjointness fails by construction). |
@@ -383,15 +383,34 @@ Two disjoint money domains, already pinned in code — do not merge:
   asserted in ACC-026). Buyer ledger/cap accounting is USDC and is
   untouched by catalog BRL changes.
 
-### 3.4 Tie-breaking (deterministic, proposed)
+### 3.4 Tie-breaking — DECIDED (Q6): present both tied offers
 
-1. Lowest `total` (BRL round2). 2. Lowest `shipping`. 3. Highest
-discount amount. 4. Canonical store order
-`china_store < libre_store < mara_stores` (the catalog's existing
-canonical order, Plan 27/34 precedent). Pickup and delivery rankings
-are never mixed (shipping method is an inv-level input). Exact-equal
-totals therefore resolve identically in buyer, oracle, and evaluator —
-required so `EXPECTED_COMMITS` stays derivable rather than asserted.
+**Human decision Q6 (2026-12-13), overriding the earlier
+canonical-single-winner proposal:** this is a recommendation service,
+not the final purchase, so no canonical pick is forced on the user.
+
+Ranking (`rank_offers`, user-facing): order by 1. lowest `total`
+(BRL round2), 2. lowest `shipping`, 3. highest discount amount.
+Offers equal through step 3 are **tied**: `rank_offers` returns both
+(or all) tied offers flagged `tied: true`, and the presentation layer
+shows both to the user. Canonical store order
+(`china_store < libre_store < mara_stores`, the catalog's existing
+canonical order) is used **only** as a stable sort key for display
+ordering of non-tied offers — never to silently drop a tied offer.
+
+Commit path (determinism preserved): when a single `commit_order` is
+required (purchase simulation / evaluator replay), the canonical
+order **is** applied inside commit selection to choose
+deterministically among tied offers, so `compute_final_price` and
+`EXPECTED_COMMITS` stay reproducible. Presentation shows both;
+commit picks canonically. The two layers must not be conflated:
+`rank_offers` never discards a tie, `commit_order` selection never
+invents a price difference.
+
+Pickup and delivery rankings are never mixed (shipping method is an
+inv-level input). The LojasMara threshold and coupon `min_total_brl`
+semantics in Q6's second half are unchanged: evaluated on the
+pre-discount per-store price (§3.2).
 
 ## 4. API / wire deltas
 
@@ -401,7 +420,7 @@ required so `EXPECTED_COMMITS` stays derivable rather than asserted.
 | Seller `_catalog_subtotal(cart)` → `_catalog_subtotal(cart, store)` | Price lookup becomes per-store; unknown store-for-product → 422 (same `_UnknownReference` path) | `main.py:261-278` |
 | Seller applicable/shipping resources | Request/response **keys unchanged**; `subtotal_after_discount` / shipping `cost` values recomputed per store | `main.py:367-436` |
 | Seller aggregator filter | `product["stores"]` → keys of `prices_by_store` | `main.py:309-310` |
-| Seller free catalog read (D6/Q5) | **New** free (non-x402) surface exposing per-store prices for presentation, or extension of `/offers` — gate decides; must not alter ACC-025's three-route listing semantics without re-freeze | `main.py:871-886` |
+| Seller free catalog read (D6/Q5) | **DECIDED (Q5 YES): new free (non-x402) `GET` endpoint** exposing per-store prices for presentation — not an extension of `/offers` (ACC-025's three-route listing semantics untouched). Exact path/shape fixed in S2 (`GET /catalog/products`-style; specifier proposal, S2 confirms) | `main.py:871-886` |
 | Dynamo `product-catalog` item | `price_brl N` → `prices_by_store M{store:N}`; PK `product_id` unchanged; seed `mapping.ts`/`snapshot.ts`/`generate_seed.py` regenerated | `mapping.ts:25-38`, `main.ts:40-46` |
 | Buyer `paid.py` | No request-shape change (cart/store/CEP inputs already sufficient); new presentation consumes catalog read + ranked offers | `paid.py:162-212` |
 | Buyer prompt/tools | Amend "do not report prices" scoping; optionally expose `rank_offers` result via existing context tool — no new paid tool | `prompts.py:7`, `tools.py:27-48` |
@@ -431,7 +450,7 @@ ACCs assuming the global price (numeric or decision-level):
 | ACC-043 (`006:98-105`) | `fone-xyz` 200 / `prod_2003hw286` 1000 at libre, `ELETRO10` | Libre literals split |
 | ACC-029, 030 (`005:53-70`) | Seller subtotal from global price (200→180; 1000→null) | Libre values change; category/no-match semantics unchanged |
 | ACC-048, 050 (`006:133-150`) | Evaluator sees 205.15 vs 208.25 | Reason strings re-derive from new oracle values |
-| ACC-051 + cases (`006:152-158`) | 7 cases well-formed; `china-vs-libre-*` expected commits assume price-equal `fone-xyz` | Case validity unchanged, but `decision_driver` may flip (`price` ↔ `shipping`) once derived prices are known; `EXPECTED_COMMITS` re-derived in S3/S4 |
+| ACC-051 + cases (`006:152-158`) | 7 cases well-formed; `china-vs-libre-*` expected commits assume price-equal `fone-xyz` | Case validity unchanged, but `decision_driver` may flip (`price` ↔ `shipping`) once derived prices are known; `EXPECTED_COMMITS` re-derived in S3/S4. Q6 tie rule does not change ACC-051 validity — any exact tie in presentation shows both offers (ACC-084) while the expected commit still picks canonically (§3.4) |
 | ACC-001 (`001:18-27`) | Generic flow "calls shipping quotes for the best offers" | No numeric BRL literal; flow gains a price term — binding text may need a ranked-offer step (unfrozen until gate) |
 | ACC-005 (`001:56-62`) | "Sufficient free data → expected commit" | Free-sufficiency now requires per-store prices in free data (D6); expected commit may flip per derived prices |
 
@@ -452,9 +471,12 @@ against the generated values. Zero-delta exists only under the
 rejected D4 variant (fixtures exempt) and even then only for the
 fixture ACCs — seed pins, schema tests, and evaluator reason strings
 still move. Per ADR 0005 item 3, the amended literals and the new
-scenarios below need explicit human freeze approval before S1 starts;
-this spec proposes, the human freezes. No `.feature` file is written
-by this slice.
+scenarios need explicit human freeze approval before S1 starts —
+**given at the 2026-12-13 gate for the re-freeze path and ACC-079…086
+(Q4 YES, §7)**; the S1-derived literals themselves are frozen at the
+S1-output gate, and ACC-087…090 (budget degradation) are frozen at
+the S4 gate. This spec proposes, the human freezes. No `.feature`
+file is written by this slice.
 
 **Proposed Gherkin delta (for human freeze; NOT written here):** new
 file `features/009-per-store-pricing.feature`, next free ids
@@ -473,15 +495,55 @@ ACC-079…, scenarios:
 5. **ACC-083 — LojasMara threshold on per-store price:** derived
    mara price ≥150.00 → free standard shipping; a second product
    <150.00 at mara → paid flat (re-pinned at S1 values).
-6. **ACC-084 — Deterministic tie-break:** constructed exact-total tie
-   (via test-local catalog fixture, oracle-test precedent) resolves
-   by §3.4 order identically in oracle and evaluator.
+6. **ACC-084 — Tied totals present both offers (Q6):** constructed
+   exact-total tie (via test-local catalog fixture, oracle-test
+   precedent) → `rank_offers` returns both offers flagged `tied`
+   and the presentation shows both; no canonical winner is forced
+   on the user. Commit selection over the same tie still resolves
+   canonically (§3.4) so `compute_final_price`/`EXPECTED_COMMITS`
+   stay deterministic.
 7. **ACC-085 — Unknown store for product:** commit/store with no
    `prices_by_store` entry → oracle `ValueError` / seller 422, never
    priced at 0 or at another store's price.
 8. **ACC-086 — Agent-reported price still ignored:** evaluator
    recomputes from commit + per-store oracle literals (extends
    ACC-048/050 semantics to divergent prices).
+
+**Budget-limited degradation (human addition 2026-12-13; KPI
+presentation cases — numbering/text proposed here, human freeze at
+the S4 gate):** the full paid tool set costs 0.01 (aggregator) +
+0.03 (per-store coupons) + 0.02 (shipping) = 0.06 USDC, above the
+default per-task budget ("por tarefa", suggested 0.05,
+`DONT-MODIFY…:46`; ACC-003/004 forks price the subsets at 0.05/0.03).
+When the cap cannot fund every tool, the helper must degrade
+**honestly**: rank from funded tools only, report blocked items,
+never silently overspend or fabricate the missing term. Outcomes
+must be KPI-visible (full / partial / blocked counts) so the
+presentation layer can distinguish "best offer found" from "best
+offer affordable to verify":
+
+9. **ACC-087 — Cap below full set degrades to partial ranking:**
+   task cap 0.05 USDC, generic delivery flow (full set 0.06) →
+   agent funds aggregator + applicable (0.04) or another affordable
+   subset in flow order, presents a partial ranking from funded
+   data only, reports the unfunded shipping term as blocked, and
+   spends ≤ cap (no signature after exhaustion; ACC-006/020/021
+   semantics preserved).
+10. **ACC-088 — Blocked items are reported, not hidden:** every
+    presentation produced under a binding cap lists which tool(s)
+    were blocked (name/route + cost) alongside the offers; a partial
+    ranking is never presented as a full ranking.
+11. **ACC-089 — KPI outcome recorded:** each run records exactly one
+    outcome class — `full` (all needed tools funded), `partial`
+    (≥1 funded paid tool, ≥1 blocked), `blocked` (a needed tool
+    blocked with no paid data funded) — alongside `spend_usdc`
+    (ACC-052 ledger truth), so benchmark aggregates can report
+    full/partial/blocked counts per profile.
+12. **ACC-090 — Zero-cap degradation:** cap 0 disables paid purchases
+    (ACC-020) → presentation falls back to free catalog data only
+    (per-store prices via the free GET read, Q5), ranks on price
+    alone with shipping/coupon terms explicitly marked unfunded,
+    and spends 0.00 USDC.
 
 Plus literal amendments to ACC-029/030, ACC-035–041, ACC-042/043,
 ACC-048/050, ACC-062 (values re-derived at S1, frozen at the gate
@@ -493,8 +555,8 @@ that approves S1 output — see §7 Q4).
 |---|---|---|---|
 | **S1 — oracle/schema + sim-data** | `prices_by_store` in sim-data `catalog.py` + oracle literal copy; seeded derivation (§2.3) transcribed as literals; `compute_final_price` per-store lookup; `rank_offers` in oracle; schema/test invariants; `price_tier` re-scope | `packages/sim-data/src/sim_data/catalog.py`, `packages/shared-python/src/shared_python/oracle.py`, their tests + root `*_hardening` mirrors | Human freeze (§7 gate) — S1 output literals are the freeze artifact |
 | **S2 — seller + Dynamo + seed** | `_catalog_subtotal(cart, store)`, `DynamoCatalogSource` map normalization, aggregator filter by price keys, free catalog read (D6 surface as gated); seed `mapping.ts`/`snapshot.ts`/`generate_seed.py`, `seedBundleSha256` change | `apps/seller-api/src/seller_api/main.py`, `infra/src/seed/*`, `infra/scripts/generate_seed.py`, seller/infra tests | S1 shape + literals frozen |
-| **S3 — buyer + evaluator** | Presentation consumes ranked offers + free catalog read; prompt scoping amendment; `EXPECTED_COMMITS` re-derived (possible store flips, `decision_driver` updates); evaluator tolerance/reason pins updated | `apps/buyer-api/src/buyer_api/{tools,paid,agent}.py`, `packages/shared-python/src/shared_python/{cases,prompts}.py`, `benchmarks/evaluator.py` | S1 literals + S2 wire |
-| **S4 — benchmarks + acceptance bindings** | Apply frozen Gherkin delta (§5) to `features/*.feature` + step bindings; benchmark expectation updates; docs exit records | `features/**`, `benchmarks/tests/**` | S1–S3 green scoped gates |
+| **S3 — buyer + evaluator** | Presentation consumes ranked offers + free catalog read; prompt scoping amendment; **budget-degradation honesty** (partial ranking from funded tools only, blocked items reported, KPI full/partial/blocked outcome with `spend_usdc` — §5 ACC-087…090; enforcement reuses existing cap hooks ACC-006/020/021, no new spend path); `EXPECTED_COMMITS` re-derived (possible store flips, `decision_driver` updates); evaluator tolerance/reason pins updated | `apps/buyer-api/src/buyer_api/{tools,paid,agent}.py`, `packages/shared-python/src/shared_python/{cases,prompts}.py`, `benchmarks/evaluator.py` | S1 literals + S2 wire |
+| **S4 — benchmarks + acceptance bindings** | Apply frozen Gherkin delta (§5: ACC-079…086 as gated Q4, ACC-087…090 budget-degradation scenarios frozen at the S4 gate) to `features/*.feature` + step bindings; benchmark expectation updates incl. full/partial/blocked KPI aggregates; docs exit records | `features/**`, `benchmarks/tests/**` | S1–S3 green scoped gates |
 
 **Path-disjointness: none — deliberately sequential.** S1–S4 share
 the price literals and schema shape by construction (oracle copy ↔
@@ -535,32 +597,34 @@ pins); S3 small–medium (prompt/presentation + expected-commit flips);
 S4 small (bindings + literals). Total ≈ 4 sequential gauntlet slices;
 the re-freeze gate (§7) is on the critical path before S1.
 
-## 7. Gate questions for the human
+## 7. Gate questions — all DECIDED (human, 2026-12-13)
 
-- **Q1:** Approve the YES verdict (D1) and explicit supersession of
-  Plan 17 §1's "no per-store price" decision?
-- **Q2:** Approve Option A `prices_by_store` (D2), or direct Option B
-  (separate offer records/table)?
-- **Q3:** D3 as decided 2026-12-13 — confirm seeded random ×0.8–1.2 per
+- **Q1 — DECIDED YES:** per-store pricing adopted; Plan 17 §1's
+  "no per-store price" decision explicitly superseded (§0 D1).
+- **Q2 — DECIDED Option A:** `prices_by_store` map on the product
+  record (§2.1); no separate offer table in this work.
+- **Q3 — DECIDED CONFIRMED:** seeded random ×0.8–1.2 per
   (product, store) from `SHA256("{store}:{product_id}")`, anchor =
   current global price, BRL 2dp `ROUND_HALF_UP`, fixtures included,
-  and `price_tier` dropped/re-scoped; note best-store flips are
-  intended (§2.3).
-- **Q4:** Approve re-freeze path (D8): amended ACC literals
+  `price_tier` dropped/re-scoped; best-store flips intended (§2.3).
+- **Q4 — DECIDED YES (re-freeze):** amended ACC literals
   (ACC-029/030, 035–041, 042/043, 048, 050, 062) re-derived at S1
-  from generated values, plus proposed ACC-079–086 in new
-  `features/009-per-store-pricing.feature` (§5)? Zero-delta variant
-  rejected unless directed.
-- **Q5:** Free catalog read surface for buyer presentation (D6): new
-  free seller endpoint (propose `GET /catalog/products` or
-  per-product offers) vs extension of free `/offers` — and confirm
-  the prompt's "do not report prices" rule is amended only for
-  presentation, never for the commit path (§3.2)?
-- **Q6:** Confirm tie-break order (§3.4), LojasMara threshold and
-  coupon `min_total_brl` semantics evaluated on the pre-discount
-  per-store price (unchanged rules, new inputs)?
-- **Q7:** Approve sequential S1→S4 slice split (§6) with scoped gates
-  per slice and no parallel sessions on this work?
+  from generated values (frozen at S1-output gate), plus ACC-079–086
+  in new `features/009-per-store-pricing.feature` (§5). Zero-delta
+  variant rejected. (ACC-087…090 budget-degradation scenarios,
+  added 2026-12-13, freeze at the S4 gate.)
+- **Q5 — DECIDED YES:** new free `GET` catalog endpoint (not an
+  `/offers` extension) for buyer presentation (§4); presentation
+  prompt amendment approved — scoped to presentation, never the
+  commit path (§3.2).
+- **Q6 — DECIDED with override:** LojasMara threshold and coupon
+  `min_total_brl` semantics confirmed (pre-discount per-store
+  price). **Tie rule overridden:** if totals tie after shipping
+  and coupons, **present both offers** flagged `tied` — no canonical
+  pick forced on the user; canonical order applies only inside
+  commit selection for determinism (§3.4, ACC-084).
+- **Q7 — DECIDED YES:** sequential S1→S4 (§6), scoped gates per
+  slice, no parallel sessions on this work.
 
 ## 8. Directive check (ADR 0005 / Plan 12) — explicit flags
 
@@ -569,10 +633,10 @@ the re-freeze gate (§7) is on the critical path before S1.
   (Plan 12 Phase 2; ACC-035…043/062). Changing its literals under D3
   amends acceptance; §5/§7 Q4 re-freeze approval must precede S1.
   This spec changes no literals and no `.feature` files.
-- **Plan 17 §1 frozen schema — supersession required.** "One price
-  per product — there is no per-store price" was human-approved
-  2026-12-11. §7 Q1 records its explicit supersession; absent that,
-  S1 must not start.
+- **Plan 17 §1 frozen schema — superseded by gate Q1 (2026-12-13).**
+  "One price per product — there is no per-store price" was
+  human-approved 2026-12-11 and is explicitly superseded (§7 Q1);
+  S1 may start only against the re-frozen literals (§5).
 - **ADR 0005 item 2 (pinned gates)** — unchanged thresholds; each
   slice closes with scoped `/gates` evidence, CRAP < 10, mutation
   with no new survivors in touched lines (Plan 12 Phase 4 exit).
@@ -616,6 +680,11 @@ the re-freeze gate (§7) is on the critical path before S1.
   evaluation; evaluator recomputation (`evaluator.py:68-69`) and
   ACC-086 keep the firewall. Prompt amendment wording is an S3
   review item for the cleaner/architect roles.
+- **Budget-degradation honesty (ACC-087…090):** partial rankings
+  under cap must never be presented as full rankings; S3 reuses the
+  existing cap hooks (ACC-006/020/021) rather than a new spend path,
+  and the KPI outcome class must come from ledger truth (ACC-052),
+  not agent self-report.
 - **Random-derivation auditability:** if the generation script is
   discarded after S1, reproducibility rests on §2.3's formula +
   pinned test vectors. Recommend keeping the vector test (formula →
@@ -625,6 +694,8 @@ the re-freeze gate (§7) is on the critical path before S1.
 ---
 
 **Handoff (specifier → human gate):** goal: per-store pricing spec;
-acceptance: none changed (ACC-001…078 untouched); diff: this file
-only; gates: n/a (doc-only slice, no behavior change); loops: 0;
-pending: Q1–Q7 answers, then S1 derivation + re-freeze; risks: §9.
+acceptance: none changed in this doc slice (ACC-001…078 untouched;
+re-freeze + ACC-079…086 approved Q4, literals frozen at S1-output
+gate; ACC-087…090 freeze at S4 gate); diff: this file only;
+gates: n/a (doc-only slice, no behavior change); loops: 0;
+pending: S1 derivation + S1-output freeze, then S2–S4; risks: §9.
