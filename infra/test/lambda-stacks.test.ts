@@ -590,7 +590,7 @@ describe('gated kms stack (Plan 52 D5)', () => {
     assert.equal(principalJson.includes('*'), false);
   });
 
-  it('grants only streaming Bedrock invoke on the exact foundation-model ARN', () => {
+  it('grants only streaming Bedrock invoke on the exact foundation-model and inference-profile ARNs', () => {
     const bedrockStatements: Array<Record<string, any>> = [];
     for (const [, policy] of resourcesOfType(template, 'AWS::IAM::Policy')) {
       const statements = asArray(
@@ -617,21 +617,38 @@ describe('gated kms stack (Plan 52 D5)', () => {
     ]);
     assert.equal(
       asArray(statement.Resource).length,
-      1,
-      'Bedrock statement must carry exactly one resource',
+      2,
+      'Bedrock statement must carry exactly two resources',
     );
+    const [foundationResource, profileResource] = asArray(statement.Resource);
+    const foundationJson = JSON.stringify(foundationResource ?? {});
+    const profileJson = JSON.stringify(profileResource ?? {});
     const resourceJson = JSON.stringify(statement.Resource ?? {});
     assert.ok(
-      resourceJson.includes(
+      foundationJson.includes(
         'foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0',
       ),
-      `Bedrock resource must be the exact foundation-model ARN, got ${resourceJson}`,
+      `Bedrock foundation resource must be the exact foundation-model ARN, got ${foundationJson}`,
     );
     assert.ok(
-      resourceJson.includes(
+      foundationJson.includes(
         '::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0',
       ),
-      `Bedrock resource must have an empty account segment, got ${resourceJson}`,
+      `Bedrock foundation resource must have an empty account segment, got ${foundationJson}`,
+    );
+    assert.ok(
+      profileJson.includes(
+        ':aws:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0',
+      ),
+      `Bedrock profile resource must be the exact inference-profile ARN with aws account segment, got ${profileJson}`,
+    );
+    assert.ok(
+      foundationJson.includes(':bedrock:'),
+      `Bedrock foundation resource must be on the bedrock service, got ${foundationJson}`,
+    );
+    assert.ok(
+      profileJson.includes(':bedrock:'),
+      `Bedrock profile resource must be on the bedrock service, got ${profileJson}`,
     );
     assert.ok(
       resourceJson.includes('bedrock'),

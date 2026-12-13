@@ -44,11 +44,14 @@ export class KmsStack extends Stack {
     });
 
     // Strands BedrockModel streams via ConverseStream ->
-    // bedrock:InvokeModelWithResponseStream only (live AccessDenied
-    // 2026-12-13; invoked via Agent(model=<foundation-model-id>) so the
-    // foundation-model ARN suffices -- no inference-profile ARN needed);
-    // granted on the role-defining stack so BOTH the Fargate task role
-    // and the Lambda execution role (same role object) are covered.
+    // bedrock:InvokeModelWithResponseStream only. The model is invoked
+    // via the us. cross-region inference profile, but CRIS may also
+    // evaluate the underlying foundation-model ARN (the live error
+    // shift proves IAM passes for that form), so both exact ARNs are
+    // granted -- no wildcard, no second AccessDenied loop for no
+    // measurable least-privilege gain. Granted on the role-defining
+    // stack so BOTH the Fargate task role and the Lambda execution
+    // role (same role object) are covered.
     this.buyerPaymentRole.addToPolicy(
       new PolicyStatement({
         actions: ['bedrock:InvokeModelWithResponseStream'],
@@ -58,6 +61,12 @@ export class KmsStack extends Stack {
             resource: 'foundation-model',
             resourceName: 'anthropic.claude-haiku-4-5-20251001-v1:0',
             account: '',
+          }),
+          Stack.of(this).formatArn({
+            service: 'bedrock',
+            resource: 'inference-profile',
+            resourceName: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+            account: 'aws',
           }),
         ],
       }),
