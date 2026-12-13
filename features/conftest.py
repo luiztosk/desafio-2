@@ -98,6 +98,14 @@ BOUND_ACC_TAGS = {
     "ACC-062",
     "ACC-065",
     "ACC-066",
+    "ACC-079",
+    "ACC-080",
+    "ACC-081",
+    "ACC-082",
+    "ACC-083",
+    "ACC-084",
+    "ACC-085",
+    "ACC-086",
 }
 ORACLE_FEATURE = "006-oracle_commit_and_evaluation.feature"
 SELLER_FEATURE = "005-x402_seller_and_signer.feature"
@@ -106,6 +114,7 @@ CHECKOUT_FLOW_FEATURE = "001-checkout_flow.feature"
 STATE_CONTEXT_FEATURE = "003-state_and_context.feature"
 TASK_TURNS_FEATURE = "002-task_turns.feature"
 CHAT_ACCESS_FEATURE = "007-chat_access.feature"
+PER_STORE_FEATURE = "009-per-store-pricing.feature"
 BOUND_FEATURES = {
     ORACLE_FEATURE,
     SELLER_FEATURE,
@@ -114,6 +123,7 @@ BOUND_FEATURES = {
     STATE_CONTEXT_FEATURE,
     TASK_TURNS_FEATURE,
     CHAT_ACCESS_FEATURE,
+    PER_STORE_FEATURE,
 }
 SKIP_REASON = (
     "Plan 16 pilot slice (sub-slice 4.1b) scope: {acc} is not bound in this "

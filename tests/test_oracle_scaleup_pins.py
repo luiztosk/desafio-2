@@ -16,10 +16,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Samsung Galaxy S25 256GB",
             "brand": "Samsung",
-            "price": 3800.00,
+            "prices_by_store": {"china_store": 3652.51, "libre_store": 3393.36, "mara_stores": 3329.85},
             "weight_kg": 0.2,
             "category": "electronics",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -27,10 +26,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Xiaomi Redmi Note 14 128GB",
             "brand": "Xiaomi",
-            "price": 1100.00,
+            "prices_by_store": {"china_store": 1274.43, "libre_store": 975.24},
             "weight_kg": 0.2,
             "category": "electronics",
-            "stores": ["china_store", "libre_store"],
         },
     ),
     (
@@ -38,10 +36,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Samsung Galaxy Fit3 Smartwatch",
             "brand": "Samsung",
-            "price": 210.00,
+            "prices_by_store": {"libre_store": 245.35},
             "weight_kg": 0.03,
             "category": "electronics",
-            "stores": ["libre_store"],
         },
     ),
     (
@@ -49,10 +46,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Apple iPhone 17 256GB",
             "brand": "Apple",
-            "price": 6200.00,
+            "prices_by_store": {"china_store": 5716.31, "libre_store": 6177.15, "mara_stores": 5025.70},
             "weight_kg": 0.2,
             "category": "electronics",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -60,10 +56,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Amazon Fire TV Stick HD",
             "brand": "Amazon",
-            "price": 300.00,
+            "prices_by_store": {"libre_store": 332.48, "mara_stores": 357.34},
             "weight_kg": 0.05,
             "category": "electronics",
-            "stores": ["libre_store", "mara_stores"],
         },
     ),
     (
@@ -71,10 +66,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "JBL Flip 7 Portable Speaker",
             "brand": "JBL",
-            "price": 650.00,
+            "prices_by_store": {"mara_stores": 657.40},
             "weight_kg": 0.7,
             "category": "electronics",
-            "stores": ["mara_stores"],
         },
     ),
     (
@@ -82,10 +76,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Samsung 50-inch Crystal UHD 4K Smart TV",
             "brand": "Samsung",
-            "price": 2600.00,
+            "prices_by_store": {"china_store": 2642.03, "libre_store": 2857.49, "mara_stores": 2559.74},
             "weight_kg": 12.0,
             "category": "electronics",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -93,10 +86,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Samsung Galaxy A57 5G 128GB",
             "brand": "Samsung",
-            "price": 2200.00,
+            "prices_by_store": {"china_store": 2483.20, "mara_stores": 1940.07},
             "weight_kg": 0.2,
             "category": "electronics",
-            "stores": ["china_store", "mara_stores"],
         },
     ),
     (
@@ -104,10 +96,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Motorola Moto G35 5G 128GB",
             "brand": "Motorola",
-            "price": 900.00,
+            "prices_by_store": {"china_store": 1056.86},
             "weight_kg": 0.2,
             "category": "electronics",
-            "stores": ["china_store"],
         },
     ),
     (
@@ -115,10 +106,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Apple Watch Series 11 45mm",
             "brand": "Apple",
-            "price": 3200.00,
+            "prices_by_store": {"china_store": 3181.97, "libre_store": 3548.77, "mara_stores": 2924.68},
             "weight_kg": 0.05,
             "category": "electronics",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -126,10 +116,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Xiaomi Poco X7 256GB",
             "brand": "POCO",
-            "price": 1600.00,
+            "prices_by_store": {"china_store": 1476.11, "libre_store": 1561.13},
             "weight_kg": 0.2,
             "category": "electronics",
-            "stores": ["china_store", "libre_store"],
         },
     ),
     (
@@ -137,10 +126,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Sony WH-1000XM6 Wireless Headphones",
             "brand": "Sony",
-            "price": 2400.00,
+            "prices_by_store": {"libre_store": 2426.75},
             "weight_kg": 0.3,
             "category": "electronics",
-            "stores": ["libre_store"],
         },
     ),
     (
@@ -148,10 +136,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "LG 55-inch UHD 4K Smart TV",
             "brand": "LG",
-            "price": 2800.00,
+            "prices_by_store": {"china_store": 3255.18, "libre_store": 3067.71, "mara_stores": 2425.99},
             "weight_kg": 14.0,
             "category": "electronics",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -159,10 +146,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Anker Soundcore P20i True Wireless Earbuds",
             "brand": "Anker",
-            "price": 150.00,
+            "prices_by_store": {"libre_store": 157.32, "mara_stores": 175.65},
             "weight_kg": 0.05,
             "category": "electronics",
-            "stores": ["libre_store", "mara_stores"],
         },
     ),
     (
@@ -170,10 +156,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Philips TAT1109 True Wireless Earbuds",
             "brand": "Philips",
-            "price": 100.00,
+            "prices_by_store": {"mara_stores": 97.72},
             "weight_kg": 0.05,
             "category": "electronics",
-            "stores": ["mara_stores"],
         },
     ),
     (
@@ -181,10 +166,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Amazon Echo Show 5 (3rd Generation)",
             "brand": "Amazon",
-            "price": 630.00,
+            "prices_by_store": {"china_store": 579.43, "libre_store": 748.37, "mara_stores": 549.80},
             "weight_kg": 0.4,
             "category": "electronics",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -192,10 +176,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Garmin Forerunner 255 Smartwatch",
             "brand": "Garmin",
-            "price": 2200.00,
+            "prices_by_store": {"china_store": 1890.82, "mara_stores": 2523.86},
             "weight_kg": 0.05,
             "category": "electronics",
-            "stores": ["china_store", "mara_stores"],
         },
     ),
     (
@@ -203,10 +186,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Roku Streaming Stick HD 2025",
             "brand": "Roku",
-            "price": 200.00,
+            "prices_by_store": {"china_store": 225.55},
             "weight_kg": 0.03,
             "category": "electronics",
-            "stores": ["china_store"],
         },
     ),
     (
@@ -214,10 +196,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "AMD Ryzen 7 5800X3D Processor",
             "brand": "AMD",
-            "price": 2400.00,
+            "prices_by_store": {"china_store": 2595.04, "libre_store": 2127.13, "mara_stores": 2283.96},
             "weight_kg": 0.3,
             "category": "hardware",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -225,10 +206,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "ASRock Radeon RX 7600 Challenger Pro 8GB Graphics Card",
             "brand": "ASRock",
-            "price": 3000.00,
+            "prices_by_store": {"china_store": 3334.13, "libre_store": 3543.87},
             "weight_kg": 0.8,
             "category": "hardware",
-            "stores": ["china_store", "libre_store"],
         },
     ),
     (
@@ -236,10 +216,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "NVIDIA GeForce RTX 5070 12GB Graphics Card",
             "brand": "NVIDIA",
-            "price": 5200.00,
+            "prices_by_store": {"libre_store": 5149.25},
             "weight_kg": 1.1,
             "category": "hardware",
-            "stores": ["libre_store"],
         },
     ),
     (
@@ -247,10 +226,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Kingston KC3000 2TB SSD",
             "brand": "Kingston",
-            "price": 1800.00,
+            "prices_by_store": {"china_store": 1985.12, "libre_store": 1844.94, "mara_stores": 1488.11},
             "weight_kg": 0.06,
             "category": "hardware",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -258,10 +236,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "XPG Spectrix D35G 8GB DDR4 Memory",
             "brand": "XPG",
-            "price": 250.00,
+            "prices_by_store": {"libre_store": 261.96, "mara_stores": 201.76},
             "weight_kg": 0.05,
             "category": "hardware",
-            "stores": ["libre_store", "mara_stores"],
         },
     ),
     (
@@ -269,10 +246,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Corsair Vengeance RGB 32GB DDR5 Memory",
             "brand": "Corsair",
-            "price": 900.00,
+            "prices_by_store": {"mara_stores": 1005.44},
             "weight_kg": 0.1,
             "category": "hardware",
-            "stores": ["mara_stores"],
         },
     ),
     (
@@ -280,10 +256,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Logitech G PRO X Superlight 2 Wireless Mouse",
             "brand": "Logitech",
-            "price": 900.00,
+            "prices_by_store": {"china_store": 751.25, "libre_store": 926.23, "mara_stores": 913.43},
             "weight_kg": 0.06,
             "category": "hardware",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -291,10 +266,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Razer DeathAdder V3 Wireless Mouse",
             "brand": "Razer",
-            "price": 700.00,
+            "prices_by_store": {"china_store": 673.67, "mara_stores": 743.39},
             "weight_kg": 0.07,
             "category": "hardware",
-            "stores": ["china_store", "mara_stores"],
         },
     ),
     (
@@ -302,10 +276,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Samsung Odyssey G5 27-inch Gaming Monitor",
             "brand": "Samsung",
-            "price": 1800.00,
+            "prices_by_store": {"china_store": 2117.30},
             "weight_kg": 5.5,
             "category": "hardware",
-            "stores": ["china_store"],
         },
     ),
     (
@@ -313,10 +286,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "LG UltraGear 27-inch QHD Gaming Monitor",
             "brand": "LG",
-            "price": 2200.00,
+            "prices_by_store": {"china_store": 2378.94, "libre_store": 1965.56, "mara_stores": 2609.48},
             "weight_kg": 5.0,
             "category": "hardware",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -324,10 +296,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "HyperX Cloud III Wireless Headset",
             "brand": "HyperX",
-            "price": 800.00,
+            "prices_by_store": {"china_store": 769.11, "libre_store": 922.84},
             "weight_kg": 0.35,
             "category": "hardware",
-            "stores": ["china_store", "libre_store"],
         },
     ),
     (
@@ -335,10 +306,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "ASUS TUF Gaming B650M-Plus Motherboard",
             "brand": "ASUS",
-            "price": 1300.00,
+            "prices_by_store": {"libre_store": 1228.50},
             "weight_kg": 1.0,
             "category": "hardware",
-            "stores": ["libre_store"],
         },
     ),
     (
@@ -346,10 +316,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Gigabyte P650G 650W Power Supply",
             "brand": "Gigabyte",
-            "price": 320.00,
+            "prices_by_store": {"china_store": 269.40, "libre_store": 355.81, "mara_stores": 365.29},
             "weight_kg": 1.4,
             "category": "hardware",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -357,10 +326,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Corsair RM850e 850W Power Supply",
             "brand": "Corsair",
-            "price": 800.00,
+            "prices_by_store": {"libre_store": 661.86, "mara_stores": 689.24},
             "weight_kg": 1.6,
             "category": "hardware",
-            "stores": ["libre_store", "mara_stores"],
         },
     ),
     (
@@ -368,10 +336,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Western Digital Black SN7100 1TB SSD",
             "brand": "Western Digital",
-            "price": 700.00,
+            "prices_by_store": {"mara_stores": 819.21},
             "weight_kg": 0.05,
             "category": "hardware",
-            "stores": ["mara_stores"],
         },
     ),
     (
@@ -379,10 +346,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Logitech MX Master 3S Wireless Mouse",
             "brand": "Logitech",
-            "price": 650.00,
+            "prices_by_store": {"china_store": 719.73, "libre_store": 574.98, "mara_stores": 535.62},
             "weight_kg": 0.14,
             "category": "hardware",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -390,10 +356,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Razer BlackWidow V4 Mechanical Keyboard",
             "brand": "Razer",
-            "price": 1100.00,
+            "prices_by_store": {"china_store": 947.02, "mara_stores": 931.14},
             "weight_kg": 1.2,
             "category": "hardware",
-            "stores": ["china_store", "mara_stores"],
         },
     ),
     (
@@ -401,10 +366,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Attack Shark X11 Wireless Gaming Mouse",
             "brand": "Attack Shark",
-            "price": 250.00,
+            "prices_by_store": {"china_store": 202.67},
             "weight_kg": 0.08,
             "category": "hardware",
-            "stores": ["china_store"],
         },
     ),
     (
@@ -412,10 +376,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "DXRacer Formula Gaming Chair",
             "brand": "DXRacer",
-            "price": 1400.00,
+            "prices_by_store": {"china_store": 1473.70, "libre_store": 1455.30, "mara_stores": 1390.35},
             "weight_kg": 17.0,
             "category": "furniture",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -423,10 +386,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "AKRacing Core EX Gaming Chair",
             "brand": "AKRacing",
-            "price": 1600.00,
+            "prices_by_store": {"china_store": 1289.76, "libre_store": 1843.50},
             "weight_kg": 20.0,
             "category": "furniture",
-            "stores": ["china_store", "libre_store"],
         },
     ),
     (
@@ -434,10 +396,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Steelcase Series 1 Office Chair",
             "brand": "Steelcase",
-            "price": 3000.00,
+            "prices_by_store": {"libre_store": 2692.50},
             "weight_kg": 15.0,
             "category": "furniture",
-            "stores": ["libre_store"],
         },
     ),
     (
@@ -445,10 +406,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Herman Miller Sayl Office Chair",
             "brand": "Herman Miller",
-            "price": 4500.00,
+            "prices_by_store": {"china_store": 4377.30, "libre_store": 3660.40, "mara_stores": 4110.89},
             "weight_kg": 16.0,
             "category": "furniture",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -456,10 +416,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "ThunderX3 XCore Gaming Chair",
             "brand": "ThunderX3",
-            "price": 1000.00,
+            "prices_by_store": {"libre_store": 1063.64, "mara_stores": 1084.11},
             "weight_kg": 16.0,
             "category": "furniture",
-            "stores": ["libre_store", "mara_stores"],
         },
     ),
     (
@@ -467,10 +426,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Secretlab MAGNUS Pro XL Sit-to-Stand Desk",
             "brand": "Secretlab",
-            "price": 5500.00,
+            "prices_by_store": {"mara_stores": 5813.54},
             "weight_kg": 45.0,
             "category": "furniture",
-            "stores": ["mara_stores"],
         },
     ),
     (
@@ -478,10 +436,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "DT3 Diana XL Gaming Chair",
             "brand": "DT3",
-            "price": 1100.00,
+            "prices_by_store": {"china_store": 932.71, "libre_store": 1139.61, "mara_stores": 1046.18},
             "weight_kg": 17.0,
             "category": "furniture",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -489,10 +446,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Elements Astra Gaming Desk",
             "brand": "Elements",
-            "price": 1800.00,
+            "prices_by_store": {"china_store": 1613.62, "mara_stores": 1634.08},
             "weight_kg": 28.0,
             "category": "furniture",
-            "stores": ["china_store", "mara_stores"],
         },
     ),
     (
@@ -500,10 +456,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Multilaser Monitor Arm",
             "brand": "Multilaser",
-            "price": 120.00,
+            "prices_by_store": {"china_store": 104.26},
             "weight_kg": 1.5,
             "category": "furniture",
-            "stores": ["china_store"],
         },
     ),
     (
@@ -511,10 +466,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Husky Gaming G500 Chair",
             "brand": "Husky",
-            "price": 900.00,
+            "prices_by_store": {"china_store": 952.89, "libre_store": 911.23, "mara_stores": 911.38},
             "weight_kg": 15.0,
             "category": "furniture",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -522,10 +476,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Secretlab Premium Footrest",
             "brand": "Secretlab",
-            "price": 600.00,
+            "prices_by_store": {"china_store": 568.37, "libre_store": 628.84},
             "weight_kg": 3.0,
             "category": "furniture",
-            "stores": ["china_store", "libre_store"],
         },
     ),
     (
@@ -533,10 +486,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "DT3 Evo Gaming Desk",
             "brand": "DT3",
-            "price": 1500.00,
+            "prices_by_store": {"libre_store": 1548.00},
             "weight_kg": 25.0,
             "category": "furniture",
-            "stores": ["libre_store"],
         },
     ),
     (
@@ -544,10 +496,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Herman Miller Embody Office Chair",
             "brand": "Herman Miller",
-            "price": 7500.00,
+            "prices_by_store": {"china_store": 7248.19, "libre_store": 7351.63, "mara_stores": 6563.07},
             "weight_kg": 22.0,
             "category": "furniture",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -555,10 +506,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Steelcase Leap Office Chair",
             "brand": "Steelcase",
-            "price": 5500.00,
+            "prices_by_store": {"libre_store": 5885.25, "mara_stores": 5352.97},
             "weight_kg": 18.0,
             "category": "furniture",
-            "stores": ["libre_store", "mara_stores"],
         },
     ),
     (
@@ -566,10 +516,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Mancer Phoenix Gaming Chair",
             "brand": "Mancer",
-            "price": 800.00,
+            "prices_by_store": {"mara_stores": 815.39},
             "weight_kg": 14.0,
             "category": "furniture",
-            "stores": ["mara_stores"],
         },
     ),
     (
@@ -577,10 +526,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Elements Venus Gaming Chair",
             "brand": "Elements",
-            "price": 850.00,
+            "prices_by_store": {"china_store": 992.90, "libre_store": 685.24, "mara_stores": 1005.66},
             "weight_kg": 14.0,
             "category": "furniture",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -588,10 +536,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Multilaser Gaming Desk",
             "brand": "Multilaser",
-            "price": 1200.00,
+            "prices_by_store": {"china_store": 1334.61, "mara_stores": 1326.02},
             "weight_kg": 25.0,
             "category": "furniture",
-            "stores": ["china_store", "mara_stores"],
         },
     ),
     (
@@ -599,10 +546,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "DXRacer King Series Gaming Chair",
             "brand": "DXRacer",
-            "price": 2200.00,
+            "prices_by_store": {"china_store": 1864.28},
             "weight_kg": 24.0,
             "category": "furniture",
-            "stores": ["china_store"],
         },
     ),
     (
@@ -610,10 +556,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Elden Ring: Shadow of the Erdtree - PlayStation 5",
             "brand": "Bandai Namco",
-            "price": 350.00,
+            "prices_by_store": {"china_store": 400.05, "libre_store": 315.83, "mara_stores": 414.80},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -621,10 +566,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Black Myth: Wukong - PlayStation 5",
             "brand": "Game Science",
-            "price": 400.00,
+            "prices_by_store": {"china_store": 446.60, "libre_store": 428.36},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["china_store", "libre_store"],
         },
     ),
     (
@@ -632,10 +576,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Call of Duty: Black Ops 7 - PlayStation 5",
             "brand": "Activision",
-            "price": 450.00,
+            "prices_by_store": {"libre_store": 377.98},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["libre_store"],
         },
     ),
     (
@@ -643,10 +586,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Ghost of Yotei - PlayStation 5",
             "brand": "PlayStation",
-            "price": 440.00,
+            "prices_by_store": {"china_store": 502.51, "libre_store": 433.35, "mara_stores": 462.39},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -654,10 +596,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Death Stranding 2: On the Beach - PlayStation 5",
             "brand": "PlayStation",
-            "price": 450.00,
+            "prices_by_store": {"libre_store": 410.13, "mara_stores": 412.32},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["libre_store", "mara_stores"],
         },
     ),
     (
@@ -665,10 +606,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Super Mario Bros. Wonder - Nintendo Switch",
             "brand": "Nintendo",
-            "price": 350.00,
+            "prices_by_store": {"mara_stores": 300.81},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["mara_stores"],
         },
     ),
     (
@@ -676,10 +616,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Donkey Kong Bananza - Nintendo Switch 2",
             "brand": "Nintendo",
-            "price": 440.00,
+            "prices_by_store": {"china_store": 390.31, "libre_store": 514.55, "mara_stores": 503.60},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -687,10 +626,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "The Legend of Zelda: Tears of the Kingdom - Nintendo Switch",
             "brand": "Nintendo",
-            "price": 400.00,
+            "prices_by_store": {"china_store": 369.70, "mara_stores": 340.09},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["china_store", "mara_stores"],
         },
     ),
     (
@@ -698,10 +636,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Forza Horizon 6 - Xbox Series X",
             "brand": "Xbox",
-            "price": 400.00,
+            "prices_by_store": {"china_store": 376.92},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["china_store"],
         },
     ),
     (
@@ -709,10 +646,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Microsoft Office Home & Student 2024",
             "brand": "Microsoft",
-            "price": 900.00,
+            "prices_by_store": {"china_store": 1070.99, "libre_store": 927.97, "mara_stores": 1019.26},
             "weight_kg": 0.01,
             "category": "software",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -720,10 +656,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Windows 11 Pro (Digital License)",
             "brand": "Microsoft",
-            "price": 1200.00,
+            "prices_by_store": {"china_store": 1419.59, "libre_store": 1053.06},
             "weight_kg": 0.01,
             "category": "software",
-            "stores": ["china_store", "libre_store"],
         },
     ),
     (
@@ -731,10 +666,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Xbox Game Pass Ultimate (3 Months)",
             "brand": "Xbox",
-            "price": 160.00,
+            "prices_by_store": {"libre_store": 141.76},
             "weight_kg": 0.01,
             "category": "software",
-            "stores": ["libre_store"],
         },
     ),
     (
@@ -742,10 +676,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "PlayStation Store Gift Card BRL 100",
             "brand": "PlayStation",
-            "price": 100.00,
+            "prices_by_store": {"china_store": 94.13, "libre_store": 112.10, "mara_stores": 114.60},
             "weight_kg": 0.01,
             "category": "software",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -753,10 +686,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Nintendo eShop Gift Card BRL 100",
             "brand": "Nintendo",
-            "price": 100.00,
+            "prices_by_store": {"libre_store": 87.83, "mara_stores": 102.48},
             "weight_kg": 0.01,
             "category": "software",
-            "stores": ["libre_store", "mara_stores"],
         },
     ),
     (
@@ -764,10 +696,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Adobe Creative Cloud (1 Year)",
             "brand": "Adobe",
-            "price": 1400.00,
+            "prices_by_store": {"mara_stores": 1431.35},
             "weight_kg": 0.01,
             "category": "software",
-            "stores": ["mara_stores"],
         },
     ),
     (
@@ -775,10 +706,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Spotify Premium (12 Months)",
             "brand": "Spotify",
-            "price": 250.00,
+            "prices_by_store": {"china_store": 234.77, "libre_store": 280.90, "mara_stores": 291.93},
             "weight_kg": 0.01,
             "category": "software",
-            "stores": ["china_store", "libre_store", "mara_stores"],
         },
     ),
     (
@@ -786,10 +716,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "Kaspersky Premium Antivirus (1 Year)",
             "brand": "Kaspersky",
-            "price": 200.00,
+            "prices_by_store": {"china_store": 182.51, "mara_stores": 161.54},
             "weight_kg": 0.01,
             "category": "software",
-            "stores": ["china_store", "mara_stores"],
         },
     ),
     (
@@ -797,10 +726,9 @@ NEW_PRODUCTS: list[tuple[str, dict]] = [
         {
             "name": "EA Sports FC 27 - Nintendo Switch 2",
             "brand": "Electronic Arts",
-            "price": 320.00,
+            "prices_by_store": {"china_store": 287.03},
             "weight_kg": 0.1,
             "category": "software",
-            "stores": ["china_store"],
         },
     ),
 ]

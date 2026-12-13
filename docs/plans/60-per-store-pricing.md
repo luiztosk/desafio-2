@@ -693,6 +693,45 @@ the re-freeze gate (§7) is on the critical path before S1.
 
 ---
 
+### S1 outcome (2026-12-13, slice/per-store-s1-oracle)
+
+Implemented and QA-PASS (gauntlet sequence coder → cleaner → architect →
+hardender → qa; loops: coder step-cap ×2 resumed, cleaner step-cap ×1
+resumed, no gate-cause bounces).
+
+- **Schema:** both catalogs carry `prices_by_store` (canonical china/libre/mara
+  order); scalar price and `stores` deleted; `price_tier` dropped (Q3).
+  Oracle copy uses entry key order `prices_by_store` first (cleaner:
+  breaks the jscpd mega-clone the identical token shape created;
+  duplication back to HEAD baseline 9 clones / 0.55%).
+- **Derivation:** `sim_data.price_derivation.derive_price_brl` (generation-time
+  only) + `packages/sim-data/scripts/generate_prices_by_store.py` (frozen
+  anchor snapshot) reproduce all literals. Evidence: 104 products, 212
+  offers, china 68 / libre 72 / mara 72; `fone-xyz` 175.14/182.01/216.53;
+  `fone-abc` mara 125.04; `prod_2003hw286` libre 806.89; `prod_2005hw904`
+  mara 42.79. QA independently recomputed all samples (hashlib+Decimal).
+  No runtime randomness/`hash()` in shipped src (AST-verified).
+- **Oracle:** `compute_final_price` per-store (unknown store raises
+  `ValueError` even on pickup, ACC-085); `coupon_applies` minimum vs
+  pre-discount per-store price; new `rank_offers` (total → shipping →
+  discount → canonical display; Q6 ties flagged `tied=True`, never dropped).
+- **Acceptance binding:** ACC-079..086 bound+passing (`features/009`);
+  ACC-035..043 + ACC-062 bound+passing with re-derived literals (ACC-042
+  fixture re-picked fone-abc → fone-xyz per §5 deliberate threshold
+  re-choice); ACC-029/030 data legs pass, HTTP legs BLOCKED-BY-S2
+  (`seller_api/main.py:277 KeyError price_brl`, expected sequential state).
+  ACC-087..090 absent (S4 freeze). 6 skips in 006 are pre-existing unbound
+  ACC-046/048/049/050/051/052.
+- **Gates (scoped, S1 exit per §6):** scoped pytest 529 passed / 6 skipped;
+  lint PASS; deps PASS (4 KEPT, architect PASS); duplication PASS (baseline);
+  CRAP touched max 7.0 < 10; mutation on touched lines PASS — 26 manual
+  mutants, 0 survivors (pinned mutmut runner is whole-suite and cannot pass
+  until S2/S3 legs land; 4 hardender tests added, oracle.py at 100% cov).
+  Full-repo gates remain red ONLY on S2/S3-owned legs (seller scalar reads,
+  buyer/benchmark literals) — expected, recorded per ACC above.
+
+---
+
 **Handoff (specifier → human gate):** goal: per-store pricing spec;
 acceptance: none changed in this doc slice (ACC-001…078 untouched;
 re-freeze + ACC-079…086 approved Q4, literals frozen at S1-output

@@ -73,6 +73,7 @@ class SellerContext:
     route: str | None = None
     response: object | None = None
     seller: str = TEST_SELLER
+    expected_price: float | None = None
 
     def __post_init__(self):
         app = create_app(
@@ -303,7 +304,7 @@ def response_is_200_with_resource(seller_ctx, resource):
         _assert_paid_once(seller_ctx, "store_applicable_coupons")
         assert body == {
             "best_coupon": "PRIMEIRA30",
-            "subtotal_after_discount": 180.00,
+            "subtotal_after_discount": 163.81,
             "rules_applied": ["first_purchase"],
         }
     elif resource.startswith("shipping options"):
@@ -328,7 +329,9 @@ def response_is_200_with_resource(seller_ctx, resource):
     converters={"price": float},
 )
 def cart_with_one_product(seller_ctx, product_id, price):
-    assert CATALOG[product_id]["price_brl"] == price
+    # Per-store pricing: the store is only known at payment time, so the
+    # price premise is asserted inside buyer_pays_applicable.
+    seller_ctx.expected_price = price
     seller_ctx.cart = [{"product_id": product_id, "qty": 1}]
 
 
@@ -339,6 +342,8 @@ def no_first_purchase_at_store(seller_ctx, oracle_ctx, store):
 
 @when(parse("the buyer pays for POST /loja/cupons/aplicaveis for {store}"))
 def buyer_pays_applicable(seller_ctx, oracle_ctx, store):
+    product_id = seller_ctx.cart[0]["product_id"]
+    assert CATALOG[product_id]["prices_by_store"][store] == seller_ctx.expected_price
     seller_ctx.response = seller_ctx.client.post(
         "/loja/cupons/aplicaveis",
         json={

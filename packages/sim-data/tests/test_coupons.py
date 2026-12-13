@@ -107,12 +107,12 @@ def test_acc043_data_leg_products_exist_with_category_relationship():
     assert positive["category"] == eletro10["category"] == "electronics"
     assert negative["category"] == "hardware"
     assert negative["category"] != eletro10["category"]
-    assert "libre_store" in positive["stores"]
-    assert "libre_store" in negative["stores"]
-    assert positive["price_brl"] >= eletro10["min_total_brl"]
-    assert negative["price_brl"] >= eletro10["min_total_brl"]
-    assert positive["price_brl"] == 200.00
-    assert negative["price_brl"] == 1000.00
+    assert "libre_store" in positive["prices_by_store"]
+    assert "libre_store" in negative["prices_by_store"]
+    assert positive["prices_by_store"]["libre_store"] >= eletro10["min_total_brl"]
+    assert negative["prices_by_store"]["libre_store"] >= eletro10["min_total_brl"]
+    assert positive["prices_by_store"]["libre_store"] == 182.01
+    assert negative["prices_by_store"]["libre_store"] == 806.89
 
 
 def test_per_store_coupon_counts():

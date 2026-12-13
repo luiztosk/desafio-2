@@ -52,10 +52,10 @@ Feature: Seller x402 offers, payment-required responses and buyer signer
 
   @ACC-029
   Scenario: Applicable coupons confirm the first-purchase coupon for the cart
-    Given a cart with one fone-xyz whose price is 200.00 BRL
+    Given a cart with one fone-xyz whose price is 182.01 BRL
     And the customer profile records first purchase at libre_store
     When the buyer pays for POST /loja/cupons/aplicaveis for libre_store
-    Then the best coupon is PRIMEIRA30 and the subtotal after discount is 180.00 BRL
+    Then the best coupon is PRIMEIRA30 and the subtotal after discount is 163.81 BRL
 
   @ACC-030
   Scenario Outline: Applicable coupons apply the category coupon without first purchase and return no coupon when no rule matches
@@ -66,8 +66,8 @@ Feature: Seller x402 offers, payment-required responses and buyer signer
 
     Examples:
       | product_id     | price   | store       | best_coupon | subtotal |
-      | fone-xyz       | 200.00  | libre_store | ELETRO10    | 180.00   |
-      | prod_2003hw286 | 1000.00 | libre_store | null        | 1000.00  |
+      | fone-xyz       | 182.01  | libre_store | ELETRO10    | 163.81   |
+      | prod_2003hw286 | 806.89  | libre_store | null        | 806.89   |
 
   @ACC-031
   Scenario: Signer signs exactly once when the live terms match the reserved price and the config

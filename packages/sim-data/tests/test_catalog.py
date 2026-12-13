@@ -2,13 +2,15 @@
 
 Pins the 104-product catalog: exact id set, id-pattern/category agreement,
 field sets and types, category and per-store counts, store overlap classes,
-the ACC-062 data leg, and one exact-dict spot pin per category.
+the ACC-062 data leg, one exact-dict spot pin per category, and the
+Plan 60 derivation vectors (section 2.3).
 """
 
 import re
 from collections import Counter
 
 from sim_data.catalog import CATALOG
+from sim_data.price_derivation import derive_price_brl
 
 CANONICAL_STORES = ["china_store", "libre_store", "mara_stores"]
 
@@ -136,7 +138,7 @@ CATEGORY_BY_SERIES = {
     "4": ("software", "so"),
 }
 
-EXPECTED_FIELD_SET = {"name", "brand", "price_brl", "weight_kg", "category", "stores"}
+EXPECTED_FIELD_SET = {"name", "brand", "prices_by_store", "weight_kg", "category"}
 
 CATEGORIES = {"electronics", "hardware", "furniture", "software"}
 
@@ -153,22 +155,20 @@ def test_legacy_ids_present_and_no_extra_ids():
     assert set(CATALOG) == EXPECTED_NEW_IDS | LEGACY_IDS
 
 
-def test_legacy_entries_exact_unchanged_except_brand_and_stores():
+def test_legacy_entries_exact_dicts_with_per_store_prices():
     assert CATALOG["fone-xyz"] == {
         "name": "Fone XYZ",
         "brand": "XYZ",
-        "price_brl": 200.00,
+        "prices_by_store": {"china_store": 175.14, "libre_store": 182.01, "mara_stores": 216.53},
         "weight_kg": 0.3,
         "category": "electronics",
-        "stores": ["china_store", "libre_store", "mara_stores"],
     }
     assert CATALOG["fone-abc"] == {
         "name": "Fone ABC",
         "brand": "ABC",
-        "price_brl": 150.00,
+        "prices_by_store": {"china_store": 157.20, "libre_store": 175.70, "mara_stores": 125.04},
         "weight_kg": 0.25,
         "category": "electronics",
-        "stores": ["china_store", "libre_store", "mara_stores"],
     }
 
 
@@ -189,16 +189,17 @@ def test_every_product_has_exact_field_set_and_types():
         assert product["name"] != ""
         assert type(product["brand"]) is str, product_id
         assert product["brand"] != ""
-        assert type(product["price_brl"]) is float, product_id
-        assert product["price_brl"] > 0, product_id
-        assert round(product["price_brl"], 2) == product["price_brl"], product_id
+        assert type(product["prices_by_store"]) is dict, product_id
+        assert len(product["prices_by_store"]) > 0, product_id
+        for store, price in product["prices_by_store"].items():
+            assert type(store) is str, product_id
+            assert type(price) is float, product_id
+            assert price > 0, product_id
+            assert round(price, 2) == price, product_id
         assert type(product["weight_kg"]) is float, product_id
         assert product["weight_kg"] > 0, product_id
         assert type(product["category"]) is str, product_id
         assert product["category"] in CATEGORIES, product_id
-        assert type(product["stores"]) is list, product_id
-        for store in product["stores"]:
-            assert type(store) is str, product_id
 
 
 def test_per_category_counts_including_legacy():
@@ -211,18 +212,23 @@ def test_per_category_counts_including_legacy():
     }
 
 
-def test_stores_nonempty_subset_no_duplicates_canonical_order():
+def test_prices_by_store_nonempty_subset_canonical_insertion_order():
     for product_id, product in CATALOG.items():
-        stores = product["stores"]
+        stores = list(product["prices_by_store"])
         assert len(stores) > 0, product_id
-        assert len(stores) == len(set(stores)), product_id
         assert set(stores) <= set(CANONICAL_STORES), product_id
         assert stores == [s for s in CANONICAL_STORES if s in stores], product_id
 
 
+def test_total_offer_count_is_212():
+    assert (
+        sum(len(product["prices_by_store"]) for product in CATALOG.values()) == 212
+    )
+
+
 def test_per_store_counts():
     counts = Counter(
-        store for product in CATALOG.values() for store in product["stores"]
+        store for product in CATALOG.values() for store in product["prices_by_store"]
     )
     assert dict(counts) == {
         "china_store": 68,
@@ -232,7 +238,7 @@ def test_per_store_counts():
 
 
 def test_store_overlap_classes():
-    overlap = Counter(len(product["stores"]) for product in CATALOG.values())
+    overlap = Counter(len(product["prices_by_store"]) for product in CATALOG.values())
     assert overlap[3] == 36
     assert overlap[2] == 36
     assert overlap[1] == 32
@@ -243,18 +249,17 @@ def test_acc062_data_leg_prod_2005hw904():
     product = CATALOG["prod_2005hw904"]
     assert product["name"] == "Logitech M170 Wireless Mouse"
     assert product["brand"] == "Logitech"
-    assert product["price_brl"] == 50.00
-    assert "mara_stores" in product["stores"]
+    assert product["prices_by_store"]["mara_stores"] == 42.79
+    assert "mara_stores" in product["prices_by_store"]
 
 
 def test_spot_pin_electronics_exact_dict():
     assert CATALOG["prod_1004el730"] == {
         "name": "Apple iPhone 16e 128GB",
         "brand": "Apple",
-        "price_brl": 3300.00,
+        "prices_by_store": {"libre_store": 2839.63},
         "weight_kg": 0.2,
         "category": "electronics",
-        "stores": ["libre_store"],
     }
 
 
@@ -262,10 +267,9 @@ def test_spot_pin_hardware_exact_dict():
     assert CATALOG["prod_2003hw286"] == {
         "name": "Kingston NV3 1TB SSD",
         "brand": "Kingston",
-        "price_brl": 1000.00,
+        "prices_by_store": {"china_store": 1198.29, "libre_store": 806.89, "mara_stores": 834.81},
         "weight_kg": 0.05,
         "category": "hardware",
-        "stores": ["china_store", "libre_store", "mara_stores"],
     }
 
 
@@ -273,10 +277,9 @@ def test_spot_pin_furniture_exact_dict():
     assert CATALOG["prod_3006fu257"] == {
         "name": "ELG F80N Monitor Arm",
         "brand": "ELG",
-        "price_brl": 150.00,
+        "prices_by_store": {"china_store": 145.66, "libre_store": 166.74, "mara_stores": 170.31},
         "weight_kg": 1.8,
         "category": "furniture",
-        "stores": ["china_store", "libre_store", "mara_stores"],
     }
 
 
@@ -284,10 +287,9 @@ def test_spot_pin_software_exact_dict():
     assert CATALOG["prod_4001so745"] == {
         "name": "Grand Theft Auto VI - PlayStation 5",
         "brand": "Rockstar Games",
-        "price_brl": 450.00,
+        "prices_by_store": {"china_store": 397.65, "libre_store": 383.83, "mara_stores": 507.17},
         "weight_kg": 0.1,
         "category": "software",
-        "stores": ["china_store", "libre_store", "mara_stores"],
     }
 
 
@@ -295,10 +297,9 @@ def test_scaleup_first_row_pin_electronics_exact_dict():
     assert CATALOG["prod_1008el3x9"] == {
         "name": "Samsung Galaxy S25 256GB",
         "brand": "Samsung",
-        "price_brl": 3800.00,
+        "prices_by_store": {"china_store": 3652.51, "libre_store": 3393.36, "mara_stores": 3329.85},
         "weight_kg": 0.2,
         "category": "electronics",
-        "stores": ["china_store", "libre_store", "mara_stores"],
     }
 
 
@@ -306,10 +307,9 @@ def test_scaleup_first_row_pin_hardware_exact_dict():
     assert CATALOG["prod_2009hw6t8"] == {
         "name": "AMD Ryzen 7 5800X3D Processor",
         "brand": "AMD",
-        "price_brl": 2400.00,
+        "prices_by_store": {"china_store": 2595.04, "libre_store": 2127.13, "mara_stores": 2283.96},
         "weight_kg": 0.3,
         "category": "hardware",
-        "stores": ["china_store", "libre_store", "mara_stores"],
     }
 
 
@@ -317,10 +317,9 @@ def test_scaleup_first_row_pin_furniture_exact_dict():
     assert CATALOG["prod_3007fu8x4"] == {
         "name": "DXRacer Formula Gaming Chair",
         "brand": "DXRacer",
-        "price_brl": 1400.00,
+        "prices_by_store": {"china_store": 1473.70, "libre_store": 1455.30, "mara_stores": 1390.35},
         "weight_kg": 17.0,
         "category": "furniture",
-        "stores": ["china_store", "libre_store", "mara_stores"],
     }
 
 
@@ -328,8 +327,32 @@ def test_scaleup_first_row_pin_software_exact_dict():
     assert CATALOG["prod_4010so6x2"] == {
         "name": "Elden Ring: Shadow of the Erdtree - PlayStation 5",
         "brand": "Bandai Namco",
-        "price_brl": 350.00,
+        "prices_by_store": {"china_store": 400.05, "libre_store": 315.83, "mara_stores": 414.80},
         "weight_kg": 0.1,
         "category": "software",
-        "stores": ["china_store", "libre_store", "mara_stores"],
     }
+
+
+def test_derivation_vectors_reproduce_committed_literals():
+    # Plan 60 section 2.3: helper-derived prices equal the frozen literals.
+    for store, expected in (
+        ("china_store", 175.14),
+        ("libre_store", 182.01),
+        ("mara_stores", 216.53),
+    ):
+        assert derive_price_brl(store, "fone-xyz", 200.00) == expected
+        assert CATALOG["fone-xyz"]["prices_by_store"][store] == expected
+    assert derive_price_brl("libre_store", "prod_2003hw286", 1000.00) == 806.89
+    assert (
+        CATALOG["prod_2003hw286"]["prices_by_store"]["libre_store"] == 806.89
+    )
+    assert derive_price_brl("mara_stores", "prod_2005hw904", 50.00) == 42.79
+    assert (
+        CATALOG["prod_2005hw904"]["prices_by_store"]["mara_stores"] == 42.79
+    )
+
+
+def test_derivation_is_reproducible_same_inputs_same_output():
+    first = derive_price_brl("libre_store", "fone-xyz", 200.00)
+    second = derive_price_brl("libre_store", "fone-xyz", 200.00)
+    assert first == second == 182.01
