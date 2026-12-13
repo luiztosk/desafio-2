@@ -1210,3 +1210,124 @@ until both stacks are updated (future derivation slice); `ExposeHeaders:
 coordinator-owned, never from this session; the coordinator redeploys
 `BuyerLambdaStack` + `BuyerApiStack` on top post-merge — no destroy
 anywhere.
+
+## 12. Follow-up fix (2026-12-13) — apps/web clean-checkout build fails on test-file `node:` imports
+
+> **Status: fix slice `slice/web-tsconfig-build`; human gate approval for this exact scope recorded via coordinator brief 2026-12-13 (Plan 52 header precedent, §8–§11 pattern — not re-asked); this §12 text is the specifier's frozen working spec, appended by the principal before the coder starts, with the outcome paragraph appended after QA. No `.feature` delta, no new ACC id. No deploy from this session. Delivery: commit + push branch + PR on QA pass; never push `main`, never merge.**
+>
+> **Frozen-acceptance statement.** No ACC-001…066 scenario maps to build configuration (Plan 31/45/52 precedent: packaging/build shape has no Gherkin). The existing web unit tests (vitest) exercise already-landed UI behavior through their existing bindings only — this slice binds nothing new, changes zero behavior, and **proposes no `features/**` delta** (draft or otherwise; the human freeze gate on `features/**` is therefore not triggered). QA's verdict is on the binary command set in §12.4 below, clean-context.
+
+**Live failure (premise, hosted CI run 49178894106 on PR #66).** Clean-checkout `npm run build` in `apps/web` fails `TS2307 Cannot find module 'node:fs'/'node:url'` in `src/favicon.test.ts`. Local builds passed only via hoisted transitive types (root-workspace `node_modules` from `infra`'s `@types/node`).
+
+**Root cause (verified read-only in this worktree, 2026-12-13).**
+
+| Fact | Evidence |
+|---|---|
+| Single config, tests pulled into build typecheck | `apps/web/tsconfig.json`: `"types": []`, `"include": ["src"]`, no `exclude` — `tsc --noEmit` (first half of `build`) typechecks `src/favicon.test.ts` and cannot resolve `node:fs`/`node:url` (imports at `favicon.test.ts:4-5`; the only `node:` imports in `apps/web/src`). |
+| Scripts | `apps/web/package.json:7-10`: `"build": "tsc --noEmit && vite build"`, `"test": "vitest run"` (transpiles without typechecking), `"typecheck": "tsc --noEmit"` (today covers tests — and is equally broken clean). |
+| No `@types/node` available clean | `apps/web/package-lock.json` contains **no** `node_modules/@types/node` entry (only peer-range mentions) — a standalone install has zero Node types anywhere. `@types/node` absent from `apps/web` devDeps. |
+| Repo-vetted exact pin exists | `infra/package.json:16`: `"@types/node": "20.19.43"` exact, paired with `"typescript": "5.9.3"` exact — the identical TS pin `apps/web` already carries (`package.json:27`). Mainstream DefinitelyTyped `@types/node`. Root `engines.node >=20` aligns. |
+| Lock convention | `apps/web/package-lock.json` **is tracked** (`apps/web/.gitignore` negates the root ignore; PR #61 `ed550f5` updated it alongside `package.json`). Root `package-lock.json` is gitignored and absent — there is no tracked root lock for a root `npm ci` to consume. |
+| Test count (verified) | 9 files under `apps/web/src/**/*.test.{ts,tsx}`, `it()` counts: favicon 2, app-config 6, auth 8, auth-steps 4, id-token 10, AccountPanel 4, ChatPanel 17, CollapsiblePanel 5, SettingsPanel 4 = **60**. |
+
+### 12.1 Decision D12.1 — tsconfig shape: build config stays `tsconfig.json`; test overlay added (ONE shape, frozen)
+
+- **`apps/web/tsconfig.json` (modify: add `exclude` only).** `compilerOptions` byte-unchanged — including `"types": []` (production `src` has zero `node:`/`process`/`Buffer` usage; browser code must not acquire Node globals; the `vite-env.d.ts` triple-slash `vite/client` reference is unaffected by `types`). Add exactly:
+  ```json
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
+  ```
+  `include` stays `["src"]`. The bare `tsc --noEmit` in `build` therefore typechecks production sources only. (Vite never needed this exclusion — it bundles only the graph reachable from `main.tsx`; the defect is purely the `tsc` half of `build`.)
+- **Create `apps/web/tsconfig.test.json`** (new file, complete content pinned):
+  ```json
+  {
+    "extends": "./tsconfig.json",
+    "compilerOptions": { "types": ["node"] },
+    "include": ["src"],
+    "exclude": ["node_modules"]
+  }
+  ```
+  The explicit `include`/`exclude` override the base's test exclusion (extends inherits `exclude` when the child omits it — the omission trap this shape forecloses). Result: the test program is a strict superset of the build program (same options + Node types + test files). All tests import from `vitest` explicitly (no globals needed); `@types/node` supplies `node:fs`/`node:url` module declarations. `vite.config.ts`/`vitest.config.ts` stay outside both programs (`include: ["src"]` unchanged) — pulling them in is scope creep, rejected.
+- **Scripts (`apps/web/package.json`):** repoint ONLY `typecheck` → `"tsc --noEmit -p tsconfig.test.json"` (the superset run; a separate build-config run inside `typecheck` would be redundant — `build` proves the build config independently). `build` (`tsc --noEmit && vite build`), `test`, `dev`, `preview` strings **unchanged**.
+
+*Rejected:* (a) Vite-template solution shape (`tsconfig.json` as `files: []` + references to `tsconfig.app.json`/`tsconfig.node.json`) — bare `tsc --noEmit` on a solution file typechecks nothing and exits 0 (vacuous-pass trap), forces repointing `build`, and creates a node-config surface for `vite.config.ts` this repo has never typechecked; (b) exclude-only single config — silently drops test typechecking (the regression gate that caught this defect class); (c) adding `"node"` to the build config's `types` — masks the defect by leaking Node globals into the browser build and still typechecks tests on every build; (d) editing `favicon.test.ts` or any CI workflow — out of manifest; the defect is configuration, not the test.
+
+### 12.2 Decision D12.2 — `@types/node` pin
+
+- Add `"@types/node": "20.19.43"` to `apps/web` **devDependencies** (exact `x.y.z`, no range/caret/`latest`; alphabetical position per file convention). Justification: the identical pin is already repo-vetted in `infra` against the identical `typescript 5.9.3` exact pin — no new version hunting, no float. Types-only package: never bundled, zero runtime effect.
+- Regenerate **only** `apps/web/package-lock.json` (the tracked lock, PR #61 convention). Root `package-lock.json` must not be created/committed (gitignored; if a command generates one locally, delete it before handoff).
+- The coder records the resolved version verbatim in the handoff (`npm ls @types/node --prefix apps/web` → `20.19.43`; lock entry `"version": "20.19.43"`). A registry miss/yank is a loop-back with evidence — never an in-loop float to another version.
+
+### 12.3 Decision D12.3 — file manifest and scope guards
+
+**Modify:** `apps/web/tsconfig.json` (+`exclude` only) · `apps/web/package.json` (`@types/node` pin + `typecheck` repoint only) · `apps/web/package-lock.json` (regen consequence of the pin only).
+**Create:** `apps/web/tsconfig.test.json` (content pinned in D12.1).
+**Principal only, post-QA:** this §12 outcome append in `docs/plans/52-lambda-hosting-variant.md` (the coder does not edit plan docs).
+
+**Forbidden (byte-unchanged; QA diffs):** `apps/web/src/**` (incl. `favicon.test.ts`), `apps/web/vite.config.ts`, `apps/web/vitest.config.ts`, `apps/web/index.html`, `infra/**`, root `package.json`, root `package-lock.json` (must not enter the diff), `features/**`, `.github/**` / any CI workflow (no ci.yml workaround — the fix is config, not runner), `scripts/**`, root `pyproject.toml`/`uv.lock`, `AGENTS.md`, `kilo.json`, `.kilo/**`, `DONT-MODIFY-*`, all other `docs/plans/**`. Generated and removed before handoff, never committed: `node_modules/` (root + `apps/web`), `apps/web/dist/`.
+
+### 12.4 Acceptance (binary exit; QA re-runs clean-context from diff + raw output + this section)
+
+The brief's "npm ci (root workspace)" intent is the clean-checkout proof; the executable repo form pinned here is the standalone apps/web install (Plan 30 §11 precedent; no tracked root lock exists for a root `npm ci` to consume). Removing the root `node_modules` is load-bearing: it destroys the hoist that masked the defect locally (verified: `infra/node_modules` is not an ancestor of `apps/web`, so it cannot mask). All commands from repo root.
+
+```bash
+# 0. BASELINE before editing (records the defect on the unmodified tree):
+rm -rf node_modules apps/web/node_modules apps/web/dist
+npm ci --prefix apps/web --workspaces=false        # exit 0 (old lock: no @types/node anywhere)
+npm run build --prefix apps/web                    # RECORD VERBATIM (expected: FAIL, TS2307 node:fs/node:url)
+./scripts/gates/test.sh                            # RECORD baseline (expected exit 0)
+./scripts/gates/check.sh                           # RECORD baseline failure set verbatim
+
+# 1. Edit manifest only (D12.1–D12.3), then CLEAN-ROOM PROOF:
+rm -rf node_modules apps/web/node_modules apps/web/dist
+npm ci --prefix apps/web --workspaces=false        # exit 0 (new lock carries @types/node 20.19.43)
+npm run build --prefix apps/web                    # exit 0
+test -f apps/web/dist/index.html                   # exit 0
+npm test --prefix apps/web                         # exit 0; RECORD VERBATIM summary
+                                                   #   expect: Test Files 9 passed, Tests 60 passed (§1 verified count)
+npm run typecheck --prefix apps/web                # exit 0
+npm ls @types/node --prefix apps/web               # expect: 20.19.43 — RECORD VERBATIM
+
+# 2. Inclusion probes (anti-vacuous-pass; the binding proof for D12.1):
+(cd apps/web && npx tsc -p tsconfig.json --listFilesOnly) | grep -c 'favicon.test.ts'
+                                                   # expect: 0 (grep count 0; grep exit 1 is the pass signal)
+(cd apps/web && npx tsc -p tsconfig.test.json --listFilesOnly) | grep -q 'favicon.test.ts'
+                                                   # exit 0 (test file IS in the test program)
+
+# 3. Python gates at exit (generated trees removed first — Plan 52 §8 sequencing:
+#    with apps/web/node_modules present the duplication gate reads build artifacts):
+rm -rf node_modules apps/web/node_modules apps/web/dist
+./scripts/gates/test.sh                            # exit 0
+./scripts/gates/check.sh                           # exit + failure set RECORD VERBATIM;
+                                                   #   failure set must be ⊆ §0 baseline (any NEW failure = loop-back)
+
+# 4. Scope audit:
+git status --porcelain
+git diff --stat                                    # QA: D12.3 paths only; src/** diff EMPTY;
+                                                   # no root lock, no node_modules/dist committed
+```
+
+Any deviation (exit code, test count ≠ 60, probe count, pin version, new gate failure) = loop-back to the coder. If the §0 baseline unexpectedly passes locally (transitive masking), the coder records that verbatim — causality then rests on the §2 probes, which are structural and masking-independent.
+
+### 12.5 Hardender anticipation — SKIPPED for this slice
+
+Zero Python lines change; zero TS logic lines change (config + script strings + lockfile only). The pinned mutation gate (mutmut) is Python-only and there is no pinned TS mutator (Plan 30 §11 precedent) — there is no mutant surface to kill. The Python mutation gate still runs untouched-green via §12.4 step 3. **Condition:** any `src/**` or Python diff appearing in review is logic-classified — loop-back, and the hardender question reopens with the specifier before proceeding. Cleaner (no duplicated `compilerOptions` — `extends` carries them) and architect (devDependency leaf, no import edges) still run; QA verdict is required (author ≠ reviewer, diff + raw gate output only).
+
+### 12.6 Loop rule, risks, handoff
+
+**Loop rule:** max **2 loop-backs per cause** → stop and escalate to the human with evidence (Plan 15 / Plan 52 D9). Thresholds (exits, 60-test count, probe counts, exact pin) are never renegotiated in-loop. Anticipated causes, each counted separately: extends/`exclude`-inheritance trap (§2 probe fails) · lockfile drift (root lock created or apps/web lock inconsistent with `package.json`) · `@types/node` 20.19.43 vs TS 5.9.3 incompatibility surfacing in the test program · Python gate new-failure from generated trees left present.
+
+**Risks:** R12.1 — registry availability for the exact pin (mitigated: identical pin already resolved in-repo via `infra`); R12.2 — editor/IDE project selection now sees two configs (gates unaffected; scripts pin `-p` explicitly where it matters).
+
+```
+goal: slice/web-tsconfig-build (Plan 52 §12)
+acceptance: none newly bound (no ACC maps, header statement); §12.4 binary set is the verdict
+diff: <stat + paths; D12.3 manifest only; src/** diff empty; no root lock committed>
+gates: <verbatim §0 baseline + §12.4 clean-room outputs incl. 60-test summary, probe counts,
+        npm ls @types/node, test.sh exit, check.sh failure-set vs baseline>
+loops: <n>/<cause>    pending: <text>
+hardender: skipped per §12.5 (config-only) — or <reopened cause>
+risks: R12.1 registry pin availability · R12.2 dual-config editor selection
+delivery: branch push + PR to main on QA pass; never push main, never merge; NO deploy
+```
+
+**Gate evidence (APPEND AFTER QA — principal fills with verbatim clean-room outputs, QA verdict, and loop ledger):** Outcome (2026-12-13): D12.1–D12.3 landed exactly — `tsconfig.json` +test `exclude` only (`"types": []` kept), new `tsconfig.test.json` overlay (`extends`, `types:["node"]`, explicit include/exclude), `typecheck` repointed to `-p tsconfig.test.json`, `@types/node@20.19.43` exact devDep (`undici-types@6.21.0` transitive, both `dev:true`); lock +18 lines; `apps/web/src` diff EMPTY; no root lock; no `.github/**` touch. Clean-room (§12.4 §1): `npm ci --prefix apps/web --workspaces=false` exit 0 (362 pkgs) → `build` exit 0 (902 modules) → `dist/index.html` present → `npm test` exit 0 (`Test Files 9 passed (9)`, `Tests 60 passed (60)`) → `typecheck` exit 0 → `npm ls @types/node` `@types/node@20.19.43`. Probes (§12.4 §2): build config `grep -c favicon.test.ts` → `0` (grep exit 1); test config `grep -q` → exit 0. Baseline (§12.4 §0) passed locally via ancestor-checkout `@types/node` masking (nested worktree; local `npm ls` empty exit 1) — the §12.4-anticipated case; causality rests on the reproduced structural probes + hosted-CI premise (run 49178894106, PR #66). Gauntlet: cleaner PASS (no edits), architect PASS (types-only leaf, no forbidden edge; deps gate independently re-run PASS), hardender SKIP-CONFIRMED (diff ∩ mutmut scope = ∅), QA PASS C1–C5 (author ≠ reviewer, diff + raw output only; QA independently re-ran npm ci/build/test/typecheck/probes green). Loop ledger: 0 (no loop-back cause; coder step-cap resume is not a cause loop). Principal exit gates (hygiene clean: no `node_modules`/`dist`): `./scripts/gates/check.sh` exit 0 — `1831 passed, 20 skipped`; `PASS test / lint / complexity / deps / duplication / mutation` (mutation `survived=0 unchecked=0`). Residuals: hosted CI on the PR is the final clean-checkout confirmation; coordinator rebases held PR #66 on top post-merge (this slice touches no `ci.yml`). Delivery: branch `slice/web-tsconfig-build` push + PR to `main` on QA pass; never push `main`, never merge; NO deploy.
