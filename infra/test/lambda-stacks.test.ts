@@ -590,7 +590,7 @@ describe('gated kms stack (Plan 52 D5)', () => {
     assert.equal(principalJson.includes('*'), false);
   });
 
-  it('grants only streaming Bedrock invoke on the exact foundation-model and account-scoped inference-profile ARNs', () => {
+  it('grants only streaming Bedrock invoke on the exact foundation-model, account-scoped inference-profile and destination-region foundation-model ARNs', () => {
     const bedrockStatements: Array<Record<string, any>> = [];
     for (const [, policy] of resourcesOfType(template, 'AWS::IAM::Policy')) {
       const statements = asArray(
@@ -617,12 +617,19 @@ describe('gated kms stack (Plan 52 D5)', () => {
     ]);
     assert.equal(
       asArray(statement.Resource).length,
-      2,
-      'Bedrock statement must carry exactly two resources',
+      4,
+      'Bedrock statement must carry exactly four resources',
     );
-    const [foundationResource, profileResource] = asArray(statement.Resource);
+    const [
+      foundationResource,
+      profileResource,
+      eastDestinationResource,
+      westDestinationResource,
+    ] = asArray(statement.Resource);
     const foundationJson = JSON.stringify(foundationResource ?? {});
     const profileJson = JSON.stringify(profileResource ?? {});
+    const eastDestinationJson = JSON.stringify(eastDestinationResource ?? {});
+    const westDestinationJson = JSON.stringify(westDestinationResource ?? {});
     const resourceJson = JSON.stringify(statement.Resource ?? {});
     assert.ok(
       foundationJson.includes(
@@ -645,6 +652,30 @@ describe('gated kms stack (Plan 52 D5)', () => {
     assert.ok(
       profileJson.includes('"Ref":"AWS::AccountId"'),
       `Bedrock profile resource must carry the AWS::AccountId Ref in its ARN join, got ${profileJson}`,
+    );
+    assert.ok(
+      eastDestinationJson.includes(
+        'bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"',
+      ),
+      `Bedrock us-east-2 destination resource must be the exact destination-region foundation-model ARN, got ${eastDestinationJson}`,
+    );
+    assert.ok(
+      westDestinationJson.includes(
+        'bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"',
+      ),
+      `Bedrock us-west-2 destination resource must be the exact destination-region foundation-model ARN, got ${westDestinationJson}`,
+    );
+    assert.ok(
+      resourceJson.includes(
+        'bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0',
+      ),
+      `Bedrock resources must include the us-east-2 destination foundation-model ARN, got ${resourceJson}`,
+    );
+    assert.ok(
+      resourceJson.includes(
+        'bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0',
+      ),
+      `Bedrock resources must include the us-west-2 destination foundation-model ARN, got ${resourceJson}`,
     );
     assert.equal(
       profileJson.includes(':aws:inference-profile/'),

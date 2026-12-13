@@ -266,3 +266,137 @@ B1–B5, loops 0. Synth (`KmsStack`, `allowLambdaSign: true`):
 merge; **no deploy** — coordinator redeploys `KmsStack` on top (no
 destroy), then live `/chat` retest is the human acceptance. Loop cause #1
 (destination-region evaluation) unchanged if live evidence shows it.
+
+## 8. Follow-up (frozen): CRIS destination-region foundation-model ARNs
+
+**Evidence / authorization.** Post-PR59 deploy (2026-12-13): authenticated
+`/chat` still `AccessDeniedException`, now on
+`arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`
+— CRIS evaluates **destination-region** foundation-model ARNs. Coordinator
+evidence: `bedrock get-inference-profile
+us.anthropic.claude-haiku-4-5-20251001-v1:0` (ACTIVE) models are
+`[us-east-1, us-east-2, us-west-2]::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`;
+a single-region profile `us-east-1.anthropic…` does NOT exist
+(`ResourceNotFound` probed). Coordinator discretion under deploy
+authorization (loop cause #1; never-wildcard-in-loop satisfied by the exact
+destination ARNs named by the live profile API + denial). No Gherkin delta
+(`features/**` frozen, untouched); acceptance = C1–C5 below plus the
+coordinator's live `/chat` retest post-redeploy (human acceptance). No
+deploy in this slice. This § supersedes only the region-literal point of
+§2/A2/B3 (see C3); everything else stands.
+
+**Loop ledger.** Cause #1 = CRIS IAM resource evaluation form;
+iteration 1 = PR59 / account-scoped profile (closed in §7);
+iteration 2 = this destination-regions extension (§8).
+
+**Decision — keep all four, no wildcards.** The
+`bedrock:InvokeModelWithResponseStream` statement keeps that action ONLY,
+on **exactly 4** resources:
+
+1. existing home-region foundation-model ARN (`formatArn`, resource
+   `foundation-model`, `account ''`, partition/region pseudo-parameter
+   `Ref`s) — **retained**;
+2. existing account-scoped inference-profile ARN (§7: `account =
+   Stack.of(this).account`, resource `inference-profile`, resourceName
+   `us.anthropic.claude-haiku-4-5-20251001-v1:0`) — **retained**;
+3. NEW destination foundation-model ARN for `us-east-2` (`formatArn`,
+   service `bedrock`, resource `foundation-model`, `account ''`, region
+   literal `'us-east-2'`);
+4. NEW destination foundation-model ARN for `us-west-2` (same shape, region
+   literal `'us-west-2'`).
+
+Destination regions are the concrete regions from the live profile API,
+NOT wildcards. Comment above the statement rewritten with a one-line
+justification, frozen verbatim-in-substance: CRIS destination-region
+evaluation + the 2026-12-13 live `AccessDenied` on the `us-east-2`
+foundation-model ARN prove the destination ARNs are required, so the two
+§7 exact ARNs are kept and the two exact destination foundation-model ARNs
+(`us-east-2`, `us-west-2`) are added — no wildcards.
+
+**Acceptance (binary-checkable):**
+
+- **C1 — code (`infra/src/stacks/kms.ts`).** Exactly one bedrock statement;
+  `Action` deep-equal `['bedrock:InvokeModelWithResponseStream']` (alone);
+  `Resource` length exactly 4: the two §7 resources retained in place
+  (`[0]` home foundation-model, empty account segment; `[1]`
+  account-scoped inference-profile, `Ref AWS::AccountId`), followed by
+  `[2]`/`[3]` destination foundation-model ARNs via `formatArn` (service
+  `bedrock`, resource `foundation-model`, `account ''`, region literal
+  `'us-east-2'` / `'us-west-2'`). No `'*'` resource in the bedrock
+  statement; no other literal added to the statement.
+- **C2 — test (`infra/test/lambda-stacks.test.ts`, `node --test`, existing
+  style).** Bedrock statement `Resource` length exactly 4; `Action`
+  deep-equal `['bedrock:InvokeModelWithResponseStream']` alone; §7
+  assertions retained (home foundation-model substring, account-scoped
+  profile with `AWS::AccountId` `Ref`, `:aws:inference-profile/` absent);
+  NEW assertions: serialized bedrock resources contain both
+  `bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`
+  and
+  `bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`;
+  no-`*` assertion retained over the bedrock resources (no `*` anywhere in
+  them); whole-template absence of `bedrock:*` and
+  `"bedrock:InvokeModel"` retained.
+- **C3 — untouched.** `git diff --name-only` lists only
+  `infra/src/stacks/kms.ts`, `infra/test/lambda-stacks.test.ts`,
+  `docs/plans/56-model-profile-fix.md` (§8 + later outcome). No
+  `features/**`; no model-ID/apps/tests/benchmarks changes; no deploy in
+  this slice. Region literals: §2/A2/B3 "no region literals" referred to
+  the **home** region/partition pseudo-parameter `Ref`s — that invariant
+  stands for the home entry (no `us-east-1` literal added); the literal
+  destination regions `'us-east-2'`/`'us-west-2'` in C1 (and their
+  substrings in C2) are the explicit, sole exception frozen here and must
+  not bounce the coder under B3.
+- **C4 — gates (Plan 52 §3 hygiene).** `npm test --prefix infra` exit 0;
+  hygiene `rm` (`infra/node_modules infra/dist infra/cdk.out
+  infra/cdk.out-lambda apps/web/node_modules apps/web/dist
+  infra/package-lock.json` if present); `./scripts/gates/check.sh` exit 0;
+  final `git status --porcelain` lists only the 3 intended paths.
+- **C5 — synth evidence (QA verdict input).** QA required: diff + synth
+  JSON of the `KmsStack` bedrock statement. `cdk synth` of `KmsStack` (or
+  the test's Template JSON) shows bedrock `Action`
+  `['bedrock:InvokeModelWithResponseStream']` alone and `Resource` length
+  exactly 4, including `Fn::Join` entries carrying the literal
+  `:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`
+  and `:bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`
+  substrings, plus the retained home foundation-model and account-scoped
+  profile entries; no `'*'` anywhere in the bedrock resources.
+
+**Delivery.** Commit+push+PR on `slice/cris-destination-regions` under
+slice authorization; never `main`, never merge; **no deploy** —
+coordinator redeploys `KmsStack` on top (no destroy), then live `/chat`
+retest is the human acceptance. **Residual risk:** if the live retest
+still returns `AccessDenied`, that is loop cause #1 iteration 3 —
+escalate, NEVER broaden to wildcards in-loop. **Outcome:** appended
+post-QA by the principal.
+
+**Outcome (2026-12-13, post-QA).** C1–C2 implemented on
+`slice/cris-destination-regions`: the `kms.ts` bedrock statement now
+carries exactly 4 resources — the §7 home foundation-model and
+account-scoped inference-profile ARNs retained in place, plus the two
+exact destination foundation-model ARNs via `formatArn` (service
+`bedrock`, resource `foundation-model`, account `''`, region literals
+`'us-east-2'` / `'us-west-2'`); the comment above the statement is
+rewritten per the frozen justification; the action is unchanged
+(streaming only). `lambda-stacks.test.ts` pins exactly 4 resources with
+both destination substrings, all §7 pins retained (home foundation
+substring, `AWS::AccountId` `Ref`, `:aws:`-form absence) and the no-`*`
+/ `bedrock:*` / non-streaming whole-template absences retained. Diff:
+exactly the 3 intended paths. Gates (verbatim exits): `npm test
+--prefix infra` exit 0 (74/74 pass, fail 0); Plan 52 hygiene `rm`;
+`./scripts/gates/check.sh` exit 0 (PASS test/lint/complexity/deps/
+duplication/mutation, survived=0 unchecked=0); post-gates porcelain =
+only the 3 paths. Roles: cleaner PASS-clean (no edits), architect PASS
+(4 deps contracts kept, no new imports), hardender mutants M1–M7 all
+killed with 0 survivors (production file byte-identical after probes;
+no test strengthening needed), QA PASS C1–C5, loops 0. Synth
+(`KmsStack` bedrock statement): `Action` streaming alone, `Resource`
+length exactly 4 — home foundation-model `Fn::Join` (partition/region
+`Ref`s, empty account), account-scoped profile `Fn::Join` (`Ref
+AWS::AccountId`), and `:bedrock:us-east-2::foundation-model/…` /
+`:bedrock:us-west-2::foundation-model/…` `Fn::Join` entries; no `'*'`
+(full policy JSON in the PR body). Delivery: commit+push+PR on
+`slice/cris-destination-regions` under slice authorization; never
+`main`, never merge; **no deploy** — coordinator redeploys `KmsStack`
+on top (no destroy), then live `/chat` retest is the human acceptance.
+Loop cause #1 iteration 2 closed pending that live retest; a renewed
+`AccessDenied` is iteration 3 — escalate, never wildcards.
