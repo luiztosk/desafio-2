@@ -165,3 +165,104 @@ loops: 0/specifier
 pending: coder implements A1–A3; principal cuts PR with A4 line; coordinator merges + redeploys KmsStack, then live /chat retest
 risks: §5 (destination-region IAM evidence; Strands verbatim resolution unproven until live)
 ```
+
+## 7. Follow-up (frozen): account-scoped profile ARN replaces `:aws:` form
+
+**Evidence / authorization.** Post-PR #58 deploy (2026-12-13): authenticated
+`/chat` still `AccessDeniedException`, now on
+`arn:aws:bedrock:us-east-1:826373215570:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0`
+— CRIS evaluates the **account-scoped** inference-profile ARN (account =
+caller account), not the `:aws:` system-profile ARN granted in PR #58.
+Model ID `us.anthropic…` is correct (Validation gone; IAM is sole blocker).
+Coordinator discretion under deploy authorization (Plan 56 §5 loop cause #1;
+never-wildcard-in-loop satisfied by the exact ARN named in the live error).
+No Gherkin delta (`features/**` frozen, untouched); acceptance = B1–B5 below
+plus the coordinator's live `/chat` retest post-redeploy (human acceptance).
+No deploy in this slice. This § supersedes §2 item 2 / the A2 profile
+assertion only; everything else stands.
+
+**Decision — replace, do not keep all three.** The
+`bedrock:InvokeModelWithResponseStream` statement keeps that action ONLY, on
+**exactly 2** resources:
+
+1. existing foundation-model ARN (`formatArn`, resource `foundation-model`,
+   `resourceName 'anthropic.claude-haiku-4-5-20251001-v1:0'`, `account ''`)
+   — **retained**;
+2. inference-profile ARN with `account = Stack.of(this).account`
+   (`Ref AWS::AccountId` via `formatArn`; resource `inference-profile`,
+   `resourceName 'us.anthropic.claude-haiku-4-5-20251001-v1:0'`) — **new,
+   replacing** the `:aws:` literal-account ARN.
+
+The `:aws:` profile ARN is **removed**. Comment above the statement rewritten
+accordingly (the old "both exact ARNs granted incl. `:aws:` form" comment must
+not survive describing `:aws:` as granted). One-comment justification, frozen
+verbatim-in-substance: live PR #58 evidence proves CRIS evaluates the
+account-scoped profile ARN for this invocation (the denial named it despite
+the `:aws:` grant), so the system-form ARN is a proven-dead grant for this
+path and is removed; the foundation-model ARN is retained because the PR #57
+error shift proved IAM passes for that form and CRIS routing may evaluate the
+underlying model — both exact ARNs only, no wildcards.
+
+**Acceptance (binary-checkable):**
+
+- **B1 — code (`infra/src/stacks/kms.ts`).** Exactly one bedrock statement;
+  `Action` deep-equal `['bedrock:InvokeModelWithResponseStream']`;
+  `Resource` length exactly 2: `[0]` foundation-model exact with empty account
+  segment; `[1]` inference-profile with account-`Ref` (`Stack.of(this).account`,
+  no literal account). Literal `:aws:inference-profile/` absent from `kms.ts`
+  (incl. comments; `account: 'aws'` gone); no `'*'` resource in the bedrock
+  statement. Grep-zero on the `:aws:` literal is required, not advised.
+- **B2 — test (`infra/test/lambda-stacks.test.ts`, `node --test`, existing
+  style).** Bedrock statement `Resource` length exactly 2; foundation
+  assertions retained; profile assertion rewritten: profile JSON contains
+  `:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0` **and**
+  `AWS::AccountId` `Ref` present in the profile ARN join; asserts
+  `:aws:inference-profile/` absent from the bedrock resource JSON; no-`*`
+  assertion retained; whole-template absence of `bedrock:*` and
+  `"bedrock:InvokeModel"` retained.
+- **B3 — untouched.** `git diff --name-only` lists only
+  `infra/src/stacks/kms.ts`, `infra/test/lambda-stacks.test.ts`,
+  `docs/plans/56-model-profile-fix.md` (§7 + later outcome). No `features/**`;
+  no model-ID/apps/tests/benchmarks changes; no region/partition literals
+  added (pseudo-parameter `Ref`s only); no commit/push/deploy by coder.
+- **B4 — gates (Plan 52 §3 hygiene).** `npm test --prefix infra` exit 0;
+  hygiene `rm` (`infra/node_modules infra/dist infra/cdk.out
+  infra/cdk.out-lambda apps/web/node_modules apps/web/dist
+  infra/package-lock.json` if present); `./scripts/gates/check.sh` exit 0;
+  final `git status --porcelain` lists only the 3 intended paths.
+- **B5 — synth evidence (QA verdict input).** `cdk synth` of `KmsStack` (or
+  the test's Template JSON) shows bedrock `Resource[1]` as `Fn::Join`
+  containing `Ref AWS::AccountId` + `:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0`,
+  no `'*'`.
+
+**Delivery.** Commit+push+PR on `slice/cris-iam-resource` under slice
+authorization; never `main`, never merge; **no deploy** — coordinator
+redeploys `KmsStack` on top (no destroy), then live `/chat` retest is the
+human acceptance. **Residual risk:** destination-region (routed)
+foundation-model evaluation remains loop cause #1 with live evidence if it
+occurs — do not broaden in-loop. **Outcome:** appended post-QA by the
+principal.
+
+**Outcome (2026-12-13, post-QA).** B1–B2 implemented on
+`slice/cris-iam-resource`: `kms.ts` profile resource now
+`account: Stack.of(this).account` (foundation-model retained, exactly 2
+resources, streaming action only, comment rewritten per the frozen
+justification); `lambda-stacks.test.ts` profile assertions rewritten
+(account-`Ref` presence incl. hardender's `"Ref":"AWS::AccountId"` anchor
+and end-anchored `v1:0"` substrings, `:aws:`-form absence, no-`*` /
+`bedrock:*` / non-streaming absences retained). Diff: exactly the 3
+intended paths. Gates (verbatim exits): `npm test --prefix infra` exit 0
+(74/74 pass, fail 0; empty `apps/web/dist` synth placeholder removed
+after); Plan 52 hygiene `rm`; `./scripts/gates/check.sh` exit 0 (PASS
+test/lint/complexity/deps/duplication/mutation); post-gates porcelain =
+only the 3 paths. Roles: cleaner PASS-clean (no edits), architect PASS
+(4 deps contracts kept), hardender mutants M1–M7 killed (identical-
+duplicate statement is a CDK-coalesced equivalent mutant), QA PASS
+B1–B5, loops 0. Synth (`KmsStack`, `allowLambdaSign: true`):
+`Resource[1]` is an `Fn::Join` carrying `{"Ref":"AWS::AccountId"}` +
+`:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0`, no
+`'*'` (full policy JSON in the PR body). Delivery: commit+push+PR on
+`slice/cris-iam-resource` under slice authorization; never `main`, never
+merge; **no deploy** — coordinator redeploys `KmsStack` on top (no
+destroy), then live `/chat` retest is the human acceptance. Loop cause #1
+(destination-region evaluation) unchanged if live evidence shows it.
