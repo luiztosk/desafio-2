@@ -17,7 +17,8 @@ RUN pip install --no-cache-dir \
     "httpx==0.29.0" \
     "pydantic==2.14.4" \
     "PyJWT[crypto]==2.15.1" \
-    "cryptography==51.0.1"
+    "cryptography==51.0.1" \
+    "mangum==0.22.0"
 
 RUN groupadd --system app && useradd --system --uid 10001 --gid app --home-dir /app app \
     && chown -R app:app /app

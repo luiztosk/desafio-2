@@ -1,0 +1,570 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { App } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { SecretsManagerStack } from '../src/stacks/secrets';
+import { CognitoStack } from '../src/stacks/cognito';
+import { KmsStack } from '../src/stacks/kms';
+import { SellerApiStack } from '../src/stacks/seller-api';
+import { BuyerApiStack } from '../src/stacks/buyer-api';
+import { SellerLambdaStack } from '../src/stacks/seller-lambda';
+import { BuyerLambdaStack } from '../src/stacks/buyer-lambda';
+
+// Lambda + HTTP API hosting variant (Plan 52 D7). One App wired as the
+// gated main.ts wires it: foundations with allowLambdaSign: true, the
+// two Fargate stacks (env parity + the inherited ledger grant), then
+// the two Lambda stacks. Stack modules only — never main.ts. WebStack
+// is not needed here; app-stacks.test.ts stays byte-untouched.
+
+const app = new App();
+const secretsStack = new SecretsManagerStack(app, 'SecretsManagerStack');
+const cognitoStack = new CognitoStack(app, 'CognitoStack');
+const kmsStack = new KmsStack(app, 'KmsStack', { allowLambdaSign: true });
+const sellerApiStack = new SellerApiStack(app, 'SellerApiStack', {
+  sellerAddressSecret: secretsStack.sellerAddressSecret,
+  cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
+});
+const buyerApiStack = new BuyerApiStack(app, 'BuyerApiStack', {
+  cognitoStack,
+  kmsStack,
+  sellerAddressSecret: secretsStack.sellerAddressSecret,
+  sellerApiUrl: sellerApiStack.apiUrl,
+});
+const sellerLambdaStack = new SellerLambdaStack(app, 'SellerLambdaStack', {
+  sellerAddressSecret: secretsStack.sellerAddressSecret,
+  cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
+});
+const buyerLambdaStack = new BuyerLambdaStack(app, 'BuyerLambdaStack', {
+  cognitoStack,
+  kmsStack,
+  sellerAddressSecret: secretsStack.sellerAddressSecret,
+  sellerApiUrl: sellerLambdaStack.apiUrl,
+});
+
+// Default-mode KmsStack (no allowLambdaSign): the flag-OFF template
+// must carry no lambda principal (D5 byte-identical claim).
+const defaultApp = new App();
+const defaultKmsStack = new KmsStack(defaultApp, 'KmsStack');
+
+const templates = {
+  kms: Template.fromStack(kmsStack).toJSON() as TemplateJson,
+  sellerFargate: Template.fromStack(sellerApiStack).toJSON() as TemplateJson,
+  buyerFargate: Template.fromStack(buyerApiStack).toJSON() as TemplateJson,
+  sellerLambda: Template.fromStack(sellerLambdaStack).toJSON() as TemplateJson,
+  buyerLambda: Template.fromStack(buyerLambdaStack).toJSON() as TemplateJson,
+  defaultKms: Template.fromStack(defaultKmsStack).toJSON() as TemplateJson,
+};
+
+interface TemplateJson {
+  Resources?: Record<string, ResourceJson>;
+  Outputs?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+interface ResourceJson {
+  Type: string;
+  Properties?: Record<string, any>;
+  DeletionPolicy?: string;
+  [key: string]: unknown;
+}
+
+function resourcesOfType(
+  template: TemplateJson,
+  type: string,
+): Array<[string, ResourceJson]> {
+  return Object.entries(template.Resources ?? {}).filter(
+    ([, resource]) => resource.Type === type,
+  );
+}
+
+function countOfType(template: TemplateJson, type: string): number {
+  return resourcesOfType(template, type).length;
+}
+
+function onlyResource(
+  template: TemplateJson,
+  type: string,
+): [string, ResourceJson] {
+  const found = resourcesOfType(template, type);
+  assert.equal(found.length, 1, `expected exactly one ${type}`);
+  return found[0];
+}
+
+function asArray(value: unknown): unknown[] {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function lambdaFunction(template: TemplateJson): [string, ResourceJson] {
+  return onlyResource(template, 'AWS::Lambda::Function');
+}
+
+function lambdaEnv(template: TemplateJson): Record<string, any> {
+  const [, fn] = lambdaFunction(template);
+  return fn.Properties?.Environment?.Variables ?? {};
+}
+
+// Fargate container env/secrets (parity source, same helpers as
+// app-stacks.test.ts).
+function fargateContainer(template: TemplateJson): Record<string, any> {
+  const [, taskDef] = onlyResource(template, 'AWS::ECS::TaskDefinition');
+  const containers = taskDef.Properties?.ContainerDefinitions ?? [];
+  assert.equal(containers.length, 1, 'expected exactly one container');
+  return containers[0];
+}
+
+function fargateEnv(container: Record<string, any>): Record<string, any> {
+  const env: Record<string, any> = {};
+  for (const entry of container.Environment ?? []) {
+    env[entry.Name] = entry.Value;
+  }
+  return env;
+}
+
+function fargateSecrets(container: Record<string, any>): Record<string, any> {
+  const secrets: Record<string, any> = {};
+  for (const entry of container.Secrets ?? []) {
+    secrets[entry.Name] = entry.ValueFrom;
+  }
+  return secrets;
+}
+
+// D7.1: every route must target a payload-2.0 AWS_PROXY integration
+// whose URI references the stack's Lambda function.
+function assertLambdaRoutes(template: TemplateJson, stack: string): void {
+  const [fnId] = lambdaFunction(template);
+  const integrations = resourcesOfType(
+    template,
+    'AWS::ApiGatewayV2::Integration',
+  );
+  for (const [intId, integration] of integrations) {
+    assert.equal(
+      integration.Properties?.IntegrationType,
+      'AWS_PROXY',
+      `${stack} ${intId} must be AWS_PROXY`,
+    );
+    assert.equal(
+      integration.Properties?.PayloadFormatVersion,
+      '2.0',
+      `${stack} ${intId} must pin payload format 2.0`,
+    );
+    assert.ok(
+      JSON.stringify(integration.Properties?.IntegrationUri ?? {}).includes(
+        fnId,
+      ),
+      `${stack} ${intId} IntegrationUri must reference the Lambda function`,
+    );
+  }
+  for (const [, route] of resourcesOfType(
+    template,
+    'AWS::ApiGatewayV2::Route',
+  )) {
+    const targetJson = JSON.stringify(route.Properties?.Target ?? {});
+    assert.ok(
+      integrations.some(([intId]) => targetJson.includes(intId)),
+      `${stack} route ${route.Properties?.RouteKey} must target a Lambda integration`,
+    );
+  }
+}
+
+// D7.3: pinned function shape.
+function assertFunctionShape(
+  template: TemplateJson,
+  memory: number,
+  stack: string,
+): void {
+  const [, fn] = lambdaFunction(template);
+  const props = fn.Properties ?? {};
+  assert.equal(props.PackageType, 'Image', `${stack} must be image-packaged`);
+  const imageUriJson = JSON.stringify(props.Code?.ImageUri ?? {});
+  assert.ok(
+    imageUriJson.includes('container-assets') &&
+      /[0-9a-f]{64}/.test(imageUriJson),
+    `${stack} ImageUri must be the container-assets Fn::Sub (hash tag), got ${imageUriJson}`,
+  );
+  assert.deepEqual(
+    props.ImageConfig?.Command,
+    ['app.handler'],
+    `${stack} ImageConfig.Command must be the Mangum handler override`,
+  );
+  assert.equal(props.MemorySize, memory, `${stack} memory`);
+  assert.equal(props.Timeout, 29, `${stack} timeout`);
+  assert.deepEqual(props.Architectures, ['x86_64'], `${stack} architecture`);
+}
+
+const FORBIDDEN_PREFIXES = [
+  'AWS::ElasticLoadBalancingV2::',
+  'AWS::ECS::',
+  'AWS::EC2::',
+  'AWS::CloudFront::',
+];
+
+function assertZeroForbiddenTypes(template: TemplateJson, stack: string): void {
+  for (const [id, resource] of Object.entries(template.Resources ?? {})) {
+    for (const prefix of FORBIDDEN_PREFIXES) {
+      assert.equal(
+        resource.Type.startsWith(prefix),
+        false,
+        `${stack} ${id} must not contain ${resource.Type} (SCP point)`,
+      );
+    }
+    assert.notEqual(
+      resource.Type,
+      'AWS::ApiGatewayV2::VpcLink',
+      `${stack} ${id} must not contain a VpcLink`,
+    );
+    assert.notEqual(
+      resource.Type,
+      'AWS::DynamoDB::Table',
+      `${stack} ${id} must not create a table resource`,
+    );
+  }
+}
+
+describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
+  const template = templates.sellerLambda;
+
+  it('has exactly 1 function, 1 API, 4 routes, 0 authorizers', () => {
+    assert.equal(countOfType(template, 'AWS::Lambda::Function'), 1);
+    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
+    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 0);
+    const routeKeys = resourcesOfType(template, 'AWS::ApiGatewayV2::Route')
+      .map(([, r]) => r.Properties?.RouteKey)
+      .sort();
+    assert.deepEqual(routeKeys, [
+      'GET /agregador/cupons',
+      'GET /offers',
+      'POST /entregas/cotacoes',
+      'POST /loja/cupons/aplicaveis',
+    ]);
+    assertLambdaRoutes(template, 'SellerLambdaStack');
+  });
+
+  it('contains zero ELB/ECS/EC2/CloudFront/VpcLink/table types (SCP point)', () => {
+    assertZeroForbiddenTypes(template, 'SellerLambdaStack');
+  });
+
+  it('pins the function shape: image, CMD app.handler, 512MB, 29s, x86_64', () => {
+    assertFunctionShape(template, 512, 'SellerLambdaStack');
+  });
+
+  it('pins the exact 6-key env set with Fargate-identical literals and plumbing exports', () => {
+    const env = lambdaEnv(template);
+    assert.deepEqual(Object.keys(env).sort(), [
+      'AWS_REGION',
+      'CDP_CREDENTIALS_SECRET_ARN',
+      'DYNAMODB_COUPONS_TABLE',
+      'DYNAMODB_PRODUCT_CATALOG_TABLE',
+      'SELLER_ADDRESS_SECRET_ARN',
+      'SELLER_CATALOG_BACKEND',
+    ]);
+    // Literal parity vs the Fargate seller container in the same App.
+    const fargate = fargateEnv(fargateContainer(templates.sellerFargate));
+    for (const literal of [
+      'SELLER_CATALOG_BACKEND',
+      'DYNAMODB_PRODUCT_CATALOG_TABLE',
+      'DYNAMODB_COUPONS_TABLE',
+    ]) {
+      assert.equal(env[literal], fargate[literal], `${literal} must match Fargate`);
+    }
+    assert.equal(env.SELLER_CATALOG_BACKEND, 'dynamo');
+    assert.ok(
+      JSON.stringify(env.AWS_REGION).includes('AWS::Region'),
+      'AWS_REGION must be the Stack region pseudo-parameter intrinsic',
+    );
+    // Plumbing envs import the same secret exports the Fargate
+    // valueFroms do (D7.4/D7.5) — a wrong-secret mutant must fail.
+    assert.ok(
+      JSON.stringify(env.SELLER_ADDRESS_SECRET_ARN).includes(
+        'SecretsManagerStack:ExportsOutputRefSellerAddress',
+      ),
+      `SELLER_ADDRESS_SECRET_ARN must import the seller-address secret export, got ${JSON.stringify(env.SELLER_ADDRESS_SECRET_ARN)}`,
+    );
+    assert.ok(
+      JSON.stringify(env.CDP_CREDENTIALS_SECRET_ARN).includes(
+        'SecretsManagerStack:ExportsOutputRefCdpCredentials',
+      ),
+      `CDP_CREDENTIALS_SECRET_ARN must import the cdp-credentials secret export, got ${JSON.stringify(env.CDP_CREDENTIALS_SECRET_ARN)}`,
+    );
+    // App-read secret names are never plain Lambda env (D4).
+    for (const appRead of [
+      'SELLER_ADDRESS',
+      'CDP_API_KEY_ID',
+      'CDP_API_KEY_SECRET',
+    ]) {
+      assert.equal(appRead in env, false, `${appRead} must be loader-injected, not env`);
+    }
+  });
+
+  it('loader target set equals the Fargate secret key set (secret-source parity)', () => {
+    const fargateSecretKeys = Object.keys(
+      fargateSecrets(fargateContainer(templates.sellerFargate)),
+    ).sort();
+    // D4 seller mapping table, pinned here as the loader contract.
+    const loaderTargets = [
+      'CDP_API_KEY_ID',
+      'CDP_API_KEY_SECRET',
+      'SELLER_ADDRESS',
+    ].sort();
+    assert.deepEqual(loaderTargets, fargateSecretKeys);
+  });
+
+  it('grants catalog reads + both secret reads on the execution role', () => {
+    const policyJson = resourcesOfType(template, 'AWS::IAM::Policy')
+      .map(([, r]) => JSON.stringify(r.Properties?.PolicyDocument ?? {}))
+      .join('\n');
+    for (const needle of [
+      'product-catalog',
+      'coupons',
+      'dynamodb:GetItem',
+      'dynamodb:Scan',
+      'secretsmanager:GetSecretValue',
+      'SecretsManagerStack:ExportsOutputRefSellerAddress',
+      'SecretsManagerStack:ExportsOutputRefCdpCredentials',
+    ]) {
+      assert.ok(policyJson.includes(needle), `seller IAM must contain ${needle}`);
+    }
+    assert.equal(countOfType(template, 'AWS::DynamoDB::Table'), 0);
+  });
+
+  it('exposes the SellerLambdaApiUrl output with an intrinsic value', () => {
+    const value = (
+      template.Outputs?.SellerLambdaApiUrl as Record<string, any> | undefined
+    )?.Value;
+    assert.equal(typeof value, 'object', 'SellerLambdaApiUrl must be intrinsic');
+    assert.notEqual(value, null);
+  });
+});
+
+describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
+  const template = templates.buyerLambda;
+
+  it('has exactly 1 function, 1 API, 2 routes, 1 authorizer', () => {
+    assert.equal(countOfType(template, 'AWS::Lambda::Function'), 1);
+    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
+    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
+    const routeKeys = resourcesOfType(template, 'AWS::ApiGatewayV2::Route')
+      .map(([, r]) => r.Properties?.RouteKey)
+      .sort();
+    assert.deepEqual(routeKeys, ['POST /chat', 'PUT /settings']);
+    assertLambdaRoutes(template, 'BuyerLambdaStack');
+  });
+
+  it('contains zero ELB/ECS/EC2/CloudFront/VpcLink/table types (SCP point)', () => {
+    assertZeroForbiddenTypes(template, 'BuyerLambdaStack');
+  });
+
+  it('pins the function shape: image, CMD app.handler, 1024MB, 29s, x86_64', () => {
+    assertFunctionShape(template, 1024, 'BuyerLambdaStack');
+  });
+
+  it('pins the exact 8-key env set; SELLER_API_URL wired to the Lambda seller', () => {
+    const env = lambdaEnv(template);
+    assert.deepEqual(Object.keys(env).sort(), [
+      'AWS_REGION',
+      'COGNITO_USER_POOL_CLIENT_ID',
+      'COGNITO_USER_POOL_ID',
+      'DYNAMODB_TASK_LEDGER_TABLE',
+      'LEDGER_BACKEND',
+      'SELLER_ADDRESS_SECRET_ARN',
+      'SELLER_API_URL',
+      'X402_KMS_KEY_ID',
+    ]);
+    const fargate = fargateEnv(fargateContainer(templates.buyerFargate));
+    for (const literal of ['LEDGER_BACKEND', 'DYNAMODB_TASK_LEDGER_TABLE']) {
+      assert.equal(env[literal], fargate[literal], `${literal} must match Fargate`);
+    }
+    assert.equal(env.LEDGER_BACKEND, 'dynamo');
+    assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');
+    assert.ok(
+      JSON.stringify(env.AWS_REGION).includes('AWS::Region'),
+      'AWS_REGION must be the Stack region pseudo-parameter intrinsic',
+    );
+    assert.ok(
+      JSON.stringify(env.X402_KMS_KEY_ID).includes(
+        'KmsStack:ExportsOutputRefKey',
+      ),
+      'X402_KMS_KEY_ID must import the KMS key-id export',
+    );
+    assert.ok(
+      JSON.stringify(env.COGNITO_USER_POOL_ID).includes(
+        'CognitoStack:ExportsOutputRefUserPool',
+      ) &&
+        !JSON.stringify(env.COGNITO_USER_POOL_ID).includes('UserPoolClient'),
+      'COGNITO_USER_POOL_ID must import the user-pool export (not the client)',
+    );
+    assert.ok(
+      JSON.stringify(env.COGNITO_USER_POOL_CLIENT_ID).includes(
+        'CognitoStack:ExportsOutputRefUserPoolClient',
+      ),
+      'COGNITO_USER_POOL_CLIENT_ID must import the user-pool-client export',
+    );
+    // D1: the buyer Lambda talks to the Lambda seller, never the
+    // Fargate ALB (a wrong-source mutant must fail both directions).
+    const sellerUrlJson = JSON.stringify(env.SELLER_API_URL);
+    assert.ok(
+      sellerUrlJson.includes('SellerLambdaStack:ExportsOutput'),
+      `SELLER_API_URL must import a SellerLambdaStack export, got ${sellerUrlJson}`,
+    );
+    assert.equal(
+      sellerUrlJson.includes('SellerApiStack:'),
+      false,
+      'SELLER_API_URL must not import any SellerApiStack export',
+    );
+    assert.ok(
+      JSON.stringify(env.SELLER_ADDRESS_SECRET_ARN).includes(
+        'SecretsManagerStack:ExportsOutputRefSellerAddress',
+      ),
+      'SELLER_ADDRESS_SECRET_ARN must import the seller-address secret export',
+    );
+    assert.equal('SELLER_ADDRESS' in env, false, 'SELLER_ADDRESS must be loader-injected');
+    assert.equal('CDP_API_KEY_ID' in env, false);
+    assert.equal('CDP_API_KEY_SECRET' in env, false);
+  });
+
+  it('loader target set equals the Fargate buyer secret key set', () => {
+    const fargateSecretKeys = Object.keys(
+      fargateSecrets(fargateContainer(templates.buyerFargate)),
+    ).sort();
+    const loaderTargets = ['SELLER_ADDRESS'];
+    assert.deepEqual(loaderTargets, fargateSecretKeys);
+  });
+
+  it('mirrors the JWT authorizer hardening on every route', () => {
+    const [authorizerId, authorizer] = onlyResource(
+      template,
+      'AWS::ApiGatewayV2::Authorizer',
+    );
+    assert.equal(authorizer.Properties?.AuthorizerType, 'JWT');
+    const jwt = authorizer.Properties?.JwtConfiguration ?? {};
+    assert.equal(typeof jwt.Issuer, 'object', 'issuer must be intrinsic');
+    const issuerJson = JSON.stringify(jwt.Issuer);
+    assert.ok(
+      issuerJson.includes('Fn::ImportValue') &&
+        issuerJson.includes('CognitoStack:ExportsOutputRefUserPool') &&
+        !issuerJson.includes('UserPoolClient'),
+      'issuer must import the Cognito user-pool id export (not a literal, not the client id)',
+    );
+    assert.ok(
+      JSON.stringify(jwt.Audience).includes(
+        'CognitoStack:ExportsOutputRefUserPoolClient',
+      ),
+      'audience must import the Cognito user-pool-client id export by intrinsic',
+    );
+    assert.ok(
+      asArray(authorizer.Properties?.IdentitySource).includes(
+        '$request.header.Authorization',
+      ),
+    );
+    for (const [, route] of resourcesOfType(
+      template,
+      'AWS::ApiGatewayV2::Route',
+    )) {
+      assert.equal(route.Properties?.AuthorizationType, 'JWT');
+      assert.ok(
+        JSON.stringify(route.Properties?.AuthorizerId ?? {}).includes(
+          authorizerId,
+        ),
+        'every route AuthorizerId must ref the JWT authorizer',
+      );
+    }
+  });
+
+  it('runs on the reused buyer-payment role imported from KmsStack', () => {
+    const [, fn] = lambdaFunction(template);
+    assert.ok(
+      JSON.stringify(fn.Properties?.Role ?? {}).includes(
+        'KmsStack:ExportsOutputFnGetAttBuyerPaymentRole',
+      ),
+      'Function Role must reference the buyer-payment role export from KmsStack',
+    );
+  });
+
+  it('exposes the BuyerLambdaApiUrl output with an intrinsic value', () => {
+    const value = (
+      template.Outputs?.BuyerLambdaApiUrl as Record<string, any> | undefined
+    )?.Value;
+    assert.equal(typeof value, 'object', 'BuyerLambdaApiUrl must be intrinsic');
+    assert.notEqual(value, null);
+  });
+});
+
+describe('gated kms stack (Plan 52 D5)', () => {
+  const template = templates.kms;
+
+  it('trusts both ecs-tasks and lambda principals', () => {
+    const [, role] = onlyResource(template, 'AWS::IAM::Role');
+    const trustJson = JSON.stringify(
+      role.Properties?.AssumeRolePolicyDocument ?? {},
+    );
+    assert.ok(trustJson.includes('ecs-tasks.amazonaws.com'));
+    assert.ok(trustJson.includes('lambda.amazonaws.com'));
+  });
+
+  it('carries inherited ledger grant, seller-address read and basic-exec policy', () => {
+    const policyJson = resourcesOfType(template, 'AWS::IAM::Policy')
+      .map(([, r]) => JSON.stringify(r.Properties?.PolicyDocument ?? {}))
+      .join('\n');
+    for (const needle of [
+      'task-ledger',
+      'dynamodb:PutItem',
+      'dynamodb:GetItem',
+      'secretsmanager:GetSecretValue',
+      'SecretsManagerStack:ExportsOutputRefSellerAddress',
+    ]) {
+      assert.ok(policyJson.includes(needle), `gated KmsStack IAM must contain ${needle}`);
+    }
+    assert.ok(
+      JSON.stringify(template).includes('AWSLambdaBasicExecutionRole'),
+      'gated KmsStack must attach AWSLambdaBasicExecutionRole to the reused role',
+    );
+  });
+
+  it('keeps exactly one kms:Sign key-policy statement to the buyer-payment role', () => {
+    const [roleId] = onlyResource(template, 'AWS::IAM::Role');
+    const [, key] = onlyResource(template, 'AWS::KMS::Key');
+    const statements = asArray(
+      key.Properties?.KeyPolicy?.Statement,
+    ) as Array<Record<string, any>>;
+    const signStatements = statements.filter((s) =>
+      asArray(s.Action).includes('kms:Sign'),
+    );
+    assert.equal(signStatements.length, 1);
+    const principalJson = JSON.stringify(signStatements[0].Principal ?? {});
+    assert.ok(principalJson.includes(roleId));
+    assert.equal(principalJson.includes(':root'), false);
+    assert.equal(principalJson.includes('*'), false);
+  });
+});
+
+describe('default kms stack (Plan 52 D5 flag OFF)', () => {
+  it('carries no lambda principal anywhere', () => {
+    assert.equal(
+      JSON.stringify(templates.defaultKms).includes('lambda.amazonaws.com'),
+      false,
+    );
+  });
+});
+
+describe('cross-cutting (D7.8)', () => {
+  it('no Lambda/KMS template carries secret values, placeholder image or context lookups', () => {
+    const named: Record<string, TemplateJson> = {
+      sellerLambda: templates.sellerLambda,
+      buyerLambda: templates.buyerLambda,
+      gatedKms: templates.kms,
+      defaultKms: templates.defaultKms,
+    };
+    for (const [name, template] of Object.entries(named)) {
+      const json = JSON.stringify(template);
+      assert.equal(json.includes('SecretString'), false, `${name}: SecretString`);
+      assert.equal(json.includes('/tasks'), false, `${name}: /tasks`);
+      assert.equal(json.includes('amazonlinux'), false, `${name}: amazonlinux`);
+      assert.equal(json.includes('vpc-id'), false, `${name}: vpc-id context`);
+      assert.equal(
+        json.includes('availability-zones'),
+        false,
+        `${name}: availability-zones context`,
+      );
+    }
+  });
+});

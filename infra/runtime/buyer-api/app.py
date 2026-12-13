@@ -1,6 +1,33 @@
-# PRODUCTION entrypoint (Plan 45 D2). Composition root: real Cognito
-# JWKS verification + paid-tools wiring over the landed seams; no fakes.
+# PRODUCTION entrypoint (Plan 45 D2; Plan 52 D3/D4). Composition
+# root: real Cognito JWKS + paid-tools wiring; no fakes. Loader
+# runs before every buyer_api import (signer reads env at import).
 import os
+
+
+def _load_seller_address() -> None:
+    if os.environ.get("SELLER_ADDRESS"):
+        return
+    if not os.environ.get("SELLER_ADDRESS_SECRET_ARN"):
+        raise RuntimeError(
+            "SELLER_ADDRESS unset and SELLER_ADDRESS_SECRET_ARN unset")
+    import boto3
+
+    try:
+        value = boto3.client("secretsmanager").get_secret_value(
+            SecretId=os.environ["SELLER_ADDRESS_SECRET_ARN"]
+        ).get("SecretString")
+    except Exception as exc:
+        raise RuntimeError(
+            "fetch SELLER_ADDRESS from SELLER_ADDRESS_SECRET_ARN failed"
+        ) from exc
+    if not value:
+        raise RuntimeError(
+            "no SecretString for SELLER_ADDRESS from "
+            "SELLER_ADDRESS_SECRET_ARN")
+    os.environ["SELLER_ADDRESS"] = value
+
+
+_load_seller_address()
 
 import jwt
 from jwt import PyJWKClient
@@ -57,3 +84,7 @@ app = create_app(
     verify_fn=_verify_fn,
     turn_runner=StrandsTurnRunner(tools_factory=_tools_factory),
 )
+
+from mangum import Mangum
+
+handler = Mangum(app)

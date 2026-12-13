@@ -13,6 +13,8 @@ import { CognitoStack } from './stacks/cognito';
 import { KmsStack } from './stacks/kms';
 import { SellerApiStack } from './stacks/seller-api';
 import { BuyerApiStack } from './stacks/buyer-api';
+import { SellerLambdaStack } from './stacks/seller-lambda';
+import { BuyerLambdaStack } from './stacks/buyer-lambda';
 import { WebStack } from './stacks/web';
 
 // Deploy is always manual: npx cdk deploy --all (CI/CD never deploys).
@@ -70,7 +72,13 @@ const app = new App({ outdir: process.env.CDK_OUTDIR ?? 'cdk.out' });
 new Challenge2Stack(app, 'Challenge2Stack');
 const secretsStack = new SecretsManagerStack(app, 'SecretsManagerStack');
 const cognitoStack = new CognitoStack(app, 'CognitoStack');
-const kmsStack = new KmsStack(app, 'KmsStack');
+// Plan 52 D8: Lambda hosting is opt-in (LAMBDA_HOSTING=1 exactly);
+// the default synth keeps the honest 7 templates with KmsStack
+// byte-identical (allowLambdaSign defaults false).
+const lambdaHosting = process.env.LAMBDA_HOSTING === '1';
+const kmsStack = new KmsStack(app, 'KmsStack', {
+  allowLambdaSign: lambdaHosting,
+});
 const sellerApiStack = new SellerApiStack(app, 'SellerApiStack', {
   sellerAddressSecret: secretsStack.sellerAddressSecret,
   cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
@@ -82,4 +90,16 @@ new BuyerApiStack(app, 'BuyerApiStack', {
   sellerApiUrl: sellerApiStack.apiUrl,
 });
 new WebStack(app, 'WebStack');
+if (lambdaHosting) {
+  const sellerLambdaStack = new SellerLambdaStack(app, 'SellerLambdaStack', {
+    sellerAddressSecret: secretsStack.sellerAddressSecret,
+    cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
+  });
+  new BuyerLambdaStack(app, 'BuyerLambdaStack', {
+    cognitoStack,
+    kmsStack,
+    sellerAddressSecret: secretsStack.sellerAddressSecret,
+    sellerApiUrl: sellerLambdaStack.apiUrl,
+  });
+}
 app.synth();

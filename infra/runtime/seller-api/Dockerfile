@@ -15,7 +15,8 @@ RUN pip install --no-cache-dir \
     "x402[fastapi]==2.31.0" \
     "pydantic==2.14.4" \
     "boto3==1.44.23" \
-    "cdp-sdk==1.54.1"
+    "cdp-sdk==1.54.1" \
+    "mangum==0.22.0"
 
 RUN groupadd --system app && useradd --system --uid 10001 --gid app --home-dir /app app \
     && chown -R app:app /app
