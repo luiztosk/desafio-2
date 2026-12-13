@@ -1,0 +1,71 @@
+# Fast CI only: Python lint, pytest under coverage, web production build.
+# The pinned local aggregate (scripts/gates/check.sh = test, lint, complexity,
+# deps, duplication, mutation) remains the slice truth; mutation, complexity
+# and duplication are deliberately not run here because they are slow.
+# No release step by design: the challenge forbids it (see ADR 0004).
+# Nothing here needs credentials; no cloud access of any kind is used or wanted.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "0.13.5"
+          enable-cache: true
+      - name: Install Python 3.13
+        run: uv python install 3.13
+      - name: Sync locked environment
+        run: uv sync --frozen
+      - name: Lint gate
+        run: ./scripts/gates/lint.sh
+
+  test:
+    name: Test (pytest under coverage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "0.13.5"
+          enable-cache: true
+      - name: Install Python 3.13
+        run: uv python install 3.13
+      - name: Sync locked environment
+        run: uv sync --frozen
+      - name: Test gate
+        run: ./scripts/gates/test.sh
+
+  build-web:
+    name: Build web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install web dependencies
+        run: npm ci --prefix apps/web
+      - name: Build web
+        run: npm run build --prefix apps/web
