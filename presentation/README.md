@@ -1,0 +1,57 @@
+# Presentation — Agentic Payments na AWS
+
+Client-facing deck for a 7-minute pitch (6 min + 1 min Q&A), per the
+challenge statement (`DONT-MODIFY-desafio-agentic-payments-x402.md` §
+"Apresentação"): **problema 1′ → solução 2′ → resultado 3′ → perguntas 1′**.
+
+Language: slides and script in **pt-BR** (audience language of the
+enunciate/demo data). Flip `lang` in `slides/index.html` and translate
+`script.md` if presenting in English.
+
+## Run it
+
+Zero dependencies, works offline from a plain file or any static server:
+
+```bash
+python3 -m http.server 8000 --directory presentation/slides
+# open http://localhost:8000
+```
+
+Controls: `→` / `Space` / click — advance (fragments first, then station) ·
+`←` — back · `O` / `Esc` — overview map · `S` — speaker notes panel ·
+`Home`/`End` — first/last. Hash routing (`#/3`) deep-links a station.
+Print stylesheet stacks all stations for PDF handout.
+
+## Files
+
+| Path | What |
+|---|---|
+| `slides/index.html` | The deck (8 stations on one zoomable canvas) |
+| `slides/assets/deck.css` | Design system (dark ink, Base blue + gold, serif display) |
+| `slides/assets/deck.js` | Camera engine (impress-style transforms, fragments, notes, hash) |
+| `script.md` | Timed speaker script — bullet points per station |
+| `data.md` | Every number on the slides + its source (audit trail) |
+| `research/trends.md` | 2026 presentation-trend research behind the format choices |
+| `assets/` | Plan-B media (video/screenshots) — see `assets/README.md` |
+
+## Timing map (enunciate)
+
+| Time | Station | Slide beat |
+|---|---|---|
+| 0:00–0:20 | Título | Hook: agente que negocia antes de pagar |
+| 0:20–1:20 | Problema | KPI: custo médio final/pedido; baseline etiqueta R$ 204,27 |
+| 1:20–3:20 | Solução | Fluxo em 4 nós; teto verificado antes de assinar |
+| 3:20–6:20 | Resultado | Demo AWS + KPI agente R$ 201,41; PRIMEIRA30 −R$ 20; tx real 0xe6ff…a88e |
+| (reserva) | Economia | Breakeven ~39 jornadas/mês (Lambda) vs ~965 (Fargate+ALB) |
+| (perguntas) | Segurança + Pedido | 401/teto/fail-closed; financiamento da última milha |
+| 6:20–7:00 | Mapa final | Zoom-out da jornada → perguntas |
+
+## Honesty rules built into the deck
+
+- Simulated catalog data is labeled on-slide (enunciate requirement).
+- Testnet USDC spend (0.01, one real settle) is reported separately from
+  simulated prices and from AWS token costs (~US$ 0.23/suite) — see `data.md`.
+- Login/Cognito UI is described as **in progress**, not shipped (Plan 55).
+- The Fargate/ALB + CloudFront architecture remains in repo for
+  unrestricted accounts; this account's SCP forced Lambda + S3 website —
+  said out loud in Q&A if asked, detailed in Plan 52.
