@@ -234,7 +234,7 @@ class FakeDynamoResource:
         return table
 
 
-TOKENS = {"token-a": {"sub": "user-a"}}
+TOKENS = {"token-a": {"sub": "user-a", "token_use": "id"}}
 AUTH_A = {"Authorization": "Bearer token-a"}
 
 
@@ -607,7 +607,7 @@ def test_h_default_create_app_composition_imports_no_aws_surface():
         "class Runner:\n"
         "    def run(self, request):\n"
         "        return TurnOutcome(text='ok')\n"
-        "app = create_app(verify_fn=lambda t: {'sub': 'u'}, turn_runner=Runner())\n"
+        "app = create_app(verify_fn=lambda t: {'sub': 'u', 'token_use': 'id'}, turn_runner=Runner())\n"
         "assert app is not None\n"
         "assert 'boto3' not in sys.modules, 'boto3 leaked'\n"
         "assert 'botocore' not in sys.modules, 'botocore leaked'\n"

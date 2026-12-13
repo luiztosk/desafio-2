@@ -390,14 +390,18 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
 describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
   const template = templates.buyerLambda;
 
-  it('has exactly 1 function, 1 API, 2 routes, 1 authorizer', () => {
+  it('has exactly 1 function, 1 API, 3 routes, 1 authorizer', () => {
     assert.equal(countOfType(template, 'AWS::Lambda::Function'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
     const routeKeys = resourcesOfType(template, 'AWS::ApiGatewayV2::Route')
       .map(([, r]) => r.Properties?.RouteKey)
       .sort();
-    assert.deepEqual(routeKeys, ['POST /chat', 'PUT /settings']);
+    assert.deepEqual(routeKeys, [
+      'POST /admin/invites',
+      'POST /chat',
+      'PUT /settings',
+    ]);
     assertLambdaRoutes(template, 'BuyerLambdaStack');
   });
 

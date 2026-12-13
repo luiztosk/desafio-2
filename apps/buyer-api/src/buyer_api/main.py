@@ -1,6 +1,7 @@
 """Buyer chat front door (Plan 24 §2, sub-slice 4.4c-a).
 
-App factory + ``POST /chat`` + ``PUT /settings``. The auth dependency is
+App factory + ``POST /chat`` + ``PUT /settings`` + ``POST /admin/invites``.
+The auth dependency is
 built inside the factory from the injected ``verify_fn`` (never the
 module-level dummy ``require_auth``); production default ``verify_fn=None``
 fails closed with 401. Auth runs before any store/ledger/runner touch.
@@ -26,6 +27,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from shared_python.in_memory_ledger import InMemoryLedger
@@ -33,6 +35,13 @@ from shared_python.in_memory_ledger import InMemoryLedger
 from .agent import invocation_state_for
 from .auth import CognitoAuthorizer
 from .hooks import BudgetGuardCore
+from .invites import (
+    ADMIN_GROUP,
+    CognitoAdmin,
+    InviteInvalidParameter,
+    is_valid_invite_email,
+    log_invite_attempt,
+)
 from .stores import (
     AccountSettings,
     InMemorySessionStore,
@@ -66,6 +75,19 @@ class SettingsRequest(BaseModel):
     per_turn_spending_usdc: float = Field(default=0.0, ge=0)
 
 
+class InviteRequest(BaseModel):
+    """Admin-invite body (Plan 55 §D5.1): strict types, no extra keys.
+
+    ``email`` format is validated handler-side (generic 422); group
+    membership is read only from validated claims, never from this body.
+    """
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    email: str
+    admin: bool = False
+
+
 def _require_sub(claims: dict[str, Any]) -> str:
     """Return the token ``sub`` or raise 401 (missing/empty/non-string)."""
     sub = claims.get("sub")
@@ -75,6 +97,66 @@ def _require_sub(claims: dict[str, Any]) -> str:
             detail="Missing subject claim",
         )
     return sub
+
+
+def _is_admin_claims(claims: dict[str, Any]) -> bool:
+    """True only when validated claims carry the ``Admins`` group."""
+    groups = claims.get("cognito:groups")
+    return isinstance(groups, list) and ADMIN_GROUP in groups
+
+
+def _invite_response(code: int, status_text: str, payload: InviteRequest) -> JSONResponse:
+    return JSONResponse(
+        status_code=code,
+        content={
+            "status": status_text,
+            "email": payload.email,
+            "admin": payload.admin,
+        },
+    )
+
+
+def _run_invite(seam: CognitoAdmin, payload: InviteRequest, sub: str) -> JSONResponse:
+    """Drive the invite seam; map typed faults to generic HTTP errors.
+
+    ``InviteInvalidParameter`` → generic 422; any other seam exception
+    (or an unrecognized create result) → generic 500. Exception text is
+    never echoed into the response or the audit line.
+    """
+    action = "invites.create"
+    try:
+        result = seam.create_user(payload.email)
+        if result == "created":
+            if payload.admin:
+                seam.add_to_group(payload.email, ADMIN_GROUP)
+            log_invite_attempt(sub, action, "invited", payload.email)
+            return _invite_response(201, "invited", payload)
+        if result == "exists":
+            action = "invites.resend"
+            seam.reset_password(payload.email)
+            if payload.admin:
+                seam.add_to_group(payload.email, ADMIN_GROUP)
+            log_invite_attempt(sub, action, "invite_resent", payload.email)
+            return _invite_response(200, "invite_resent", payload)
+        log_invite_attempt(sub, action, "failed", payload.email)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Invite service unavailable",
+        )
+    except InviteInvalidParameter:
+        log_invite_attempt(sub, action, "invalid_parameter", payload.email)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid email",
+        ) from None
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001  (generic 500; never leak seam text)
+        log_invite_attempt(sub, action, "failed", payload.email)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Invite service unavailable",
+        ) from None
 
 
 def _resolve_session(
@@ -234,6 +316,7 @@ def create_app(
     dynamo_client: Any = None,
     turn_runner: TurnRunner,
     remaining_credits: int = 1000,
+    cognito_admin: CognitoAdmin | None = None,
 ) -> FastAPI:
     """Build the buyer chat app around injected seams (no implicit LLM)."""
     resolved_settings: SettingsStore = (
@@ -298,5 +381,32 @@ def create_app(
         stored = resolved_settings.get(sub)
         saved = resolved_settings.save(sub, _merged_settings(stored, payload))
         return _settings_payload(saved)
+
+    @app.post("/admin/invites")
+    def post_invite(
+        payload: InviteRequest, claims: dict[str, Any] = auth_dependency
+    ) -> JSONResponse:
+        # Order (Plan 55 §D5.1): auth dep 401 -> sub -> Admins group 403
+        # (groups only from validated claims) -> email format 422 ->
+        # seam (None fails closed generic 500) -> Cognito calls.
+        sub = _require_sub(claims)
+        if not _is_admin_claims(claims):
+            log_invite_attempt(sub, "invites.create", "forbidden", payload.email)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
+            )
+        if not is_valid_invite_email(payload.email):
+            log_invite_attempt(sub, "invites.create", "invalid_email", payload.email)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Invalid email",
+            )
+        if cognito_admin is None:
+            log_invite_attempt(sub, "invites.create", "unavailable", payload.email)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Invite service unavailable",
+            )
+        return _run_invite(cognito_admin, payload, sub)
 
     return app

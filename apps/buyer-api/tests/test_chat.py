@@ -30,10 +30,10 @@ from shared_python.in_memory_ledger import InMemoryLedger
 from shared_python.schemas import OrderCommit
 
 TOKENS = {
-    "token-a": {"sub": "user-a"},
-    "token-b": {"sub": "user-b"},
-    "token-nosub": {"email": "a@example.com"},
-    "token-empty-sub": {"sub": ""},
+    "token-a": {"sub": "user-a", "token_use": "id"},
+    "token-b": {"sub": "user-b", "token_use": "id"},
+    "token-nosub": {"email": "a@example.com", "token_use": "id"},
+    "token-empty-sub": {"sub": "", "token_use": "id"},
 }
 AUTH_A = {"Authorization": "Bearer token-a"}
 AUTH_B = {"Authorization": "Bearer token-b"}

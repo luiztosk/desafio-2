@@ -1,8 +1,10 @@
 """Cognito JWT authorizer for the buyer API.
 
-Verifies access tokens issued by the Cognito User Pool. In production the
-JWKS are fetched from Cognito and cached; here the verifier is pluggable so
-the function can be unit-tested without AWS.
+Verifies ID tokens issued by the Cognito User Pool (Plan 55 §D2: the
+login JWT is the ID token — it carries ``aud``, ``cognito:groups``,
+and ``token_use == "id"``; access tokens are rejected here). In
+production the JWKS are fetched from Cognito and cached; here the
+verifier is pluggable so the function can be unit-tested without AWS.
 """
 
 from collections.abc import Callable
@@ -61,6 +63,15 @@ class CognitoAuthorizer:
                 detail=f"Invalid token: {exc}",
                 headers={"WWW-Authenticate": "Bearer"},
             ) from exc
+        # Plan 55 §D2 pin: only ID tokens are login tokens. Placed here
+        # (not in the production verifier) so the fake-verify test seam
+        # covers it on every route using this dependency.
+        if claims.get("token_use") != "id":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         return claims
 
 

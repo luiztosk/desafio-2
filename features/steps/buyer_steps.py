@@ -1443,8 +1443,8 @@ def profile_never_written_to_agent_state(buyer_ctx):
 # entry (the cap-order probe). No strands/network/KMS is contacted.
 
 CHAT_TOKENS = {
-    "chat-token-a": {"sub": "user-a"},
-    "chat-token-b": {"sub": "user-b"},
+    "chat-token-a": {"sub": "user-a", "token_use": "id"},
+    "chat-token-b": {"sub": "user-b", "token_use": "id"},
 }
 CHAT_AUTH_A = {"Authorization": "Bearer chat-token-a"}
 CHAT_AUTH_B = {"Authorization": "Bearer chat-token-b"}
