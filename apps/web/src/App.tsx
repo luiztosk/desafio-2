@@ -1,27 +1,55 @@
-// Composition root (Plan 30 §2): token state (memory only, §3 G5) plus
-// in-memory conversation state (G2). Sends go through apiClient only.
+// Composition root (Plan 30 §2, Plan 55 §D6): auth view state machine
+// (signIn -> newPassword -> authenticated) with memory-only ID token,
+// plus in-memory conversation state preserved across view switches.
+// Sends go through apiClient only; Amplify goes through lib/auth only.
 
 import { useState } from "react";
 import ChatPanel from "./components/ChatPanel";
 import type { LocalConversation } from "./components/ChatPanel";
 import { createConversation, newId } from "./components/ChatPanel";
 import SettingsPanel from "./components/SettingsPanel";
+import AuthScreen from "./components/AuthScreen";
+import AdminInvitePanel from "./components/AdminInvitePanel";
 import { ApiError, sendChatMessage } from "./apiClient";
 import type { ChatRequest } from "./types";
+import { appConfig } from "./lib/app-config";
+import {
+  configureAuth,
+  confirmNewPassword,
+  fetchIdToken,
+  signInWithEmail,
+  signOutUser,
+} from "./lib/auth";
+import type { SignInRoute } from "./lib/auth-steps";
+import { decodeIdTokenClaims, hasAdminGroup } from "./lib/id-token";
+
+// Configure once at boot. Memory-only (§D3): configure-time cleanup of
+// Amplify's persisted keys; the app itself never restores a session at
+// boot and always starts on the sign-in view.
+configureAuth();
+
+// Local-dev shim gate (Plan 55 §D6): only outside production builds and
+// only when no Cognito config exists. The shim UI itself is statically
+// gated on import.meta.env.DEV inside AuthScreen.
+const devTokenEnabled =
+  import.meta.env.DEV && !appConfig.configured;
+
+type AuthView = "signIn" | "newPassword" | "authenticated";
 
 interface UiError {
   message: string;
   offerNewConversation: boolean;
 }
 
-// §2.4 fixed pt-BR copy per error class; never raw server JSON, never inferred
-// cross-account data (ACC-066 UI leg).
+// §2.4 fixed pt-BR copy per error class; never raw server JSON, never
+// inferred cross-account data (ACC-066 UI leg). The 401 leg is kept for
+// completeness, but authenticated-flow 401s are routed to the
+// session-expired sign-in screen before reaching this copy (§D6).
 function toUiError(error: ApiError): UiError {
   switch (error.status) {
     case 401:
       return {
-        message:
-          "Não foi possível autenticar. Verifique o token e tente novamente.",
+        message: "Sua sessão expirou. Entre novamente.",
         offerNewConversation: false,
       };
     case 403:
@@ -52,13 +80,37 @@ function toUiError(error: ApiError): UiError {
   }
 }
 
+// Generic credential copy: never reveal whether the account exists (§D6).
+function toSignInErrorMessage(error: unknown): string {
+  const name = error instanceof Error ? error.name : "";
+  if (
+    name === "NotAuthorizedException" ||
+    name === "UserNotFoundException"
+  ) {
+    return "E-mail ou senha inválidos.";
+  }
+  return "Não foi possível entrar. Tente novamente.";
+}
+
 function truncateLabel(text: string): string {
   const trimmed = text.trim();
   return trimmed.length > 40 ? `${trimmed.slice(0, 40)}…` : trimmed;
 }
 
+const pageStyle = {
+  fontFamily: "system-ui,sans-serif",
+  padding: 24,
+  display: "flex",
+  flexDirection: "column",
+  gap: 16,
+} as const;
+
 export default function App() {
-  const [token, setToken] = useState("");
+  const [authView, setAuthView] = useState<AuthView>("signIn");
+  const [idToken, setIdToken] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [tokenEpoch, setTokenEpoch] = useState(0);
   const [initialConversation] = useState<LocalConversation>(() =>
     createConversation(),
@@ -72,6 +124,122 @@ export default function App() {
 
   const activeConversation =
     conversations.find((c) => c.id === activeId) ?? conversations[0];
+
+  // Held token plus its cosmetic admin flag (§D5.3, from UNVERIFIED
+  // claims). Callers own tokenEpoch: login/sign-out bump it, a
+  // same-account refresh (resolveToken) does not.
+  const setHeldToken = (tokenValue: string | null) => {
+    setIdToken(tokenValue);
+    setIsAdmin(hasAdminGroup(decodeIdTokenClaims(tokenValue ?? "")));
+  };
+
+  // Applies a freshly signed-in token: admin flag comes from the
+  // UNVERIFIED claims (cosmetic hiding only, §D5.3). Token switch
+  // resets SettingsPanel dirty/echo state via the epoch (§8).
+  const applySignedInToken = (tokenValue: string | null) => {
+    setHeldToken(tokenValue);
+    setTokenEpoch((epoch) => epoch + 1);
+  };
+
+  const clearSession = () => {
+    setHeldToken(null);
+    setTokenEpoch((epoch) => epoch + 1);
+  };
+
+  // 401 truth (§D6): drop the session, return to sign-in with fixed
+  // copy. Local transcript state is preserved in App.
+  const handleSessionExpired = async () => {
+    clearSession();
+    setAuthView("signIn");
+    setAuthError("Sua sessão expirou. Entre novamente.");
+    await signOutUser();
+  };
+
+  const handleRoute = async (route: SignInRoute) => {
+    switch (route.kind) {
+      case "signedIn": {
+        const tokenValue = await fetchIdToken();
+        applySignedInToken(tokenValue);
+        setAuthError(null);
+        setAuthView("authenticated");
+        break;
+      }
+      case "newPasswordRequired":
+        setAuthError(null);
+        setAuthView("newPassword");
+        break;
+      case "unsupported":
+        setAuthView("signIn");
+        setAuthError(
+          `Não foi possível entrar. Etapa não suportada: ${route.step}.`,
+        );
+        break;
+    }
+  };
+
+  // Shared sign-in / new-password attempt: every result routes
+  // through handleRoute (routeSignIn); a thrown error returns to the
+  // attempt's own form with generic credential copy (§D6).
+  const runAuthAttempt = (
+    attempt: () => Promise<SignInRoute>,
+    errorView: "signIn" | "newPassword",
+  ) => {
+    setAuthSubmitting(true);
+    setAuthError(null);
+    void (async () => {
+      try {
+        const route = await attempt();
+        await handleRoute(route);
+      } catch (caught) {
+        setAuthView(errorView);
+        setAuthError(toSignInErrorMessage(caught));
+      } finally {
+        setAuthSubmitting(false);
+      }
+    })();
+  };
+
+  const handleSignIn = (email: string, password: string) => {
+    runAuthAttempt(() => signInWithEmail(email, password), "signIn");
+  };
+
+  const handleConfirmNewPassword = (newPassword: string) => {
+    runAuthAttempt(() => confirmNewPassword(newPassword), "newPassword");
+  };
+
+  const handleDevToken = (tokenValue: string) => {
+    applySignedInToken(tokenValue);
+    setAuthError(null);
+    setAuthView("authenticated");
+  };
+
+  const handleSignOut = () => {
+    void signOutUser();
+    clearSession();
+    setAuthView("signIn");
+    setAuthError(null);
+  };
+
+  // Refresh at send time (§D6): Amplify's session is the source when
+  // configured; the held token is the fallback (and the dev-shim path).
+  // A refresh is the same account, so it does not bump tokenEpoch.
+  const resolveToken = async (): Promise<string> => {
+    if (appConfig.configured) {
+      let fresh: string | null = null;
+      try {
+        fresh = await fetchIdToken();
+      } catch {
+        fresh = null;
+      }
+      if (fresh) {
+        if (fresh !== idToken) {
+          setHeldToken(fresh);
+        }
+        return fresh;
+      }
+    }
+    return idToken ?? "";
+  };
 
   const updateConversation = (
     id: string,
@@ -109,7 +277,8 @@ export default function App() {
       ? { message, session_id: conversation.sessionId }
       : { message };
     try {
-      const response = await sendChatMessage(token, request);
+      const authToken = await resolveToken();
+      const response = await sendChatMessage(authToken, request);
       updateConversation(conversationId, (current) => ({
         ...current,
         sessionId: response.session_id,
@@ -154,7 +323,13 @@ export default function App() {
                 },
               ],
       }));
-      setError(toUiError(apiError));
+      if (apiError.status === 401) {
+        // Failed turn stays appended above (transcript preserved);
+        // the view returns to sign-in with session-expired copy.
+        void handleSessionExpired();
+      } else {
+        setError(toUiError(apiError));
+      }
     } finally {
       setSending(false);
     }
@@ -172,42 +347,47 @@ export default function App() {
     void performTurn(activeConversation.id, turn.userMessage, turnId);
   };
 
-  const handleTokenChange = (value: string) => {
-    setToken(value);
-    // Settings are per-account: a token switch resets dirty/echo state (§8).
-    setTokenEpoch((epoch) => epoch + 1);
-  };
-
-  const handleSettingsError = (apiError: ApiError) => {
+  // Settings/invite panels: 401 expires the session (§D6); every other
+  // class keeps the existing banner behavior.
+  const handlePanelError = (apiError: ApiError) => {
+    if (apiError.status === 401) {
+      void handleSessionExpired();
+      return;
+    }
     setError(toUiError(apiError));
   };
 
+  if (authView !== "authenticated") {
+    return (
+      <div style={pageStyle}>
+        <header>
+          <h1>desafio-2 — Agente x402</h1>
+        </header>
+        <AuthScreen
+          mode={authView}
+          submitting={authSubmitting}
+          error={authError}
+          authNotConfigured={!appConfig.configured && !import.meta.env.DEV}
+          devTokenEnabled={devTokenEnabled}
+          onSignIn={handleSignIn}
+          onConfirmNewPassword={handleConfirmNewPassword}
+          onDevToken={handleDevToken}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div
-      style={{
-        fontFamily: "system-ui,sans-serif",
-        padding: 24,
-        display: "flex",
-        flexDirection: "column",
-        gap: 16,
-      }}
-    >
+    <div style={pageStyle}>
       <header>
         <h1>desafio-2 — Agente x402</h1>
-        <div>
-          <label htmlFor="access-token">Token de acesso</label>{" "}
-          <input
-            id="access-token"
-            type="password"
-            autoComplete="off"
-            value={token}
-            onChange={(event) => handleTokenChange(event.target.value)}
-          />
-        </div>
+        <button type="button" onClick={handleSignOut}>
+          Sair
+        </button>
       </header>
 
       {error !== null ? (
-        <div aria-live="polite" style={{ border: "1px solid #a00", padding: 10 }}>
+        <div role="alert" style={{ border: "1px solid #a00", padding: 10 }}>
           <span>{error.message} </span>
           {error.offerNewConversation ? (
             <button type="button" onClick={handleNewConversation}>
@@ -231,10 +411,17 @@ export default function App() {
           onRetry={handleRetry}
         />
         <SettingsPanel
-          token={token}
+          token={idToken ?? ""}
+          resolveToken={resolveToken}
           resetEpoch={tokenEpoch}
-          onError={handleSettingsError}
+          onError={handlePanelError}
         />
+        {isAdmin ? (
+          <AdminInvitePanel
+            token={idToken ?? ""}
+            onError={handlePanelError}
+          />
+        ) : null}
       </main>
     </div>
   );

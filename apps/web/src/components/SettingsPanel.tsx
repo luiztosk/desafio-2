@@ -36,6 +36,8 @@ function extractFirstPurchase(profile: Record<string, unknown>): string[] {
 
 interface SettingsPanelProps {
   token: string;
+  /** Refresh the ID token at save time (App-owned, §D6); optional. */
+  resolveToken?: () => Promise<string>;
   /** Bump on every token change: resets dirty flags and echo state (§8 ACC-061 leg). */
   resetEpoch: number;
   onError: (error: ApiError) => void;
@@ -43,6 +45,7 @@ interface SettingsPanelProps {
 
 export default function SettingsPanel({
   token,
+  resolveToken,
   resetEpoch,
   onError,
 }: SettingsPanelProps) {
@@ -157,7 +160,20 @@ export default function SettingsPanel({
 
     setSaving(true);
     try {
-      const echo = await saveSettings(token, patch);
+      // Refresh at send time (§D6): prefer the App-resolved token and
+      // fall back to the held token prop when refresh yields nothing.
+      let tokenToUse = token;
+      if (resolveToken) {
+        try {
+          const fresh = await resolveToken();
+          if (fresh) {
+            tokenToUse = fresh;
+          }
+        } catch {
+          // Keep the held token; the save attempt decides auth below.
+        }
+      }
+      const echo = await saveSettings(tokenToUse, patch);
       adoptEcho(echo);
       setSavedMessage("Configurações salvas");
     } catch (caught) {
