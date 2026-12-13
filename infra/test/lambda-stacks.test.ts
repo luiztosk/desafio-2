@@ -104,6 +104,58 @@ function lambdaEnv(template: TemplateJson): Record<string, any> {
   return fn.Properties?.Environment?.Variables ?? {};
 }
 
+// Reserved Lambda env keys (AWS docs "Defined runtime environment
+// variables" + legacy AWS_SECURITY_TOKEN): CreateFunction rejects any
+// reserved key set in the template — the 2026-12-13 live CREATE_FAILED
+// on both Lambda stacks (AWS_REGION rendered by a Cfn property
+// override). The runtime injects these itself; none may be templated.
+// PATH/LD_LIBRARY_PATH/PYTHONPATH/AWS_XRAY_* are documented unreserved.
+const RESERVED_LAMBDA_ENV_KEYS = new Set([
+  '_HANDLER',
+  '_X_AMZN_TRACE_ID',
+  'AWS_ACCESS_KEY',
+  'AWS_ACCESS_KEY_ID',
+  'AWS_DEFAULT_REGION',
+  'AWS_EXECUTION_ENV',
+  'AWS_LAMBDA_FUNCTION_MEMORY_SIZE',
+  'AWS_LAMBDA_FUNCTION_NAME',
+  'AWS_LAMBDA_FUNCTION_VERSION',
+  'AWS_LAMBDA_INITIALIZATION_TYPE',
+  'AWS_LAMBDA_LOG_GROUP_NAME',
+  'AWS_LAMBDA_LOG_STREAM_NAME',
+  'AWS_LAMBDA_MAX_CONCURRENCY',
+  'AWS_LAMBDA_METADATA_API',
+  'AWS_LAMBDA_METADATA_TOKEN',
+  'AWS_LAMBDA_RUNTIME_API',
+  'AWS_REGION',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SECURITY_TOKEN',
+  'AWS_SESSION_TOKEN',
+  'LAMBDA_RUNTIME_DIR',
+  'LAMBDA_TASK_ROOT',
+]);
+
+function assertNoReservedLambdaEnvKeys(
+  template: TemplateJson,
+  stack: string,
+): void {
+  const functions = resourcesOfType(template, 'AWS::Lambda::Function');
+  assert.ok(
+    functions.length >= 1,
+    `${stack} must contain at least one AWS::Lambda::Function`,
+  );
+  for (const [id, fn] of functions) {
+    const variables = fn.Properties?.Environment?.Variables ?? {};
+    for (const key of Object.keys(variables)) {
+      assert.equal(
+        RESERVED_LAMBDA_ENV_KEYS.has(key),
+        false,
+        `${stack} ${id} must not set reserved Lambda env key ${key} (CreateFunction rejects it; the runtime injects it)`,
+      );
+    }
+  }
+}
+
 // Fargate container env/secrets (parity source, same helpers as
 // app-stacks.test.ts).
 function fargateContainer(template: TemplateJson): Record<string, any> {
@@ -248,10 +300,9 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
     assertFunctionShape(template, 512, 'SellerLambdaStack');
   });
 
-  it('pins the exact 6-key env set with Fargate-identical literals and plumbing exports', () => {
+  it('pins the exact 5-key env set with Fargate-identical literals and plumbing exports', () => {
     const env = lambdaEnv(template);
     assert.deepEqual(Object.keys(env).sort(), [
-      'AWS_REGION',
       'CDP_CREDENTIALS_SECRET_ARN',
       'DYNAMODB_COUPONS_TABLE',
       'DYNAMODB_PRODUCT_CATALOG_TABLE',
@@ -268,10 +319,6 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
       assert.equal(env[literal], fargate[literal], `${literal} must match Fargate`);
     }
     assert.equal(env.SELLER_CATALOG_BACKEND, 'dynamo');
-    assert.ok(
-      JSON.stringify(env.AWS_REGION).includes('AWS::Region'),
-      'AWS_REGION must be the Stack region pseudo-parameter intrinsic',
-    );
     // Plumbing envs import the same secret exports the Fargate
     // valueFroms do (D7.4/D7.5) — a wrong-secret mutant must fail.
     assert.ok(
@@ -294,6 +341,10 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
     ]) {
       assert.equal(appRead in env, false, `${appRead} must be loader-injected, not env`);
     }
+  });
+
+  it('sets no reserved Lambda env keys on the function (runtime-injected)', () => {
+    assertNoReservedLambdaEnvKeys(template, 'SellerLambdaStack');
   });
 
   it('loader target set equals the Fargate secret key set (secret-source parity)', () => {
@@ -358,10 +409,9 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     assertFunctionShape(template, 1024, 'BuyerLambdaStack');
   });
 
-  it('pins the exact 8-key env set; SELLER_API_URL wired to the Lambda seller', () => {
+  it('pins the exact 7-key env set; SELLER_API_URL wired to the Lambda seller', () => {
     const env = lambdaEnv(template);
     assert.deepEqual(Object.keys(env).sort(), [
-      'AWS_REGION',
       'COGNITO_USER_POOL_CLIENT_ID',
       'COGNITO_USER_POOL_ID',
       'DYNAMODB_TASK_LEDGER_TABLE',
@@ -376,10 +426,6 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     }
     assert.equal(env.LEDGER_BACKEND, 'dynamo');
     assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');
-    assert.ok(
-      JSON.stringify(env.AWS_REGION).includes('AWS::Region'),
-      'AWS_REGION must be the Stack region pseudo-parameter intrinsic',
-    );
     assert.ok(
       JSON.stringify(env.X402_KMS_KEY_ID).includes(
         'KmsStack:ExportsOutputRefKey',
@@ -420,6 +466,10 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     assert.equal('SELLER_ADDRESS' in env, false, 'SELLER_ADDRESS must be loader-injected');
     assert.equal('CDP_API_KEY_ID' in env, false);
     assert.equal('CDP_API_KEY_SECRET' in env, false);
+  });
+
+  it('sets no reserved Lambda env keys on the function (runtime-injected)', () => {
+    assertNoReservedLambdaEnvKeys(template, 'BuyerLambdaStack');
   });
 
   it('loader target set equals the Fargate buyer secret key set', () => {
