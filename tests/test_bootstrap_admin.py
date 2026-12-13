@@ -50,9 +50,12 @@ class FakeCognitoError(Exception):
 class FakeClient:
     """Recording boto3-style cognito-idp double."""
 
-    def __init__(self, groups=("Admins",), existing=False):
+    def __init__(self, groups=("Admins",), existing=False, pages=None):
         self.groups = list(groups)
         self.existing = existing
+        # Optional list_groups pagination: [(group names, next token), ...].
+        self.pages = list(pages) if pages else None
+        self._served_pages: set[int] = set()
         self.calls: list[tuple[str, dict]] = []
 
     def _record(self, name, kwargs):
@@ -67,9 +70,26 @@ class FakeClient:
     def kwargs_of(self, name):
         return [k for n, k in self.calls if n == name]
 
-    def admin_list_groups(self, **kwargs):
-        self._record("admin_list_groups", kwargs)
-        return {"Groups": [{"GroupName": g} for g in self.groups]}
+    def _page_index_after(self, token):
+        tokens = [next_token for _, next_token in self.pages]
+        return tokens.index(token) + 1
+
+    def list_groups(self, **kwargs):
+        self._record("list_groups", kwargs)
+        if self.pages is None:
+            return {"Groups": [{"GroupName": g} for g in self.groups]}
+        token = kwargs.get("NextToken")
+        index = 0 if token is None else self._page_index_after(token)
+        if index in self._served_pages:
+            raise AssertionError(
+                f"list_groups pagination repeated page {index} (token={token!r})"
+            )
+        self._served_pages.add(index)
+        groups, next_token = self.pages[index]
+        response = {"Groups": [{"GroupName": g} for g in groups]}
+        if next_token:
+            response["NextToken"] = next_token
+        return response
 
     def admin_get_user(self, **kwargs):
         self._record("admin_get_user", kwargs)
@@ -160,7 +180,30 @@ def test_missing_admins_group_fails_closed_no_mutation(bootstrap, capsys):
     code, _, _ = run_main(bootstrap, fake, [], env())
     assert code == 1
     assert "Admins group not found" in capsys.readouterr().err
-    assert fake.names() == ["admin_list_groups"]
+    assert fake.names() == ["list_groups"]
+    assert fake.mutating_calls() == []
+
+
+def test_group_search_paginates_until_admins_found(bootstrap):
+    fake = FakeClient(
+        pages=[(("Operators",), "page-2"), (("Admins",), None)]
+    )
+    code, _, _ = run_main(bootstrap, fake, ["--dry-run"], env())
+    assert code == 0
+    assert fake.kwargs_of("list_groups") == [
+        {"UserPoolId": POOL_ID},
+        {"UserPoolId": POOL_ID, "NextToken": "page-2"},
+    ]
+
+
+def test_group_search_pagination_exhausted_fails_closed(bootstrap, capsys):
+    fake = FakeClient(
+        pages=[(("Operators",), "page-2"), (("Viewers",), None)]
+    )
+    code, _, _ = run_main(bootstrap, fake, ["--dry-run"], env())
+    assert code == 1
+    assert "Admins group not found" in capsys.readouterr().err
+    assert fake.names() == ["list_groups", "list_groups"]
     assert fake.mutating_calls() == []
 
 
@@ -172,14 +215,14 @@ def test_pool_from_env_used_and_region_passed(bootstrap):
     code, _, factory = run_main(bootstrap, fake, ["--dry-run"], env())
     assert code == 0
     assert factory.regions == ["eu-west-1"]
-    assert fake.kwargs_of("admin_list_groups")[0]["UserPoolId"] == POOL_ID
+    assert fake.kwargs_of("list_groups")[0]["UserPoolId"] == POOL_ID
 
 
 def test_cli_pool_flag_wins_over_env(bootstrap):
     fake = FakeClient(existing=False)
     code, _, _ = run_main(bootstrap, fake, ["--dry-run", "--user-pool-id", "pool-cli"], env())
     assert code == 0
-    assert fake.kwargs_of("admin_list_groups")[0]["UserPoolId"] == "pool-cli"
+    assert fake.kwargs_of("list_groups")[0]["UserPoolId"] == "pool-cli"
 
 
 def test_pool_from_cdk_outputs_file(bootstrap, tmp_path):
@@ -196,7 +239,7 @@ def test_pool_from_cdk_outputs_file(bootstrap, tmp_path):
         outputs_paths=(outputs,),
     )
     assert code == 0
-    assert fake.kwargs_of("admin_list_groups")[0]["UserPoolId"] == "pool-from-file"
+    assert fake.kwargs_of("list_groups")[0]["UserPoolId"] == "pool-from-file"
 
 
 # ---------------------------------------------------------------------------
@@ -207,7 +250,7 @@ def test_dry_run_create_intent_mutates_nothing(bootstrap):
     code, lines, _ = run_main(bootstrap, fake, ["--dry-run"], env())
     assert code == 0
     assert lines and "would create" in lines[0] and EMAIL in lines[0]
-    assert fake.names() == ["admin_list_groups", "admin_get_user"]
+    assert fake.names() == ["list_groups", "admin_get_user"]
     assert fake.mutating_calls() == []
 
 
@@ -227,7 +270,7 @@ def test_real_create_path_calls(bootstrap):
     code, lines, _ = run_main(bootstrap, fake, [], env())
     assert code == 0
     assert fake.names() == [
-        "admin_list_groups",
+        "list_groups",
         "admin_create_user",
         "admin_add_user_to_group",
     ]
@@ -255,7 +298,7 @@ def test_real_exists_path_get_group_reset_order(bootstrap):
     code, lines, _ = run_main(bootstrap, fake, [], env())
     assert code == 0
     assert fake.names() == [
-        "admin_list_groups",
+        "list_groups",
         "admin_create_user",
         "admin_get_user",
         "admin_add_user_to_group",

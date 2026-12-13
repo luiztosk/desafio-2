@@ -55,7 +55,7 @@ def _resolve_profile_tools(profile: str, paid_tools: Any) -> list:
 
 def build_agent(
     ledger,
-    model: str = "anthropic.claude-haiku-4-5",
+    model: str = "anthropic.claude-haiku-4-5-20251001-v1:0",
     profile: str = "all",
     state: dict | None = None,
     paid_tools: Any = None,
