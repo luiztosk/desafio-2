@@ -17,8 +17,12 @@ export interface BuyerLambdaStackProps extends StackProps {
   sellerApiUrl: string;
 }
 
-// Buyer API on Lambda + HTTP API (Plan 52 D1/D5/D6): the same Plan 45
-// image as the Fargate path, CMD overridden to the Mangum handler. The
+// Buyer API on Lambda + HTTP API (Plan 52 D1/D5/D6): a dedicated Lambda
+// image (Plan 52 §9 — public.ecr.aws/lambda/python base with the Runtime
+// Interface Client, CMD app.handler in the image; the CDK cmd override
+// below pins the same handler at deploy time). The Fargate
+// python:slim+uvicorn image cannot start under Lambda
+// (Runtime.InvalidEntrypoint). The
 // execution role is the deployed buyer-payment role (extended for
 // Lambda trust in KmsStack when gated), so the pre-existing key-policy
 // kms:Sign grant and the Plan 45 ledger grant cover this path unchanged.
@@ -46,7 +50,7 @@ export class BuyerLambdaStack extends Stack {
       // Code-subclass factory (DockerImageCode serves
       // DockerImageFunction only); cmd override probed at synth.
       code: new lambda.AssetImageCode(REPO_ROOT, {
-        file: 'infra/runtime/buyer-api/Dockerfile',
+        file: 'infra/runtime/buyer-lambda/Dockerfile',
         exclude: RUNTIME_ASSET_EXCLUDES,
         cmd: ['app.handler'],
       }),

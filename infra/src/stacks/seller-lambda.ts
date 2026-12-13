@@ -12,12 +12,15 @@ export interface SellerLambdaStackProps extends StackProps {
   cdpCredentialsSecret: Secret;
 }
 
-// Public seller API on Lambda + HTTP API (Plan 52 D1/D6): the same
-// Plan 45 image as the Fargate path, CMD overridden to the Mangum
-// handler at deploy time. No authorizer (public, x402-gated), mirroring
-// the Fargate public ALB. Secret values reach the app through the D4
-// entrypoint loader fed by the *_SECRET_ARN plumbing envs; the app-read
-// names are never plain Lambda env.
+// Public seller API on Lambda + HTTP API (Plan 52 D1/D6): a dedicated
+// Lambda image (Plan 52 §9 — public.ecr.aws/lambda/python base with the
+// Runtime Interface Client, CMD app.handler in the image; the CDK cmd
+// override below pins the same handler at deploy time). The Fargate
+// python:slim+uvicorn image cannot start under Lambda
+// (Runtime.InvalidEntrypoint). No authorizer (public, x402-gated),
+// mirroring the Fargate public ALB. Secret values reach the app through
+// the D4 entrypoint loader fed by the *_SECRET_ARN plumbing envs; the
+// app-read names are never plain Lambda env.
 export class SellerLambdaStack extends Stack {
   public readonly lambdaFunction: lambda.Function;
   public readonly httpApi: apigwv2.HttpApi;
@@ -32,7 +35,7 @@ export class SellerLambdaStack extends Stack {
     // cmd override probed into ImageConfig.Command at synth).
     this.lambdaFunction = new lambda.Function(this, 'Function', {
       code: new lambda.AssetImageCode(REPO_ROOT, {
-        file: 'infra/runtime/seller-api/Dockerfile',
+        file: 'infra/runtime/seller-lambda/Dockerfile',
         exclude: RUNTIME_ASSET_EXCLUDES,
         cmd: ['app.handler'],
       }),
