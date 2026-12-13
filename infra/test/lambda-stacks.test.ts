@@ -273,6 +273,47 @@ function assertZeroForbiddenTypes(template: TemplateJson, stack: string): void {
   }
 }
 
+// Buyer CORS preflight (live preflight fix): the deployed buyer HTTP
+// APIs returned no Access-Control-Allow-Origin on OPTIONS, so the web
+// origins must be pinned exactly (no wildcard). AllowMethods mirrors
+// the only browser routes (POST /chat, PUT /settings,
+// POST /admin/invites) plus OPTIONS itself; GET is an ALB
+// health-check method, not a browser route. ExposeHeaders stays empty:
+// the web code reads no response headers.
+const EXPECTED_BUYER_CORS_CONFIGURATION = {
+  AllowHeaders: ['Authorization', 'Content-Type'],
+  AllowMethods: ['POST', 'PUT', 'OPTIONS'],
+  AllowOrigins: [
+    'http://desafio2-web-826373215570.s3-website-us-east-1.amazonaws.com',
+    'https://desafio2-web-826373215570.s3.amazonaws.com',
+  ],
+  ExposeHeaders: [],
+  MaxAge: 300,
+};
+
+function assertBuyerCorsConfiguration(
+  template: TemplateJson,
+  stack: string,
+): void {
+  const [, api] = onlyResource(template, 'AWS::ApiGatewayV2::Api');
+  const cors = api.Properties?.CorsConfiguration;
+  assert.deepEqual(
+    cors,
+    EXPECTED_BUYER_CORS_CONFIGURATION,
+    `${stack} CorsConfiguration must match the pinned buyer preflight exactly`,
+  );
+  assert.equal(
+    JSON.stringify(cors).includes('*'),
+    false,
+    `${stack} CorsConfiguration must contain no wildcard`,
+  );
+  assert.deepEqual(
+    cors?.ExposeHeaders ?? [],
+    [],
+    `${stack} CorsConfiguration must expose no headers`,
+  );
+}
+
 describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
   const template = templates.sellerLambda;
 
@@ -723,6 +764,45 @@ describe('default kms stack (Plan 52 D5 flag OFF)', () => {
     assert.equal(
       JSON.stringify(templates.defaultKms).includes('lambda.amazonaws.com'),
       false,
+    );
+  });
+});
+
+describe('buyer CORS preflight (live preflight fix)', () => {
+  it('pins the exact CorsConfiguration on the buyer Lambda HttpApi', () => {
+    assertBuyerCorsConfiguration(templates.buyerLambda, 'BuyerLambdaStack');
+  });
+
+  it('pins the same exact CorsConfiguration on the buyer Fargate HttpApi', () => {
+    assertBuyerCorsConfiguration(templates.buyerFargate, 'BuyerApiStack');
+  });
+
+  it('gives the seller Lambda HttpApi no CorsConfiguration at all', () => {
+    const [, api] = onlyResource(
+      templates.sellerLambda,
+      'AWS::ApiGatewayV2::Api',
+    );
+    assert.equal(
+      api.Properties?.CorsConfiguration,
+      undefined,
+      'SellerLambdaStack HttpApi must carry no CorsConfiguration',
+    );
+    assert.equal(
+      'CorsConfiguration' in (api.Properties ?? {}),
+      false,
+      'SellerLambdaStack HttpApi must not set a CorsConfiguration property',
+    );
+  });
+
+  it('keeps the seller Fargate stack ALB-only with zero HttpApi resources', () => {
+    assert.equal(
+      countOfType(templates.sellerFargate, 'AWS::ApiGatewayV2::Api'),
+      0,
+      'SellerApiStack must contain zero AWS::ApiGatewayV2::Api resources',
+    );
+    assert.deepEqual(
+      resourcesOfType(templates.sellerFargate, 'AWS::ApiGatewayV2::Api'),
+      [],
     );
   });
 });
