@@ -128,6 +128,10 @@ Reset story (normative for slice A):
 gateway stays as configured; the backend additionally enforces
 `token_use == "id"` in `auth.py` (claims-level, unit-testable).
 Operator pin-test (Plan 54 P0-0) runs before the slice-A deploy.**
+**[Gate Q1, ADOPTED + human clarification (§8): the challenge's
+"access token" = the Cognito/Amplify login JWT — x402 clients
+never present validated tokens (payment flow only, L48c). The
+login JWT pinned here is the ID token.]**
 
 Evidence:
 
@@ -466,7 +470,7 @@ starts (ADR 0005 item 3). The specifier does not write the
 |---|---|---|
 | Backend unit | `token_use != "id"` → 401 no-side-effects (A); `/admin/invites`: 401 unauth / 403 non-admin / 201 create / 200 resend / 422 bad email / 500 on seam fault; inviter-groups read from claims only (body-supplied group ignored) (A) | pytest + fake `verify_fn` token map (extend `test_chat.py` pattern) + fake `CognitoAdmin` protocol double. ACC-053…057/066 regression suite unchanged in semantics |
 | Bootstrap script | Dry-run prints intended actions, mutates nothing; exists-branch asserts reset+group calls; missing pool/group fails closed (A) | boto3 client injected/faked (script structured for a client factory seam); **no live calls** |
-| Infra synth tests | `Admins` group resource exists; pool `deletionProtection`+RETAIN pinned; client flows pinned, no secret; `/admin/invites` route under JWT authorizer in both buyer stacks; IAM policy = exactly the 3 actions on pool ARN; seller stacks untouched (A) | Existing `node --test` infra harness (`infra/test/app-stacks.test.ts`, `lambda-stacks.test.ts` patterns) |
+| Infra synth tests | `Admins` group resource exists; pool `deletionProtection`+RETAIN pinned; client flows pinned, no secret; pool `userInvitation` template pinned per §D4.1 (subject set, body carries `{username}` + `{####}` placeholders — gate Q2); `/admin/invites` route under JWT authorizer in both buyer stacks; IAM policy = exactly the 3 actions on pool ARN; seller stacks untouched (A) | Existing `node --test` infra harness (`infra/test/app-stacks.test.ts`, `lambda-stacks.test.ts` patterns) |
 | Frontend unit | `routeSignIn` pure routing (signed-in / new-password / unsupported) (B) | **Slice B adds vitest** (pinned devDeps; Gabriel pattern, Plan 54 P1-4): pure-function tests only in B; component tests ride slice C if funded |
 | Operator-run verification (NOT gates; human-runbook, §D4) | P0-0 token pin-test (ID vs access at gateway); bootstrap dry-run + real run; root sign-in + forced password change; WebUI invite to a second address; re-invite (resend); non-admin invite attempt → 403; L71 curl script (401 no-token, 200 invited token) on `/chat` **and** `/admin/invites`; pool-reset rerun rehearsal | Human session post-deploy; results recorded in slice handoff, never claimed as gate output |
 
@@ -522,42 +526,81 @@ speculatively); `features/` frozen before both. C shares
   account already deploys (Plan 52 context). Diff review at
   deploy remains the human's cost gate (Plan 48 §3.1.7).
 
-## 8. Human gate resolutions (2026-12-13)
+## 8. Human gate resolutions (2026-12-13) — DECIDED
 
-All seven questions answered by the human; recommendations adopted
-except where noted. These resolutions are frozen inputs to slices
-A/B (§6) — changing any of them is a new gate decision, not a
-coder improvisation.
+All seven questions answered by the human. Disposition of each
+specifier recommendation: **ADOPTED** (recommendation stands as
+written), **HUMAN DIRECTION** (human-directed addition/clarification
+beyond the original recommendation text), or **HUMAN OVERRIDE**
+(recommendation rejected). **No question was overridden** — every
+recommendation was adopted; Q1 adds a semantics clarification and
+Q2 adds the §D4.1 template decision. These resolutions are frozen
+inputs to slices A/B (§6) — changing any of them is a new gate
+decision, not a coder improvisation. Human answers verbatim in the
+annex below the dispositions.
 
-- **Q1 — Token type (§D2): RESOLVED — ID token.** Human
-  clarification recorded: the challenge's "access token" means the
-  Cognito/Amplify **login JWT** (x402 clients never present
-  validated tokens; they use the x402 payment flow only, L48c).
-  Implementation pin stands: the login token sent is the Cognito
-  **ID token** (the JWT carrying `aud`=client id + `cognito:groups`);
-  backend enforces `token_use=="id"` (slice A), gateway unchanged,
-  P0-0 pin-test remains a pre-deploy operator step.
-- **Q2 — Instructor posture (§D7): RESOLVED — plain invite.**
-  Keep it similar to Desafio-1: plain invite with username (email)
-  + Cognito-generated temporary password, forced change on first
-  login — standard internal/company pattern. No read-only/demo
-  special casing. Email polish adopted within Cognito's format
-  (§D4.1): HTML-subset template like Desafio-1's, not plain prose.
-- **Q3 — Admin grant on invite (§D5.1): RESOLVED — yes.** The
-  invite form carries the `admin: bool` option (root can mint a
-  second admin from the WebUI).
-- **Q4 — Auth library (§D3): RESOLVED — Amplify** v6 embedded,
-  exact pins, vitest added in slice B.
-- **Q5 — Reload behavior (§D3/D6): RESOLVED — memory-only tokens**
-  accepted (re-login per reload) until security headers exist.
-- **Q6 — Gherkin freeze (§4): RESOLVED — approved.** `features/008-…`
-  + ACC-072…078 as proposed; zero-delta stance on ACC-001…071
-  stands. The `.feature` file is written verbatim from §4 by the
-  first coding slice (A) as part of its frozen-acceptance setup —
-  this spec slice does not write it.
-- **Q7 — Slice order (§6): RESOLVED — approved.** A (backend+infra)
-  and B (frontend) may run in parallel sessions post-freeze,
-  path-disjoint; deploy A→B; C after B.
+- **Q1 — Token type (§D2): DECIDED — ID token. [ADOPTED +
+  HUMAN CLARIFICATION]** Human clarification: the challenge's
+  "access token" means the Cognito/Amplify **login JWT** (x402
+  clients never present validated tokens; they use the x402
+  payment flow only, L48c). Implementation pin stands: the login
+  token sent is the Cognito **ID token** (the JWT carrying
+  `aud`=client id + `cognito:groups`); backend enforces
+  `token_use=="id"` (slice A), gateway unchanged, P0-0 pin-test
+  remains a pre-deploy operator step.
+- **Q2 — Instructor posture (§D7): DECIDED — plain invite.
+  [ADOPTED default + HUMAN DIRECTION (email)]** Plain
+  Desafio-1-style invite: username (email) + Cognito-generated
+  temporary password, forced change on first login — standard
+  internal pattern. No read-only/demo special casing. Human
+  direction added: polish the invitation email within Cognito's
+  template format (§D4.1: HTML-subset, Desafio-1 format) —
+  specifier verified the format and pinned it; the original
+  recommendation had left the template implicit.
+- **Q3 — Admin grant on invite (§D5.1): DECIDED — yes. [ADOPTED]**
+  The invite form carries the `admin: bool` option (root can mint
+  a second admin from the WebUI).
+- **Q4 — Auth library (§D3): DECIDED — Amplify. [ADOPTED]** v6
+  embedded, exact pins, vitest added in slice B.
+- **Q5 — Reload behavior (§D3/D6): DECIDED — memory-only tokens.
+  [ADOPTED]** Accepted (re-login per reload) until security
+  headers exist.
+- **Q6 — Gherkin freeze (§4): DECIDED — approved. [ADOPTED]**
+  `features/008-…` + ACC-072…078 as proposed; zero-delta stance
+  on ACC-001…071 stands. The `.feature` file is written verbatim
+  from §4 by the first coding slice (A) as part of its
+  frozen-acceptance setup — this spec slice does not write it.
+- **Q7 — Slice order (§6): DECIDED — approved. [ADOPTED]** A
+  (backend+infra) and B (frontend) may run in parallel sessions
+  post-freeze, path-disjoint; deploy A→B; C after B.
+
+### Annex — human answers verbatim (2026-12-13, this session)
+
+> q1: im thinking access token here means JWT/login token, since
+> x402 clients wont use valitated tokens, only the x402 payment
+> flow, so it must refer to cognito/amplify login token.
+>
+> q2: lets keep invite similar to desafio-1, so plain invite with
+> username+password, company does this internally its pretty
+> standard. but we can think about polishing email, now i don't
+> remember if template can understand html, markdown, or what, but
+> it does have a format we can see in desafio-1.
+>
+> q3: yes, on invite form.
+>
+> q4: amplify
+>
+> q5: ok
+>
+> q6: approved
+>
+> q7: good.
+
+(Spelling preserved verbatim; substance recorded in the
+dispositions above. Downstream effects: Q1 → §D2 clarification
+paragraph; Q2 → §D4.1 + §D7 rewrite + §5 infra template assertion;
+Q6 → slice A writes `features/008` at setup; Q3/Q4/Q5/Q7 → no
+decision text changes, slices proceed as specified.)
 
 ## 9. Sources
 
