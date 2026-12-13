@@ -20,16 +20,18 @@
     <section class="step station title-station" data-x="0" data-y="0" data-scale="1"
              data-notes="Abertura (0:00–0:20). Cumprimento em uma frase: construí um agente que compra informações via x402 — pagando em USDC, com teto de gasto inviolável — e mostra, com números, quanto decide melhor que a estratégia ingênua.">
       <p class="kicker">Agentic Payments na AWS · Base Sepolia</p>
+      <!-- hand breaks kept: text-wrap balance alone would split the <em> phrase across lines at 95px -->
       <h1>O agente que<br><em>negocia antes</em><br>de pagar.</h1>
-      <p class="sub">Um comprador autônomo, um vendedor que cobra por consulta em USDC,<br>
+      <p class="sub">Um comprador autônomo, um vendedor que cobra por consulta em USDC,
       e uma liquidação real na blockchain — com teto de gasto verificado <strong>antes</strong> de qualquer assinatura.</p>
       <p class="hint">Use <kbd>→</kbd> ou <kbd>Espaço</kbd> para avançar · <kbd>O</kbd> visão geral · <kbd>S</kbd> notas do apresentador</p>
     </section>
 
     <!-- 1 · PROBLEMA (1 min) -->
-    <section class="step station" data-x="1850" data-y="-260" data-rotate="-2" data-scale="1.15"
+    <section class="step station carrier-pill" data-x="1850" data-y="-260" data-rotate="-2" data-scale="1.15"
              data-notes="Problema (0:20–1:20). Decisão: qual loja, qual cupom, qual frete — antes de pagar. KPI da trilha Compras: custo médio final por pedido (produto + desconto + frete). Estratégia ingênua = preço de etiqueta. Nos 7 casos simulados, decidir só pela etiqueta custa em média R$ 204,27/pedido sem aproveitar cupom/frete inteligente. Declarar: dados simulados (oráculo determinístico).">
       <p class="kicker"><span class="phase">1 min</span> O problema</p>
+      <!-- hand break kept: without it the headline collapses to one wide line or breaks mid-clause on unknown serif fallbacks -->
       <h2>Preço de etiqueta<br>é uma <em>armadilha</em>.</h2>
       <div class="cols">
         <div class="card">
@@ -50,10 +52,10 @@
     </section>
 
     <!-- 2 · SOLUÇÃO (2 min) -->
-    <section class="step station wide" data-x="3750" data-y="180" data-rotate="1.5" data-scale="1.1"
+    <section class="step station wide carrier-pill" data-x="3750" data-y="180" data-rotate="1.5" data-scale="1.1"
              data-notes="Solução (1:20–3:20). Percorrer o fluxo da esquerda para a direita. Ênfases: (1) o teto é verificado ANTES de assinar e o chat não pode aumentá-lo; (2) cada consulta paga só é cobrada via x402 402→assinatura→retry; (3) o facilitador CDP liquida em USDC na Base Sepolia. Exemplo: carrinho na LojaMara com cupom PRIMEIRA30.">
       <p class="kicker"><span class="phase">2 min</span> A solução</p>
-      <h2>Um agente que só paga<br>quando <em>vale a pena</em>.</h2>
+      <h2>Um agente que só paga quando <em>vale a pena</em>.</h2>
       <div class="flow">
         <div class="node frag"><span class="n">01</span><h3>Você conversa</h3><p>“Preciso de um fone até 14h, com o menor custo final.”</p></div>
         <div class="arrow">→</div>
@@ -67,14 +69,15 @@
     </section>
 
     <!-- 3 · RESULTADO (3 min) -->
-    <section class="step station wide" data-x="5650" data-y="-220" data-rotate="-1" data-scale="1.1"
+    <section class="step station wide carrier-proof" data-x="5650" data-y="-220" data-rotate="-1" data-scale="1.1"
              data-notes="Resultado (3:20–6:20) — o coração. (a) Demo na AWS: abrir o frontend no S3 e, se o login estiver ativo, um pedido real; senão mostrar o fluxo host. (b) KPI: mesmos 7 casos simulados — baseline sem cupom R$ 204,27 vs agente R$ 201,41; a decisão que mais contribuiu foi PRIMEIRA30 (−R$ 20 num pedido, −9,6%) e pickup economizando frete (−R$ 5,15 no caso standard→pickup). (c) Gasto em USDC de teste separado: 1 liquidação real de 0,01 USDC (tx e6ff…a88e); benchmarks offline = 0,00. Declarar dados simulados.">
       <p class="kicker"><span class="phase">3 min</span> Resultado — ao vivo na AWS</p>
-      <h2>O agente paga menos.<br><em>E prova em cadeia.</em></h2>
+      <h2>O agente paga menos. <em>E prova em cadeia.</em></h2>
       <div class="cols kpi">
         <div class="card">
           <h3>Custo final/pedido</h3>
           <div class="bar-row"><span class="bar-label">Etiqueta (baseline)</span><div class="bar base" style="--w:100%"></div><span class="bar-val">R$ 204,27</span></div>
+          <div class="delta-bracket" role="note" aria-label="Diferença média de −R$ 2,86 por pedido"><span class="delta-label">−R$ 2,86</span><span class="delta-tick" aria-hidden="true"></span></div>
           <div class="bar-row"><span class="bar-label">Com o agente</span><div class="bar agent" style="--w:98.6%"></div><span class="bar-val">R$ 201,41</span></div>
           <p class="small">Mesmos 7 casos simulados · média por pedido</p>
         </div>
@@ -96,7 +99,7 @@
     <section class="step station" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
              data-notes="Economia (reserva para perguntas ou se sobrar tempo). Quem paga o quê: buyer assina USDC (nunca gas); facilitador CDP paga o gas em ETH e embute no fee flat de US$ 0,001/tx após 1.000 tx/mês grátis. Margens 90–97% por chamada; breakeven de custo fixo em ~39 jornadas/mês na hospedagem Lambda vs ~965 na baseline Fargate+ALB. Benchmark completo ≈ US$ 0,23 em tokens Haiku — custo não é a restrição.">
       <p class="kicker">Por que é viável</p>
-      <h2>Centavos de custo.<br><em>Margem de minutos.</em></h2>
+      <h2>Centavos de custo. <em>Margem de minutos.</em></h2>
       <div class="cols">
         <div class="card"><h3>Por chamada paga</h3><p class="big-number">90–97%</p><p>margem após facilitador + hospedagem (0,01/0,02/0,03 USDC)</p></div>
         <div class="card"><h3>Breakeven mensal</h3><p class="big-number">~39</p><p>jornadas completas pagam a infra Lambda — vs ~965 na baseline com ALB</p></div>
@@ -106,7 +109,7 @@
     </section>
 
     <!-- 5 · SEGURANÇA -->
-    <section class="step station" data-x="9450" data-y="-240" data-rotate="-2" data-scale="1.15"
+    <section class="step station carrier-checks" data-x="9450" data-y="-240" data-rotate="-2" data-scale="1.15"
              data-notes="Segurança (apoio às perguntas). Pontos: Cognito invite-only (cadastro público desabilitado — login na UI é o slice em andamento, não prometer como pronto); buyer sem token = 401 e nenhuma tarefa criada; teto insuficiente bloqueia ANTES da assinatura (repetir 0,05→0,03); nenhuma chave no frontend; hook gitleaks em todo push; seller público para clientes x402 sem login Cognito, como manda o enunciado.">
       <p class="kicker">Confiança</p>
       <h2>Fail-closed <em>por desenho</em>.</h2>
