@@ -1,8 +1,11 @@
-// Per-turn outcome rendering (Plan 30 §2.2): read-only. Commits and blocked
-// entries render verbatim; this view computes no price, shipping, discount,
-// or spend value anywhere (ADR 0001).
+// Per-turn outcome rendering (Plan 30 §2.2, Plan 54 P1-1 slice C):
+// read-only. Assistant text and clarification go through the safe
+// markdown renderer; commits and blocked entries render verbatim as
+// chips/rows. This view computes no price, shipping, discount, or
+// spend value anywhere (ADR 0001).
 
 import type { BlockedEntry, ChatResponse, OrderCommitView } from "../types";
+import AgentMarkdown from "./AgentMarkdown";
 
 function stringifyValue(value: unknown): string {
   if (typeof value === "string") {
@@ -24,7 +27,7 @@ function BlockedRow({ entry }: { entry: BlockedEntry }) {
     typeof remaining === "number";
   if (canonical) {
     return (
-      <li>
+      <li className="blocked-row">
         <span>blocked: {blocked}</span>{" "}
         <span>tool: {tool}</span>{" "}
         <span>required: {String(required)}</span>{" "}
@@ -34,7 +37,7 @@ function BlockedRow({ entry }: { entry: BlockedEntry }) {
   }
   // Unknown shape: render every key/value verbatim, never hide an entry.
   return (
-    <li>
+    <li className="blocked-row">
       {Object.entries(entry).map(([key, value]) => (
         <div key={key}>
           {key}: {stringifyValue(value)}
@@ -49,11 +52,11 @@ function CommitList({ commits }: { commits: OrderCommitView[] }) {
     return null;
   }
   return (
-    <ul>
+    <ul className="commit-list">
       {commits.map((commit, index) => (
         <li
           key={`${commit.store}-${commit.product_id}-${index}`}
-          style={{ border: "1px solid #ccc", padding: 8, marginTop: 6 }}
+          className="commit-chip"
         >
           <div>Loja: {commit.store}</div>
           <div>Produto: {commit.product_id}</div>
@@ -83,33 +86,34 @@ export default function TurnOutcomeView({ response }: { response: ChatResponse }
       ? outcome.clarification
       : null;
 
+  const showClarification =
+    response.status === "clarification" && clarification !== null;
+  const mainText = showClarification ? null : text;
+
   return (
     <div>
-      {response.status === "clarification" ? (
-        clarification !== null ? (
-          <p>
-            <strong>Esclarecimento:</strong> {clarification}
-          </p>
-        ) : text !== null ? (
-          <p>{text}</p>
-        ) : null
-      ) : text !== null ? (
-        <p>{text}</p>
+      {showClarification ? (
+        <div className="clarification-callout">
+          <strong>Esclarecimento:</strong>{" "}
+          <AgentMarkdown content={clarification} />
+        </div>
+      ) : mainText !== null ? (
+        <AgentMarkdown content={mainText} />
       ) : null}
       {response.status === "cancelled" ? (
         <p>
-          <span>Cancelada</span>
+          <span className="status-badge">Cancelada</span>
         </p>
       ) : null}
       <CommitList commits={commits} />
       {blocked.length > 0 ? (
-        <ul>
+        <ul className="blocked-list">
           {blocked.map((entry, index) => (
             <BlockedRow key={index} entry={entry} />
           ))}
         </ul>
       ) : null}
-      <small style={{ fontFamily: "monospace" }}>{response.task_id}</small>
+      <small className="task-id">{response.task_id}</small>
     </div>
   );
 }
