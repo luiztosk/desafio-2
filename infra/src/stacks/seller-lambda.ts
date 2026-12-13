@@ -50,15 +50,9 @@ export class SellerLambdaStack extends Stack {
       },
     });
 
-    // Lib 2.279.0 rejects AWS_REGION as a manual Lambda env
-    // (reserved-key throw in addEnvironment); the D7-pinned
-    // Stack-region intrinsic is rendered via Cfn property
-    // override instead — template-identical (synth warning only).
-    (this.lambdaFunction.node.defaultChild as lambda.CfnFunction)
-      .addPropertyOverride(
-        'Environment.Variables.AWS_REGION',
-        Stack.of(this).region,
-      );
+    // Lambda runtime injects AWS_REGION and other reserved variables
+    // itself; reserved keys must never be set in template env —
+    // CreateFunction rejects them (live CREATE_FAILED, 2026-12-13).
 
     // Catalog read path (Plan 34): identical literals/grants to
     // SellerApiStack. fromTableName creates no table resource here.

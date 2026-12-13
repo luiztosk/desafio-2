@@ -904,3 +904,76 @@ even though no answer is blocking.
   a wildcard would be fake wiring (D6/R9). Alternative: pin `*` now —
   rejected; the origin pick is Plan 48 §3.2.3's `[HUMAN]` decision,
   owned by the slice that deploys the web origin.
+
+## 8. Follow-up fix (2026-12-13) — reserved `AWS_REGION` env rejected by Lambda
+
+> **Status: fix slice `slice/lambda-region-fix`; specifier CONFIRM
+> under coordinator deploy authorization (same pre-approved pattern
+> as the header); no `.feature` delta, no new ACC id. No deploy from
+> the fix session — the coordinator redeploys on top of the rolled-
+> back stacks post-merge. This section supersedes the D7 Lambda env
+> sets below for the `AWS_REGION` line only; all other D7 pins stand.**
+
+**Live failure.** The coordinator's post-merge deploy (2026-12-13)
+failed at `SellerLambdaStack` `CREATE_FAILED`: Lambda's
+CreateFunction rejected the function environment with the reserved
+key `AWS_REGION`. `BuyerLambdaStack` carries the identical shape and
+would fail identically. The stack auto-rolled-back
+(`ROLLBACK_COMPLETE`); foundations are untouched and there must be
+**no destroy anywhere** — the redeploy stacks on top.
+
+**Root cause.** The Plan 52 loop-1 code in both stacks rendered
+`AWS_REGION` into the template via
+`(lambdaFunction.node.defaultChild as CfnFunction)
+.addPropertyOverride('Environment.Variables.AWS_REGION',
+Stack.of(this).region)`, deliberately bypassing aws-cdk-lib
+2.279.0's reserved-key throw in `addEnvironment` so the synthesized
+template matched D7's pinned env sets ("template-identical"). The
+override worked exactly as written — principal's pre-fix gated
+synth (9 templates) proved both deployed templates carried
+`"AWS_REGION": {"Ref": "AWS::Region"}` inside
+`AWS::Lambda::Function` `Environment.Variables` — and Jest *pinned*
+that presence (exact 6-key seller / 8-key buyer sets plus
+`AWS::Region` intrinsic assertions), so the synth assertions did
+not miss the key; they encoded the wrong D7 assumption that
+explicit `AWS_REGION` "parity" with Fargate is harmless. CDK's guard
+exists precisely because Lambda rejects reserved keys server-side:
+synth/template parity was proven, service validity was not.
+
+**Fix (scope-locked to the two stacks + their test).** The Cfn
+override block and its comment are deleted from both
+`infra/src/stacks/{seller,buyer}-lambda.ts` (not repaired — there is
+no valid form of setting a reserved key); the Lambda runtime
+injects `AWS_REGION` itself, so app/entrypoint reads
+(`os.environ["AWS_REGION"]`, boto3 default resolution) are
+behavior-neutral. Lambda env sets are now seller 5 keys and buyer
+7 keys (the D7 sets minus `AWS_REGION`); the Fargate stacks keep
+`AWS_REGION` (unreserved on ECS) and are untouched.
+`infra/test/lambda-stacks.test.ts` drops the two `AWS::Region`
+intrinsic assertions and adds, per stack, an assertion over the
+**synthesized template JSON** that no `AWS::Lambda::Function`
+`Environment.Variables` key belongs to the pinned 22-key reserved
+set (AWS docs "Defined runtime environment variables" reserved list
+plus legacy `AWS_SECURITY_TOKEN`; documented-unreserved `PATH` /
+`LD_LIBRARY_PATH` / `PYTHONPATH` / `AWS_XRAY_*` excluded).
+
+**Gate evidence (principal re-run, 2026-12-13).** Infra tests
+`npm test --prefix infra`: `tests 66 / pass 66 / fail 0` (64
+baseline + 2 reserved-key tests), exit 0. Gated synth
+`LAMBDA_HOSTING=1 CDK_OUTDIR=cdk.out-lambda npm run synth --prefix
+infra`: exit 0, 9 templates; post-fix template extraction shows
+`AWS_REGION in env: False` for both functions (seller keys:
+`CDP_CREDENTIALS_SECRET_ARN`, `DYNAMODB_COUPONS_TABLE`,
+`DYNAMODB_PRODUCT_CATALOG_TABLE`, `SELLER_ADDRESS_SECRET_ARN`,
+`SELLER_CATALOG_BACKEND`; buyer keys:
+`COGNITO_USER_POOL_CLIENT_ID`, `COGNITO_USER_POOL_ID`,
+`DYNAMODB_TASK_LEDGER_TABLE`, `LEDGER_BACKEND`,
+`SELLER_ADDRESS_SECRET_ARN`, `SELLER_API_URL`, `X402_KMS_KEY_ID`)
+and `grep -c '"AWS_REGION"'` = 0 on both Lambda templates. Python
+gates after removing generated trees and `apps/web/node_modules`
+(Plan 45 loop-1 / §3 step-6 sequencing — with the web
+`node_modules` present the duplication gate reads the build
+artifacts and fails spuriously): `./scripts/gates/check.sh` exit 0
+(`PASS test / lint / complexity / deps / duplication / mutation`).
+Independent QA verdict (author ≠ reviewer) is recorded on the fix
+PR; merge/deploy remain coordinator-owned, never from this session.
