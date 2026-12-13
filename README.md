@@ -32,65 +32,184 @@ gate-script snippets: [`.kilo/README.md`](.kilo/README.md).
 ```
 apps/
   seller-api/   # FastAPI: 3 paid x402 routes + GET /offers (free)
-  buyer-api/    # FastAPI: Cognito, Strands agent, BudgetGuard, KMS signer
+  buyer-api/    # FastAPI: Cognito auth, Strands agent, BudgetGuard, KMS signer
   web/          # Vite + React: chat, Cognito login, Advanced options
 infra/          # AWS CDK (TypeScript) — manual deploy only
+  runtime/      # production entrypoints + Dockerfiles (seller-api, buyer-api)
+  local/        # LOCAL-ONLY Docker stack + shims (alternative, see below)
 benchmarks/     # unified run_case, profile runner, deterministic evaluator
 packages/
   shared-python/# OrderCommit, InvocationState, oracle, ledger, profiles, cases
   sim-data/     # stores, catalog, coupons, postal code (CEP)→distance (fictitious)
-tests/          # e2e (401 without token, 202 with invite, x402 flow)
+tests/          # e2e bindings (401 without token, chat/settings, x402 flow)
 docs/           # plans, adr, references
 scripts/lock.sh # regenerates lock files (Python + Node)
 ```
 
 ---
 
-## First clone and test (grader may follow this flow)
+## Run locally — host-native (primary flow)
+
+The primary local flow runs the **same ASGI apps and entrypoints that are
+deployed to AWS**, directly on the host with `uv`/`uvicorn` — no Docker
+required. The production container images serve these same entrypoints
+(on container port 8080); locally you pick the host port.
+
+| Service | Host command (entrypoint) | Host port | Deployed form |
+|---|---|---:|---|
+| Seller | `uv run uvicorn seller_api.main:app --port 4021` | 4021 | `infra/runtime/seller-api/app.py` (`app:app`, port 8080) |
+| Buyer (production composition) | `uv run uvicorn app:app --app-dir infra/runtime/buyer-api --port 8000` | 8000 | same entrypoint, port 8080 |
+| Buyer (local shim, optional) | `uv run uvicorn buyer_app:app --app-dir infra/local --port 8000` | 8000 | LOCAL-ONLY, never deployed |
+| Web | `npm run dev --prefix apps/web` | 5173 | `apps/web/dist` on S3 + CloudFront |
+
+### 0. Clone and sync
+
+Prerequisites: Python ≥ 3.13, [`uv`](https://docs.astral.sh/uv/), Node/npm.
 
 ```bash
 git clone <repo>
 cd desafio-2
-
-# 1. Python environment
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
-
-# 2. Environment variables (no secrets)
-cp .env.example .env
-# edit .env with region, user pool, etc.
-
-# 3. Infra (CDK, manual deploy — CI/CD does not deploy)
-cd infra
-npm install
-npx cdk bootstrap        # once per account/region
-npx cdk deploy --all     # manual, from the terminal
-cd ..
-
-# 4. Cognito: invite for the grader (no public signup)
-python scripts/bootstrap_cognito.py --email grader@example.com
-# prints an invite link/token
-
-# 5. Smoke test
-python scripts/smoke_test.py
-# (a) POST /tasks without token -> 401
-# (b) POST /tasks with token  -> 202
-# (c) GET /offers           -> 3 routes with prices
-
-# 6. Benchmarks (requires AWS credentials + Strands model)
-python -m benchmarks.run
+uv sync
 ```
 
-> **Do not deploy via CI/CD.** GitHub Actions may run `lint`, `test`, `build`, `cdk synth`, but **not** `cdk deploy`. Deployment is always manual from the terminal (§D.2 of plan 05).
+The repo root is a **uv workspace** (`package = false` in `pyproject.toml`;
+members: `packages/shared-python`, `packages/sim-data`, `apps/seller-api`,
+`apps/buyer-api`). `uv sync` installs the whole workspace into the root
+environment — run everything with `uv run …`. Do **not** use a `venv` +
+`pip install -e .` flow: the root project is not a distributable package.
+
+```bash
+cp .env.example .env   # names only; fill in a LOCAL copy, never commit values
+```
+
+A `.env` file is only needed for the AWS/live flows below. The host smoke in
+this section runs with the secret env names **unset**
+(`CDP_API_KEY_ID`, `CDP_API_KEY_SECRET`, `BUYER_PRIVATE_KEY`, `FACILITATOR_URL`)
+and sends **unsigned requests only** — never signed/live facilitator calls.
+
+### 1. Seller (terminal 1)
+
+```bash
+uv run uvicorn seller_api.main:app --port 4021
+```
+
+This is the module-level production app: production facilitator selection
+(`FACILITATOR_URL`, or the CDP facilitator when **both** `CDP_API_KEY_ID` and
+`CDP_API_KEY_SECRET` are set — exactly one set fails closed) and the sim-data
+catalog default (`SELLER_CATALOG_BACKEND` unset ⇒ `simdata`;
+`SELLER_ADDRESS` unset ⇒ the zero address in `/offers` output). The deployed
+image serves the identical object via `infra/runtime/seller-api/app.py`;
+host-side that equivalent also works and was verified:
+`uv run uvicorn app:app --app-dir infra/runtime/seller-api --port 4021`.
+
+Smoke (unsigned; the facilitator is never contacted on these paths):
+
+```bash
+curl -s http://localhost:4021/offers
+# expect HTTP 200: the 3 paid routes (0.01 / 0.03 / 0.02 USDC), currency USDC,
+# network eip155:84532, and a "seller" pin (zero address unless SELLER_ADDRESS set)
+
+curl -si "http://localhost:4021/agregador/cupons?limit=20" | head -n 20
+# expect HTTP 402 + PAYMENT-REQUIRED header; body x402Version 2, accepts[0].amount "10000"
+```
+
+### 2. Buyer — production composition (terminal 2)
+
+```bash
+AWS_REGION=us-east-1 \
+COGNITO_USER_POOL_ID=dummy-pool \
+COGNITO_USER_POOL_CLIENT_ID=dummy-client \
+SELLER_API_URL=http://localhost:4021 \
+uv run uvicorn app:app --app-dir infra/runtime/buyer-api --port 8000
+```
+
+`infra/runtime/buyer-api/app.py` is the deployed composition root: real
+Cognito JWKS verification (`iss`/`aud`-pinned RS256 via PyJWT) plus the
+Strands turn runner with paid tools. Honest local boundary:
+
+- **Unauthenticated smoke needs no secrets.** With `LEDGER_BACKEND` unset the
+  ledger resolves to the in-memory implementation, and the `COGNITO_*` /
+  `SELLER_API_URL` envs above are only read after authentication / at
+  paid-tool construction time — dummy values suffice for the checks below.
+  Send **no** `Authorization` header: any Bearer token on this composition
+  triggers JWKS verification against the configured pool (a network call),
+  which belongs to a credentialed run, not this smoke.
+- **Env flips for a credentialed local run:** real `AWS_REGION` +
+  `COGNITO_USER_POOL_ID` + `COGNITO_USER_POOL_CLIENT_ID` and a real Cognito
+  Bearer token (JWKS happy path); `LEDGER_BACKEND=dynamo` +
+  `DYNAMODB_TASK_LEDGER_TABLE` (plus `AWS_REGION`, and
+  `DYNAMODB_ENDPOINT_URL` only for a local DynamoDB) selects the Dynamo
+  ledger; `SELLER_API_URL` points the paid tools at the real seller;
+  `X402_KMS_KEY_ID` / `SELLER_ADDRESS` feed the production signer.
+  The authenticated happy path additionally needs a live LLM turn — it is
+  deliberately **not** claimed by this host smoke.
+
+```bash
+curl -si -X POST http://localhost:8000/chat -H 'Content-Type: application/json' \
+  -d '{"message":"hello"}' | head -n 5
+# expect HTTP 401 {"detail":"Missing bearer token"} (auth fails closed)
+
+curl -s -o /dev/null -w '%{http_code}\n' -X PUT http://localhost:8000/settings \
+  -H 'Content-Type: application/json' -d '{}'
+# expect: 401
+
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/chat
+# expect: 405 — the production ALB health-check probe (routing layer live)
+```
+
+#### Buyer local-shim variant (host-side, optional)
+
+For a dummy-token chat/settings round-trip without Cognito or an LLM, run the
+LOCAL-ONLY shim (`infra/local/buyer_app.py`, the same shim the Docker stack
+uses) on the host instead of the production composition:
+
+```bash
+uv run uvicorn buyer_app:app --app-dir infra/local --port 8000
+# LEDGER_BACKEND unset ⇒ in-memory ledger/stores (per-process only)
+```
+
+```bash
+curl -s -X POST http://localhost:8000/chat -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer local-token' -d '{"message":"hello"}'
+# expect HTTP 200, outcome.text "local smoke: deterministic turn complete"
+
+curl -s -X PUT http://localhost:8000/settings -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer local-token' \
+  -d '{"postal_code":"01310-000","per_turn_spending_usdc":0.05}'
+# expect HTTP 200 with the echoed settings
+```
+
+This variant accepts any non-empty Bearer token and never calls an LLM,
+Cognito, or a facilitator. It is a local smoke shim only — never production.
+
+### 3. Web (terminal 3)
+
+```bash
+npm ci --prefix apps/web          # lockfile is tracked; reproducible install
+npm run dev --prefix apps/web     # http://localhost:5173
+npm run build --prefix apps/web   # production build -> apps/web/dist (deployed via WebStack)
+```
+
+In dev (and preview), Vite proxies `/buyer-api/*` to
+`VITE_BUYER_API_TARGET` (default `http://localhost:8000`, prefix stripped, so
+the buyer receives `/chat` and `/settings`) — with the host buyer on port
+8000 this needs no extra env. Verified through the proxy:
+`POST http://localhost:5173/buyer-api/chat` without a token → 401, and with
+`Bearer local-token` against the local-shim buyer → 200.
+
+Stop the three terminals (Ctrl+C) when done.
 
 ---
 
-## Run locally (Docker, LOCAL-ONLY)
+## Alternative: Docker local stack (rehearsal)
 
-The local stack under `infra/local/` boots DynamoDB Local, the seller API,
-the buyer API, and the web dev server with dummy local credentials and
-in-process fakes (no Sepolia money movement, no LLM):
+The stack under `infra/local/` (Plan 36) remains available as a clearly
+labeled **rehearsal** alternative: it additionally boots DynamoDB Local,
+creates/seeds the four tables, and wires all services in one Compose file.
+It is **not** the deployed composition — its seller facilitator is faked
+in-process by `infra/local/seller_app.py`, its buyer uses the fake-verifier /
+deterministic-runner shim above, and all credentials are dummy local values
+(no Sepolia money movement, no LLM):
 
 ```bash
 docker compose -f infra/local/docker-compose.yml up -d dynamodb-local seller-api buyer-api web
@@ -98,10 +217,50 @@ docker compose -f infra/local/docker-compose.yml run --rm init   # create tables
 docker compose -f infra/local/docker-compose.yml down            # teardown
 ```
 
-Then run the Plan 36 D8 curl smoke (`docs/plans/36-local-stack.md`):
-offers on `localhost:8001`, unpaid 402, locally-faked paid resource, buyer
-chat/settings with `Bearer local-token` on `localhost:8000`, web on
-`localhost:5173`.
+Then run the Plan 36 D8 curl smoke (`docs/plans/36-local-stack.md`): offers on
+`localhost:8001`, unpaid 402, locally-faked paid resource, buyer chat/settings
+with `Bearer local-token` on `localhost:8000`, web on `localhost:5173`.
+
+Prefer the host-native flow above for day-to-day work; reach for this stack
+when you specifically need the DynamoDB-backed rehearsal.
+
+---
+
+## Deploy to AWS (manual only — not executed by this flow)
+
+Deployment is always **manual from the terminal; never CI/CD** (Plan 05 §D.2).
+GitHub Actions may run `lint`, `test`, `build`, `cdk synth`, but **not**
+`cdk deploy`. The steps below are the operator runbook (Plans 45/48);
+synth-level verification is pinned there — an actual deploy was **not**
+executed as part of verifying this README.
+
+```bash
+# 0. Build the web app FIRST (dist/ must exist before infra test/synth):
+npm ci --prefix apps/web && npm run build --prefix apps/web
+
+# 1. Infra deps (exact pins, incl. aws-cdk CLI 2.1150.0) + Docker running
+#    (synth builds the production container images via fromAsset):
+npm install --prefix infra
+
+# 2. Synth — run the pinned CLI from infra/ (cdk.json discovery is cwd-based):
+(cd infra && npx cdk synth)
+# legacy equivalent, same templates:
+npm run synth --prefix infra
+
+# 3. Bootstrap once per account/region, then populate secrets operator-side
+#    (challenge2/seller-address is required before any API task starts;
+#     challenge2/cdp-credentials holds JSON fields CDP_API_KEY_ID /
+#     CDP_API_KEY_SECRET — values come from your password manager, never the repo):
+(cd infra && npx cdk bootstrap)
+
+# 4. Manual deploy (pinned local-bin CLI; review `cdk diff` first):
+npm run deploy --prefix infra    # = cdk deploy --all
+```
+
+Cognito users are created **outside CDK** by the operator (admin-create only;
+no signup) once the pool/client exist — read their IDs from the stack
+outputs. There is no bootstrap script in this repo; passwords never enter
+the repo or the synthesized templates.
 
 ---
 
@@ -133,25 +292,24 @@ The spend cap comes from DynamoDB (`task-ledger`, by `task_id`) — never from `
 
 ## Technical delivery (evidence required by the challenge)
 
-1. **Environment:** clonable repository, `.env.example`, manual `cdk deploy --all` instructions.
+1. **Environment:** clonable repository, `.env.example`, manual deploy instructions (above).
 2. **x402 integration:** 3 paid routes returning 402 with `accepts`; buyer pays on Base Sepolia.
-3. **Access test:** `POST /tasks` without token → 401; with Cognito invite → 202.
+3. **Access test:** `POST /chat` without token → 401; with a valid Cognito Bearer token → 200 turn outcome.
 4. **Wallet and budget:** `BudgetGuard` blocks paid calls when the cap runs out; ledger is atomic (`ConditionExpression`).
-5. **Economic viability:** `docs/plans/06-economic-viability.md` (seller/buyer cost table at two monthly volumes).
+5. **Economic viability:** pending `docs/plans/06-economic-viability.md` (seller/buyer cost table at two monthly volumes; see the doc map in `docs/README.md`).
 
 ---
 
 ## Tests
 
 ```bash
-# Shared packages (schemas, oracle, ledger)
-cd packages/shared-python && pytest
+uv sync
 
-# Benchmark (requires credentialed Strands model)
-python -m benchmarks.run   # writes benchmarks/results.json
+# Seller tests (example; same uv run form for the other packages)
+uv run pytest apps/seller-api/tests/test_402_response.py -q
 
-# Smoke test against the deployed stack
-python scripts/smoke_test.py
+# Benchmark (requires AWS credentials + Strands model)
+uv run python -m benchmarks.run   # writes benchmarks/results.json
 ```
 
 ---
