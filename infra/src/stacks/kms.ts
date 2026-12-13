@@ -44,16 +44,14 @@ export class KmsStack extends Stack {
     });
 
     // Strands BedrockModel streams via ConverseStream ->
-    // bedrock:InvokeModelWithResponseStream only. Live PR #58 evidence
-    // proves CRIS evaluates the account-scoped inference-profile ARN
-    // for this invocation (the denial named it despite the system-form
-    // grant), so the `aws`-account profile ARN is a proven-dead grant
-    // for this path and is removed; the foundation-model ARN is
-    // retained because the PR #57 error shift proved IAM passes for
-    // that form and CRIS routing may evaluate the underlying model --
-    // both exact ARNs only, no wildcards. Granted on the role-defining
-    // stack so BOTH the Fargate task role and the Lambda execution
-    // role (same role object) are covered.
+    // bedrock:InvokeModelWithResponseStream only. CRIS destination-region
+    // evaluation + the 2026-12-13 live AccessDenied on the us-east-2
+    // foundation-model ARN prove the destination ARNs are required, so
+    // the two section 7 exact ARNs are kept and the two exact destination
+    // foundation-model ARNs (us-east-2, us-west-2) are added -- no
+    // wildcards. Granted on the role-defining stack so BOTH the Fargate
+    // task role and the Lambda execution role (same role object) are
+    // covered.
     this.buyerPaymentRole.addToPolicy(
       new PolicyStatement({
         actions: ['bedrock:InvokeModelWithResponseStream'],
@@ -69,6 +67,20 @@ export class KmsStack extends Stack {
             resource: 'inference-profile',
             resourceName: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
             account: Stack.of(this).account,
+          }),
+          Stack.of(this).formatArn({
+            service: 'bedrock',
+            resource: 'foundation-model',
+            resourceName: 'anthropic.claude-haiku-4-5-20251001-v1:0',
+            account: '',
+            region: 'us-east-2',
+          }),
+          Stack.of(this).formatArn({
+            service: 'bedrock',
+            resource: 'foundation-model',
+            resourceName: 'anthropic.claude-haiku-4-5-20251001-v1:0',
+            account: '',
+            region: 'us-west-2',
           }),
         ],
       }),
