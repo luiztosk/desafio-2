@@ -45,7 +45,7 @@ export default function AuthScreen(props: AuthScreenProps) {
   const formDisabled = props.submitting || props.authNotConfigured;
 
   return (
-    <section aria-label="Entrar" style={{ maxWidth: 360 }}>
+    <section aria-label="Entrar" className="auth-screen">
       <h2>{props.mode === "signIn" ? "Entrar" : "Definir nova senha"}</h2>
 
       {props.error !== null ? <p role="alert">{props.error}</p> : null}
@@ -55,7 +55,7 @@ export default function AuthScreen(props: AuthScreenProps) {
 
       {props.mode === "signIn" ? (
         <form onSubmit={handleSignIn}>
-          <div style={{ marginBottom: 12 }}>
+          <div className="field">
             <label htmlFor="sign-in-email">E-mail</label>{" "}
             <input
               id="sign-in-email"
@@ -66,7 +66,7 @@ export default function AuthScreen(props: AuthScreenProps) {
               disabled={formDisabled}
             />
           </div>
-          <div style={{ marginBottom: 12 }}>
+          <div className="field">
             <label htmlFor="sign-in-password">Senha</label>{" "}
             <input
               id="sign-in-password"
@@ -77,13 +77,13 @@ export default function AuthScreen(props: AuthScreenProps) {
               disabled={formDisabled}
             />
           </div>
-          <button type="submit" disabled={formDisabled}>
+          <button type="submit" className="btn-primary" disabled={formDisabled}>
             Entrar
           </button>
         </form>
       ) : (
         <form onSubmit={handleNewPassword}>
-          <div style={{ marginBottom: 12 }}>
+          <div className="field">
             <label htmlFor="new-password">Nova senha</label>{" "}
             <input
               id="new-password"
@@ -94,14 +94,14 @@ export default function AuthScreen(props: AuthScreenProps) {
               disabled={formDisabled}
             />
           </div>
-          <button type="submit" disabled={formDisabled}>
+          <button type="submit" className="btn-primary" disabled={formDisabled}>
             Confirmar nova senha
           </button>
         </form>
       )}
 
       {import.meta.env.DEV && props.devTokenEnabled ? (
-        <div style={{ marginTop: 24, borderTop: "1px solid #ddd", paddingTop: 12 }}>
+        <div className="field dev-token-block">
           <label htmlFor="dev-token">Token de desenvolvimento (somente local)</label>{" "}
           <input
             id="dev-token"
@@ -113,6 +113,7 @@ export default function AuthScreen(props: AuthScreenProps) {
           />{" "}
           <button
             type="button"
+            className="btn-secondary"
             onClick={() => props.onDevToken(devToken.trim())}
             disabled={props.submitting || devToken.trim() === ""}
           >

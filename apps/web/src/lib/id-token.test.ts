@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   decodeIdTokenClaims,
+  emailFromClaims,
   hasAdminGroup,
 } from "./id-token";
 
@@ -53,5 +54,40 @@ describe("decodeIdTokenClaims + hasAdminGroup", () => {
     expect(decodeIdTokenClaims(`${base64url("{}")}.${base64url("not json")}.sig`)).toBeNull();
     expect(decodeIdTokenClaims(makeToken("just-a-string"))).toBeNull();
     expect(decodeIdTokenClaims(makeToken([1, 2, 3]))).toBeNull();
+  });
+});
+
+describe("emailFromClaims", () => {
+  it("returns the email claim when it is a non-empty string", () => {
+    const claims = decodeIdTokenClaims(
+      makeToken({ email: "user@example.com" }),
+    );
+    expect(emailFromClaims(claims)).toBe("user@example.com");
+  });
+
+  it("trims surrounding whitespace from the email claim", () => {
+    expect(emailFromClaims({ email: "  user@example.com  " })).toBe(
+      "user@example.com",
+    );
+  });
+
+  it("returns null when the email claim is missing", () => {
+    expect(emailFromClaims(decodeIdTokenClaims(makeToken({ sub: "1" })))).toBeNull();
+    expect(emailFromClaims({})).toBeNull();
+  });
+
+  it("returns null for a non-string email claim", () => {
+    expect(emailFromClaims({ email: 42 })).toBeNull();
+    expect(emailFromClaims({ email: null })).toBeNull();
+    expect(emailFromClaims({ email: ["user@example.com"] })).toBeNull();
+  });
+
+  it("returns null for empty or whitespace-only email claims", () => {
+    expect(emailFromClaims({ email: "" })).toBeNull();
+    expect(emailFromClaims({ email: "   " })).toBeNull();
+  });
+
+  it("returns null for null claims without throwing", () => {
+    expect(emailFromClaims(null)).toBeNull();
   });
 });

@@ -69,13 +69,9 @@ export default function AdminInvitePanel(props: AdminInvitePanelProps) {
   };
 
   return (
-    <section
-      aria-label="Convidar usuário"
-      style={{ flex: "1 1 280px", minWidth: 260 }}
-    >
-      <h2>Convidar usuário</h2>
+    <>
       <form onSubmit={handleSubmit}>
-        <div style={{ marginBottom: 12 }}>
+        <div className="field">
           <label htmlFor="invite-email">E-mail</label>{" "}
           <input
             id="invite-email"
@@ -86,7 +82,7 @@ export default function AdminInvitePanel(props: AdminInvitePanelProps) {
             disabled={submitting}
           />
         </div>
-        <div style={{ marginBottom: 12 }}>
+        <div className="field">
           <label htmlFor="invite-admin">
             <input
               id="invite-admin"
@@ -100,6 +96,7 @@ export default function AdminInvitePanel(props: AdminInvitePanelProps) {
         </div>
         <button
           type="submit"
+          className="btn-primary"
           disabled={submitting || email.trim() === ""}
         >
           Enviar convite
@@ -112,6 +109,6 @@ export default function AdminInvitePanel(props: AdminInvitePanelProps) {
           </p>
         ) : null}
       </div>
-    </section>
+    </>
   );
 }

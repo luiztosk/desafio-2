@@ -10,6 +10,8 @@ import { createConversation, newId } from "./components/ChatPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import AuthScreen from "./components/AuthScreen";
 import AdminInvitePanel from "./components/AdminInvitePanel";
+import CollapsiblePanel from "./components/CollapsiblePanel";
+import AccountPanel from "./components/AccountPanel";
 import { ApiError, sendChatMessage } from "./apiClient";
 import type { ChatRequest } from "./types";
 import { appConfig } from "./lib/app-config";
@@ -21,7 +23,7 @@ import {
   signOutUser,
 } from "./lib/auth";
 import type { SignInRoute } from "./lib/auth-steps";
-import { decodeIdTokenClaims, hasAdminGroup } from "./lib/id-token";
+import { decodeIdTokenClaims, emailFromClaims, hasAdminGroup } from "./lib/id-token";
 
 // Configure once at boot. Memory-only (§D3): configure-time cleanup of
 // Amplify's persisted keys; the app itself never restores a session at
@@ -97,18 +99,11 @@ function truncateLabel(text: string): string {
   return trimmed.length > 40 ? `${trimmed.slice(0, 40)}…` : trimmed;
 }
 
-const pageStyle = {
-  fontFamily: "system-ui,sans-serif",
-  padding: 24,
-  display: "flex",
-  flexDirection: "column",
-  gap: 16,
-} as const;
-
 export default function App() {
   const [authView, setAuthView] = useState<AuthView>("signIn");
   const [idToken, setIdToken] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [tokenEpoch, setTokenEpoch] = useState(0);
@@ -130,7 +125,9 @@ export default function App() {
   // same-account refresh (resolveToken) does not.
   const setHeldToken = (tokenValue: string | null) => {
     setIdToken(tokenValue);
-    setIsAdmin(hasAdminGroup(decodeIdTokenClaims(tokenValue ?? "")));
+    const claims = decodeIdTokenClaims(tokenValue ?? "");
+    setIsAdmin(hasAdminGroup(claims));
+    setAccountEmail(emailFromClaims(claims));
   };
 
   // Applies a freshly signed-in token: admin flag comes from the
@@ -366,48 +363,53 @@ export default function App() {
 
   if (authView !== "authenticated") {
     return (
-      <div style={pageStyle}>
-        <header>
-          <h1>desafio-2 — Agente x402</h1>
-        </header>
-        <AuthScreen
-          mode={authView}
-          submitting={authSubmitting}
-          error={authError}
-          authNotConfigured={!appConfig.configured && !import.meta.env.DEV}
-          devTokenEnabled={devTokenEnabled}
-          onSignIn={handleSignIn}
-          onConfirmNewPassword={handleConfirmNewPassword}
-          onDevToken={handleDevToken}
-        />
+      <div className="auth-shell">
+        <div className="auth-card">
+          <h1 className="app-title">desafio-2 — Agente x402</h1>
+          <AuthScreen
+            mode={authView}
+            submitting={authSubmitting}
+            error={authError}
+            authNotConfigured={!appConfig.configured && !import.meta.env.DEV}
+            devTokenEnabled={devTokenEnabled}
+            onSignIn={handleSignIn}
+            onConfirmNewPassword={handleConfirmNewPassword}
+            onDevToken={handleDevToken}
+          />
+        </div>
       </div>
     );
   }
 
   return (
-    <div style={pageStyle}>
-      <header>
-        <h1>desafio-2 — Agente x402</h1>
-        <button type="button" onClick={handleSignOut}>
-          Sair
-        </button>
+    <div className="app-shell">
+      <header className="app-header">
+        <h1 className="app-title">desafio-2 — Agente x402</h1>
       </header>
 
       {error !== null ? (
-        <div role="alert" style={{ border: "1px solid #a00", padding: 10 }}>
+        <div role="alert" className="error-banner">
           <span>{error.message} </span>
           {error.offerNewConversation ? (
-            <button type="button" onClick={handleNewConversation}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleNewConversation}
+            >
               Nova conversa
             </button>
           ) : null}{" "}
-          <button type="button" onClick={() => setError(null)}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setError(null)}
+          >
             Fechar
           </button>
         </div>
       ) : null}
 
-      <main style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+      <main className="app-main">
         <ChatPanel
           conversations={conversations}
           activeConversation={activeConversation}
@@ -417,18 +419,31 @@ export default function App() {
           onSend={handleSend}
           onRetry={handleRetry}
         />
-        <SettingsPanel
-          token={idToken ?? ""}
-          resolveToken={resolveToken}
-          resetEpoch={tokenEpoch}
-          onError={handlePanelError}
-        />
-        {isAdmin ? (
-          <AdminInvitePanel
-            token={idToken ?? ""}
-            onError={handlePanelError}
-          />
-        ) : null}
+        <div className="app-sidebar">
+          <CollapsiblePanel panelId="panel-account" title="Conta">
+            <AccountPanel
+              email={accountEmail}
+              isAdmin={isAdmin}
+              onSignOut={handleSignOut}
+            />
+          </CollapsiblePanel>
+          <CollapsiblePanel panelId="panel-settings" title="Configurações">
+            <SettingsPanel
+              token={idToken ?? ""}
+              resolveToken={resolveToken}
+              resetEpoch={tokenEpoch}
+              onError={handlePanelError}
+            />
+          </CollapsiblePanel>
+          {isAdmin ? (
+            <CollapsiblePanel panelId="panel-invites" title="Convidar usuário">
+              <AdminInvitePanel
+                token={idToken ?? ""}
+                onError={handlePanelError}
+              />
+            </CollapsiblePanel>
+          ) : null}
+        </div>
       </main>
     </div>
   );
