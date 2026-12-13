@@ -90,7 +90,24 @@ export class BuyerLambdaStack extends Stack {
     // itself; reserved keys must never be set in template env —
     // CreateFunction rejects them (live CREATE_FAILED, 2026-12-13).
 
-    this.httpApi = new apigwv2.HttpApi(this, 'HttpApi');
+    // CORS preflight: deployed API lacked Access-Control-Allow-Origin on
+    // OPTIONS; restrict to the exact web origins (no wildcard).
+    this.httpApi = new apigwv2.HttpApi(this, 'HttpApi', {
+      corsPreflight: {
+        allowOrigins: [
+          'http://desafio2-web-826373215570.s3-website-us-east-1.amazonaws.com',
+          'https://desafio2-web-826373215570.s3.amazonaws.com',
+        ],
+        allowMethods: [
+          apigwv2.CorsHttpMethod.POST,
+          apigwv2.CorsHttpMethod.PUT,
+          apigwv2.CorsHttpMethod.OPTIONS,
+        ],
+        allowHeaders: ['Authorization', 'Content-Type'],
+        exposeHeaders: [],
+        maxAge: Duration.seconds(300),
+      },
+    });
 
     const pool = props.cognitoStack.userPool;
     this.authorizer = new authorizers.HttpJwtAuthorizer(

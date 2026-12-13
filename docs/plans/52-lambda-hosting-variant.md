@@ -1147,3 +1147,66 @@ hardcoded-region literal mutant would survive; current source has no
 region literal and synth confirms the refs). Merge/deploy remain
 coordinator-owned, never from this session; the coordinator redeploys
 `KmsStack` on top post-merge — no destroy anywhere.
+
+## 11. Follow-up fix (2026-12-13) — buyer HTTP API preflight lacks CORS origins
+
+> **Status: fix slice `slice/buyer-cors`; coordinator discretion under the
+> standing deploy authorization (human reported the CORS bug live in the
+> browser, 2026-12-13); no `.feature` delta, no new ACC id. No deploy from
+> the fix session — the coordinator redeploys `BuyerLambdaStack` +
+> `BuyerApiStack` on top post-merge (no destroy).**
+
+**Live failure.** Browser `fetch` from the web origin to the deployed
+buyer API (`POST /chat`) was blocked at preflight: the HTTP API had no
+`corsPreflight` configured, so the `OPTIONS` response carried no
+`Access-Control-Allow-Origin`.
+
+**Audit (scope basis).** Both buyer HttpApis expose only
+`POST /chat`, `PUT /settings`, `POST /admin/invites` — no browser `GET`
+route exists (`GET /chat` is the ALB target-group health check, not an
+HttpApi/browser route). The web app has a single fetch site
+(`apps/web/src/apiClient.ts`, buyer base URL only, headers
+`Authorization` + `Content-Type`, no response-header reads); the browser
+never calls the seller directly, so the seller stacks get no CORS.
+
+**Fix (scope-locked).** `infra/src/stacks/buyer-lambda.ts` and
+`infra/src/stacks/buyer-api.ts` (verbatim parity, as with the JWT
+authorizer) each pass `corsPreflight` to their `HttpApi`:
+`allowOrigins` exactly
+`[http://desafio2-web-826373215570.s3-website-us-east-1.amazonaws.com,
+https://desafio2-web-826373215570.s3.amazonaws.com]` (no wildcard),
+`allowMethods [POST, PUT, OPTIONS]`, `allowHeaders [Authorization,
+Content-Type]`, `exposeHeaders []` (web code reads no response headers,
+so nothing is exposed), `maxAge Duration.seconds(300)`.
+`infra/test/lambda-stacks.test.ts` pins the synthesized
+`CorsConfiguration` by whole-object deep-equal plus a no-`"*"` check on
+both buyer templates, and asserts the seller Lambda Api carries no
+`CorsConfiguration` property and the seller Fargate stack has zero
+`ApiGatewayV2::Api` resources. Synthesized (both buyer APIs,
+byte-identical):
+`{"AllowHeaders":["Authorization","Content-Type"],"AllowMethods":["POST","PUT","OPTIONS"],"AllowOrigins":["http://desafio2-web-826373215570.s3-website-us-east-1.amazonaws.com","https://desafio2-web-826373215570.s3.amazonaws.com"],"ExposeHeaders":[],"MaxAge":300}`.
+
+**Gate evidence (2026-12-13).** Infra `npm test --prefix infra` (web-dist
+placeholder restored in-worktree for the asset synth): `tests 78 /
+pass 78 / fail 0`, exit 0 (74 baseline + 4 new). `./scripts/gates/check.sh`
+after removing generated trees (`infra/node_modules`, `infra/dist`,
+`infra/package-lock.json`, `apps/web/dist`): exit 0 (`PASS test / lint /
+complexity / deps / duplication / mutation`). Gauntlet: cleaner PASS (no
+edits; verbatim duplication is the established parity pattern, drift
+pinned by both tests against one expected const), architect PASS (no new
+import edges; literal origins correctly avoid a buyer→web coupling),
+hardender PASS (16 enumerated mutants — wildcard/dropped/extra origin,
+method/header swaps, MaxAge change/removal, exposed header, one-stack
+removal, seller CORS, credentials — all killed empirically, no test
+edits needed), QA PASS C1–C4 (author ≠ reviewer, diff + synth evidence
+only). Loop ledger: 1 (cause: first QA pass could not reproduce C4 in
+the fresh worktree — missing gitignored `apps/web/dist` placeholder →
+principal reran 78/78 + gates PASS, QA re-check C4 PASS; owner
+principal/environment, not the coder). Residuals (non-blocking): the
+pinned origins are literal legacy S3-website endpoints — if the web tier
+moves to the CloudFront domain or a custom domain, preflight breaks
+until both stacks are updated (future derivation slice); `ExposeHeaders:
+[]` synthesizes as an empty list and is accepted. Merge/deploy remain
+coordinator-owned, never from this session; the coordinator redeploys
+`BuyerLambdaStack` + `BuyerApiStack` on top post-merge — no destroy
+anywhere.
