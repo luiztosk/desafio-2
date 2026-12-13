@@ -20,6 +20,11 @@ export const RUNTIME_ASSET_EXCLUDES: string[] = [
   '**/node_modules',
   'infra/node_modules',
   'infra/cdk.out',
+  // Plan 52 (principal-adjudicated, loop 1): the gated synth writes
+  // to infra/cdk.out-lambda inside this same repo-root context;
+  // without this entry asset staging recursively copies its own
+  // tmp tree (ENAMETOOLONG). Add-only per the contract above.
+  'infra/cdk.out-lambda',
   'infra/dist',
   'mutants',
   '**/__pycache__',
