@@ -1,0 +1,96 @@
+/* apps/web/src/index.css — shadcn token bridge (Plan 72 §5.3).
+   Aliases ONLY: raw hex/oklch values live solely in
+   design/identity/tokens.css (Plan 70 Q15=A/Q16=A); this file carries
+   var() references to tokens.css semantic names and nothing else.
+   Import order: main.tsx imports this file BEFORE styles.css; styles.css
+   line 1 @imports tokens.css. Tailwind v4 emits its theme/preflight/
+   utilities in cascade layers, and this authored stylesheet is unlayered
+   (hence later/winning where specific) over the Tailwind preflight.
+   `shadcn/tailwind.css` is deliberately NOT imported: the vendored
+   primitives (button/sheet/collapsible/dropdown-menu) use none of its
+   data-variant, scroll-fade or shimmer utilities, and that file
+   carries its own raw literals — importing it would add dead CSS
+   for zero behavior.
+   Name collisions with tokens.css deck aliases (architect review
+   M-1/M-2, dist-CSS verified): tokens.css loads AFTER this bridge,
+   so its `--muted: var(--text-muted)` deck alias wins over any
+   bridge `--muted` — `--color-muted` therefore points DIRECTLY at
+   var(--surface-card) (shadcn muted = surface) and the §5.3-table
+   bridge `:root --muted` line is omitted here (tokens.css owns the
+   --muted name; this is a deliberate deviation from the §5.3 table
+   forced by the collision). `--card` collides identically-valued
+   (--card: var(--surface-card) on both sides) — benign, kept.
+   Radius: --radius-sm/--radius-md are deliberately NOT self-mapped
+   in @theme inline below — `--radius-md: var(--radius-md)` emits a
+   cyclic guaranteed-invalid definition into dist CSS (verified);
+   Tailwind's layered defaults for those keys are overridden by
+   tokens.css's later unlayered definitions (8px/12px), so
+   rounded-sm/rounded-md resolve to the Plan 70 ladder. */
+
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--surface-card);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  /* Radius: non-colliding keys mapped onto the Plan 70 ladder;
+     --radius-sm/md intentionally absent (tokens.css definitions
+     win — see header). Shadcn's derived calc scale is NOT copied
+     over our names (Plan 72 §5.3 radius collision rule). */
+  --radius-xs: var(--radius-sm);
+  --radius-lg: var(--radius-card);
+  --radius-xl: var(--radius-card);
+  --radius-2xl: var(--radius-panel);
+}
+
+:root {
+  --background: var(--surface-ground);
+  --foreground: var(--text-primary);
+  --card: var(--surface-card);
+  --card-foreground: var(--text-primary);
+  --popover: var(--surface-ground-2);
+  --popover-foreground: var(--text-primary);
+  --primary: var(--accent-brand);
+  --primary-foreground: var(--text-on-brand);
+  --secondary: var(--surface-card);
+  --secondary-foreground: var(--text-primary);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--bubble-user-surface);
+  --accent-foreground: var(--text-primary);
+  --destructive: var(--danger);
+  --border: var(--border-hairline);
+  --input: var(--border-strong);
+  --ring: var(--accent-text);
+  --sidebar: var(--surface-ground-2);
+  --sidebar-foreground: var(--text-primary);
+  --sidebar-primary: var(--accent-brand);
+  --sidebar-primary-foreground: var(--text-on-brand);
+  --sidebar-accent: var(--bubble-user-surface);
+  --sidebar-accent-foreground: var(--text-primary);
+  --sidebar-border: var(--border-hairline);
+  --sidebar-ring: var(--accent-text);
+  --radius: var(--radius-md);
+}

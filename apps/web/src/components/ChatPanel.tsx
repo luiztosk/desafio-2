@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import type { ChatResponse, SessionDetailView, TurnStatus } from "../types";
 import TurnOutcomeView from "./TurnOutcomeView";
+import { Button } from "./ui/button";
 
 export interface LocalTurn {
   id: string;
@@ -333,13 +334,13 @@ export default function ChatPanel(props: ChatPanelProps) {
     <section aria-label="Conversa" className="chat-panel">
       <div className="chat-layout">
         <nav aria-label="Conversas" className="conversation-nav">
-          <button
+          <Button
             type="button"
             className="btn-primary conversation-new-button"
             onClick={props.onNewConversation}
           >
             Nova conversa
-          </button>
+          </Button>
           <ul className="conversation-list">
             {conversations.map((conversation) => (
               <li key={conversation.id}>

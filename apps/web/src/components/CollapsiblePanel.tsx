@@ -1,9 +1,20 @@
-// Collapsible sidebar panel (Plan 58 §D2): heading + toggle owned by
-// the wrapper; children stay mounted while collapsed (the body div is
-// hidden, never unmounted), so dirty form state survives collapsing.
+// Collapsible sidebar panel (Plan 58 §D2, Plan 72 P1): Radix
+// Collapsible primitives (ui/collapsible) behind this wrapper. The
+// wrapper keeps the exact DOM/aria contract the frozen tests pin:
+// section.panel[aria-label=title], toggle button with
+// aria-expanded/aria-controls, and a body div that stays mounted
+// (hidden, never unmounted) while collapsed so dirty form state
+// survives collapsing. forceMount keeps Radix content present; the
+// wrapper-owned `hidden` prop (spread after Radix's own) mirrors the
+// authored hidden-attribute law.
 
 import { useState } from "react";
 import type { ReactNode } from "react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "./ui/collapsible";
 
 interface CollapsiblePanelProps {
   panelId: string;
@@ -21,25 +32,31 @@ export default function CollapsiblePanel({
   const [open, setOpen] = useState(defaultOpen ?? false);
 
   return (
-    <section className="panel" aria-label={title}>
-      <h2 className="panel-heading">
-        <button
-          type="button"
-          className="panel-toggle"
-          id={`${panelId}-toggle`}
-          aria-expanded={open}
-          aria-controls={`${panelId}-body`}
-          onClick={() => setOpen((prev) => !prev)}
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <section className="panel" aria-label={title}>
+        <h2 className="panel-heading">
+          <CollapsibleTrigger asChild aria-controls={`${panelId}-body`}>
+            <button
+              type="button"
+              className="panel-toggle"
+              id={`${panelId}-toggle`}
+            >
+              {title}
+              <span className="panel-chevron" aria-hidden="true">
+                ⌄
+              </span>
+            </button>
+          </CollapsibleTrigger>
+        </h2>
+        <CollapsibleContent
+          forceMount
+          id={`${panelId}-body`}
+          className="panel-body"
+          hidden={!open}
         >
-          {title}
-          <span className="panel-chevron" aria-hidden="true">
-            ⌄
-          </span>
-        </button>
-      </h2>
-      <div className="panel-body" id={`${panelId}-body`} hidden={!open}>
-        {children}
-      </div>
-    </section>
+          {children}
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   );
 }

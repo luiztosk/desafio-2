@@ -14,6 +14,7 @@ import TracePanel from "./components/TracePanel";
 import CollapsiblePanel from "./components/CollapsiblePanel";
 import AccountPanel from "./components/AccountPanel";
 import UserWidget from "./components/UserWidget";
+import { Button } from "./components/ui/button";
 import { ApiError, loadSession, loadSessions, sendChatMessage } from "./apiClient";
 import type { ChatRequest } from "./types";
 import { appConfig } from "./lib/app-config";
@@ -527,21 +528,23 @@ export default function App() {
         <div role="alert" className="error-banner">
           <span>{error.message} </span>
           {error.offerNewConversation ? (
-            <button
+            <Button
               type="button"
+              variant="secondary"
               className="btn-secondary"
               onClick={handleNewConversation}
             >
               Começar outra conversa
-            </button>
+            </Button>
           ) : null}{" "}
-          <button
+          <Button
             type="button"
+            variant="secondary"
             className="btn-secondary"
             onClick={() => setError(null)}
           >
             Fechar
-          </button>
+          </Button>
         </div>
       ) : null}
 

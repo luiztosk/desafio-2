@@ -40,7 +40,9 @@ describe("production CSP (Plan 66)", () => {
   });
 
   it("wires productionCsp() into the plugin list", () => {
-    expect(viteConfig).toContain("plugins: [react(), productionCsp()]");
+    expect(viteConfig).toContain(
+      "plugins: [react(), tailwindcss(), productionCsp()]",
+    );
   });
 
   it("inserts the meta before </head> via transformIndexHtml", () => {
