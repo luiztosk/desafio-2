@@ -716,7 +716,40 @@ acceptance: none bound (ADR 0005 item 3 — QA verdict is human review of this d
 diff: docs/plans/67-ws-streaming-research.md only (research-only; no code, no AWS calls, no features/**, no DONT-MODIFY)
 gates: N/A (research slice; verification = in-repo anchors §1 + gh api reads of Gabriel/D1 §3 + botocore/AWS-docs probes §10, dated 2026-12-14)
 loops: 0
-pending: human gate Plan 63 Q1-Q8 (Q1 check discharged §6) + new Q9 (A2 now vs fast-follow; recommend ship A poll-only first, stub emitter seam in S3) → S0 spec; Q10-Q12 fold into S5a/S5b/S5c specs only if A2 adopted
+pending: human gate answered 2026-12-14 (§12) → coordinator merges PR #87 → S0 specifier dispatch (coordinator-marshaled slice session); Q10-Q12 freeze inside S5a/S5b specs
 risks: WS-direct fails 29s integration bound (§2.2 botocore) · model progress tool-calls unsound (§2.3: silent during long tool waits, extra rounds) · B/D blocked on Python streaming runtime · headline: worker decoupling beats the cap, socket only reports it — A2 = A + hook-fed push, poll stays outcome truth
 verdict: user shape works amended — synchronous tool wait inside decoupled worker (A), WS as progress-push only via worker-native hooks (A2); Gabriel = REST SSE + AgentCore (not WS), D1 WS = partial/unused wrapper (copy bookkeeping, not execution)
 ```
+
+## 12. Human gate record (2026-12-14)
+
+Human answers received in session (verbatim): `q1 yes`, `q2 a2`,
+`q3 - q8 yes`. Recorded interpretation (**coordinator to confirm
+before merge/dispatch** — no coder starts on an unconfirmed
+reading):
+
+- **Q1 = yes**: Plan 63 option A backbone (202 + SQS-FIFO worker +
+  poll, claim-once) approved; SQS/WS SCP check discharged (§6);
+  option C remains named fallback only on contradictory
+  deploy-time evidence.
+- **Q2 = "a2"**: read as **option A2 adopted in-program** (WS push
+  joins the program now, resolving §7 Q9 toward "now", not
+  fast-follow). Plan 63 Q2's additive migration shape is retained
+  under A2 (additive `/chat/tasks` + poll endpoint, WS frame
+  schema pinned in slice spec, sync `POST /chat` untouched in
+  phase 1) — A2 is an additive layer, not a breaking cutover.
+  If the coordinator's presented Q2 numbering differed, this
+  line is the correction point before any slice spec freezes.
+- **Q3–Q8 = yes**: S0 durable session+settings stores approved
+  first; claim-once/no-auto-retry semantics; FIFO; worker numbers
+  600s/660s + 240s in-worker deadline as starting pins; failed
+  traces written; reload-abandons-pending v1 posture — each per
+  Plan 63 §10 recommendation.
+
+Not separately answered: §7 Q10–Q12. carried as recommendations
+into slice specs for freeze (Q10 worker-owned pt-BR status copy;
+Q11 connections storage decided in S5a, lean dedicated table;
+Q12 terminal pointer + poll fetch). Next gauntlet step:
+coordinator confirms §12 reading, merges PR #87, marshals S0
+specifier dispatch in its own slice session (Plan 19); S0 still
+needs its own spec→freeze→coder sequence per ADR 0005.
