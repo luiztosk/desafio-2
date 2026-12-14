@@ -62,7 +62,7 @@ def test_aggregator_happy_path(stack):
     expected_codes = [
         code
         for code, coupon in COUPON_DB.items()
-        if coupon["store"] in CATALOG["fone-xyz"]["stores"]
+        if coupon["store"] in CATALOG["fone-xyz"]["prices_by_store"]
     ]
     assert codes == expected_codes
     retry = _assert_dual_header_retry(stack)
@@ -85,7 +85,10 @@ def test_applicable_happy_path(stack):
     )
     assert result == {
         "best_coupon": "DESCONTO20",
-        "subtotal_after_discount": 170.00,
+        # Per-store (Plan 60 S2): mara price 216.53, DESCONTO20 15% ->
+        # 216.53 - round(216.53 * 0.15, 2) = 216.53 - 32.48 = 184.05
+        # (verified against the live seller, not a guessed pin).
+        "subtotal_after_discount": 184.05,
         "rules_applied": [],
     }
     retry = _assert_dual_header_retry(stack)
