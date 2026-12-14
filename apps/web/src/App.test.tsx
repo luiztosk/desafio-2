@@ -21,6 +21,7 @@ import type {
   SettingsPayload,
   SessionDetailView,
 } from "./types";
+import { installMessageScrollerTestStubs } from "./test/messageScrollerStubs";
 
 vi.mock("./apiClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./apiClient")>();
@@ -46,6 +47,8 @@ vi.mock("./lib/auth", () => ({
   confirmNewPassword: vi.fn(),
   signOutUser: vi.fn().mockResolvedValue(undefined),
 }));
+
+installMessageScrollerTestStubs();
 
 import App from "./App";
 import {
@@ -520,7 +523,7 @@ describe("App async chat polling (Plan 63 S4)", () => {
     sendMessage("quero um fone");
     await flush(0);
     await flush(1000);
-    expect(document.querySelector(".bubble-error")).not.toBeNull();
+    expect(document.querySelector('[data-slot="bubble"][data-variant="destructive"]')).not.toBeNull();
     expect(
       screen.getByText(
         "Algo deu errado ao concluir sua mensagem. Tente novamente.",
@@ -538,11 +541,11 @@ describe("App async chat polling (Plan 63 S4)", () => {
     sendMessage("quero um fone");
     await flush(0);
     await flush(1000);
-    expect(document.querySelector(".bubble-error")).toBeNull();
+    expect(document.querySelector('[data-slot="bubble"][data-variant="destructive"]')).toBeNull();
     expect(screen.queryByLabelText("Pensando…")).not.toBeNull();
     await flush(2000);
     expect(screen.getByText("Chegou depois.")).toBeTruthy();
-    expect(document.querySelector(".bubble-error")).toBeNull();
+    expect(document.querySelector('[data-slot="bubble"][data-variant="destructive"]')).toBeNull();
   });
 
   it("poll 401 returns to the session-expired sign-in screen", async () => {
@@ -569,7 +572,7 @@ describe("App async chat polling (Plan 63 S4)", () => {
     sendMessage("quero um fone");
     await flush(0);
     await flush(1000);
-    expect(document.querySelector(".bubble-error")).not.toBeNull();
+    expect(document.querySelector('[data-slot="bubble"][data-variant="destructive"]')).not.toBeNull();
     expect(
       screen.getByText(
         "Não foi possível encontrar sua mensagem. Tente novamente.",
@@ -652,6 +655,10 @@ describe("App async chat polling (Plan 63 S4)", () => {
         "Algo deu errado ao concluir sua mensagem. Tente novamente.",
       ),
     ).toBeTruthy();
+    // ACC-112: exactly one user bubble before retry.
+    expect(
+      document.querySelectorAll('[data-slot="message"][aria-label="Você"]'),
+    ).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
     await flush(0);
@@ -667,6 +674,10 @@ describe("App async chat polling (Plan 63 S4)", () => {
         "Algo deu errado ao concluir sua mensagem. Tente novamente.",
       ),
     ).toBeNull();
+    // ACC-112: retry re-sent the same turn — no second user bubble.
+    expect(
+      document.querySelectorAll('[data-slot="message"][aria-label="Você"]'),
+    ).toHaveLength(1);
   });
 
   it("POST 500 renders the existing default error bubble and never polls", async () => {
@@ -676,7 +687,7 @@ describe("App async chat polling (Plan 63 S4)", () => {
 
     sendMessage("quero um fone");
     await flush(0);
-    expect(document.querySelector(".bubble-error")).not.toBeNull();
+    expect(document.querySelector('[data-slot="bubble"][data-variant="destructive"]')).not.toBeNull();
     expect(
       screen.getByText(
         "Não foi possível enviar sua mensagem. Tente novamente.",

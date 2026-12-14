@@ -6,11 +6,13 @@
    line 1 @imports tokens.css. Tailwind v4 emits its theme/preflight/
    utilities in cascade layers, and this authored stylesheet is unlayered
    (hence later/winning where specific) over the Tailwind preflight.
-   `shadcn/tailwind.css` is deliberately NOT imported: the vendored
-   primitives (button/sheet/collapsible/dropdown-menu) use none of its
-   data-variant, scroll-fade or shimmer utilities, and that file
-   carries its own raw literals — importing it would add dead CSS
-   for zero behavior.
+   `shadcn/tailwind.css` is deliberately NOT imported: that file
+   carries dead custom variants, shimmer and raw literals. Sanctioned
+   minimal adaptation (Plan 78 S2.2): ONLY the `scroll-fade-b`
+   utility used by the vendored message-scroller viewport is
+   replicated below from `shadcn@4.24.1/dist/tailwind.css`, with the
+   single substitution of the mask hex stop by the `black` keyword
+   (zero-hex law intact).
    Name collisions with tokens.css deck aliases (architect review
    M-1/M-2, dist-CSS verified): tokens.css loads AFTER this bridge,
    so its `--muted: var(--text-muted)` deck alias wins over any
@@ -93,4 +95,63 @@
   --sidebar-border: var(--border-hairline);
   --sidebar-ring: var(--accent-text);
   --radius: var(--radius-md);
+}
+
+/* scroll-fade-b replication (Plan 78 S2.2 sanctioned adaptation) --
+   source: shadcn@4.24.1/dist/tailwind.css (scroll-fade section);
+   ONLY the bottom-edge utility + its @property registrations +
+   keyframes, with the mask hex stop replaced by `black`. Not a
+   whole-file shadcn/tailwind.css import (bridge test pins absence). */
+@property --scroll-fade-b {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-mask {
+  syntax: "*";
+  inherits: false;
+}
+
+@theme inline {
+  @keyframes scroll-fade-reveal-b {
+    from {
+      --scroll-fade-b: var(--_scroll-fade-size-b, var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10))));
+    }
+    to {
+      --scroll-fade-b: 0px;
+    }
+  }
+}
+
+@utility scroll-fade-b {
+  --_scroll-fade-size-b: var(
+    --scroll-fade-b-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-mask: linear-gradient(
+    to bottom,
+    black 0,
+    black calc(100% - var(--scroll-fade-b, 0px)),
+    transparent 100%
+  );
+  -webkit-mask-image: var(--scroll-fade-mask);
+  mask-image: var(--scroll-fade-mask);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-reveal-b 1ms ease-in-out;
+    animation-timeline: scroll(self y);
+    animation-range: calc(
+        100% - var(--scroll-fade-reveal, calc(var(--spacing) * 24))
+      )
+      100%;
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-b: var(--_scroll-fade-size-b);
+  }
 }
