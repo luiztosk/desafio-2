@@ -1,0 +1,793 @@
+# 63 — Async chat turns: ranked options for the >30s buyer turn (spec-only)
+
+> **Status: SPEC-ONLY. No code in this document. Recommendation-first
+> decision record for the human gate (§9); nothing here implements,
+> deploys, or freezes acceptance. Proposed Gherkin ids (§10) are
+> flagged requires-human-freeze — no coder writes `features/**` from
+> this document alone.**
+> **Recommendation (one line): adopt option A — 202 + SQS-FIFO worker
+> Lambda + owner-only poll — behind additive endpoints first
+> (`POST /chat/tasks`, `GET /chat/tasks/{task_id}`), gated on one
+> coordinator check (SQS allowed under the fellowship SCP; §8 R1),
+> with claim-once execution so a paid turn can never run twice, a
+> durable-session prerequisite slice (S0), option C (InvokeAsync) as
+> the named fallback if SQS is denied, option D demoted to an
+> in-worker guard, and option B (streaming) rejected on evidence.**
+> Evidence base (re-checked 2026-12-14): `docs/plans/52-lambda-hosting-variant.md`
+> §13/§13.7 (timeout knob falsified), `docs/plans/61-haiku-toolcall-leak.md`
+> §11 (budget math, `read=25s`, 24.7s cold seller invoke),
+> `docs/plans/59-trace-panel-backend.md` (trace store, ledger limits),
+> `apps/buyer-api/src/buyer_api/{main,turn_runner,paid,hooks,stores,traces,tools,agent}.py`,
+> `packages/shared-python/src/shared_python/{ledger,dynamo_ledger,in_memory_ledger}.py`,
+> `apps/seller-api/src/seller_api/main.py` (replay store),
+> `apps/web/src/{App.tsx,apiClient.ts,types.ts,components/ChatPanel.tsx}`,
+> `infra/src/stacks/{buyer-lambda,buyer-api}.ts`,
+> `infra/runtime/{buyer-api/app.py,buyer-lambda/Dockerfile}`,
+> `benchmarks/run.py`, `features/steps/buyer_steps.py`,
+> `DONT-MODIFY-desafio-agentic-payments-x402.md` L48/L71 (verbatim, read-only).
+> Authority: ADR 0005 (pinned gates are the only truth; frozen human
+> acceptance before coding; author ≠ reviewer), Plan 52 §4.4/§13.7(c)
+> option 1 ("new spec slice for buyer turn-shape … own spec"), Plan 52
+> R2 (recorded, not solved), Plan 61 §11 risks.
+> Provenance: `gauntlet_specifier`, 2026-12-14, branch
+> `docs/async-turn-shape`.
+
+**Goal of the decision.** A buyer turn that makes several paid seller
+calls cannot complete inside the synchronous gateway window (§1).
+The human picks the turn shape (options A–D, §4–§5) and the migration
+shape (§6), after which implementation slices (§7) each freeze their
+own acceptance before coding. This document decides nothing by
+itself.
+
+## 1. Problem and live evidence (2026-12-13/14)
+
+| Fact | Evidence |
+|---|---|
+| HTTP API integration timeout hard-caps at 30s service-side; CDK caps at 29s. `TimeoutInMillis=120000` is undeployable by any mechanism (L2 prop, `CfnIntegration`, escape hatch); a forced synth would be false-green. | Plan 52 §13.7(a): verbatim CDK construct throw (`integration.d.ts:192-198`), AWS CLI 2.39.5 HTTP-API range 50–30,000ms, botocore `apigatewayv2` model max 30000. Re-probed this session (botocore 1.44.23: `IntegerWithLengthBetween50And30000`, documentation "[50-30000]"). |
+| Buyer Lambda timeout is 29s (`buyer-lambda.ts:82`); one shared `HttpLambdaIntegration` with no timeout prop serves all routes. | Read this session; Plan 52 §13.0. |
+| Live failure: authenticated multi-tool chat (aggregator + 4× `shipping_quotes`, each a paid seller Lambda invoke with CDP settle) exceeded 29s/30s → gateway 503 to the caller while server work completed invisibly. Single-tool turns complete fine post timeout-fix (Plan 61 §11: `read=25s` + pre-warm). | Coordinator live evidence 2026-12-13 (Plan 52 §13 preamble; brief for this spec). |
+| Seller cold invoke measured 24.7s (secrets fetch + imports + CDP verify/settle); warm settles take seconds. Buyer httpx `read=25s` is sized to the cold invoke; one paid call = 2 seller invokes (unsigned 402 + signed retry). | Plan 61 §11; `paid.py:90-101` budget comment. |
+| The knobs are exhausted: max honest knob-only gain ≈1s (Lambda 29→30s under the 30s integration default). | Plan 52 §13.7(a) conclusion. |
+| Fargate parity: no explicit ALB `idleTimeout` anywhere (CDK/AWS default ≈60s), **and** the buyer Fargate `HttpApi`+VPC-link integration presumably also carries the 30s integration default — still unverified. So the synchronous shape is probably ~30s-capped on both variants, not just Lambda. | Plan 52 §13.2/§13.7(c), re-verified in §2 (`buyer-api.ts` read this session: HttpApi + VPC link, no timeout props). |
+
+**Budget arithmetic (why D cannot be the whole answer — see §5.4).**
+One paid call costs up to `2 × read=25s` of seller-wait in the worst
+case. The observed failing turn has 5 paid calls (1 aggregator + 4
+shipping), i.e. a worst-case seller-wait bound of `5 × 2 × 25s =
+250s`, plus one Bedrock Converse call per tool round (initial call +
+one per tool result + final answer). Even warm — seller settles in
+"seconds" each (`paid.py:97`) — 10 seller invokes plus ≥6 model
+calls exceed 30s, which is exactly what live showed (>29s, lower
+bound only; no per-turn duration histogram exists in-repo, and none
+is invented here). No single-call guarantee exists either: a first
+paid call against a cold seller can consume ≈24.7s on one invoke
+(Plan 61 §11), and the 2s pre-warm can only trigger/overlap that
+cold start, never complete it.
+
+## 2. Verified current state (anchors re-checked 2026-12-14)
+
+| Piece | State today | Anchor |
+|---|---|---|
+| Sync chat flow | `POST /chat`: auth dep → `_require_sub` → `_resolve_session` (create/continue; foreign 403 generic, unknown 404 generic) → per-session `threading.Lock` → settings snapshot → mint `task_id` (uuid4) → `ledger.set_cap` → build `invocation_state` → append user history → `turn_runner.run` → `_release_unsettled` → trace record (swallowed on failure) → append assistant history → 200 `{task_id, session_id, status, outcome}`. Runner exception propagates as 500 and records no trace. | `main.py:404-461` |
+| Runner | `StrandsTurnRunner.run`: tools factory → seller pre-warm → `build_agent(...)` (fresh Agent per turn, no history passed) → blocking `agent(message, invocation_state=...)` → `TurnOutcome(text=str(result), commits=_commits_from_agent_state(...))`; `unsettled` always `[]` in production (hook settles per completed call). | `turn_runner.py:166-191`, `agent.py:79-120` |
+| Session/settings stores | **In-memory only** (`InMemorySessionStore`, `InMemorySettingsStore`, dict+lock). No Dynamo implementation exists in `stores.py`; the `user-settings` table in `infra/src/main.ts:34` has no buyer-api consumer. On Lambda, sessions/settings live per execution environment (Plan 52 R3) — they can vanish or split across environments. `SessionRecord.agent_state` is a small dict `{product_id, locked_store, coupon_code}` mutated only by `commit_order`/`clear_product_lock`; `history` is appended but **never read by the runner** (fresh agent, single message). | `stores.py:17-100`, `main.py:422,453-460`, `tools.py:55-82` |
+| Ledger (durable part) | `Ledger` protocol is only `set_cap/reserve/settle/remaining`. Dynamo item `pk=TASK#<id>, sk=LEDGER` holds cap/spent/reserved + `reservations{tool_use_id: amount}`; **no user, status, outcome, or tool names**; settled reservations are REMOVEd. `LEDGER_BACKEND=dynamo` is set on both buyer stacks. | `ledger.py:5-9`, `dynamo_ledger.py:44-45,85,104,132-137`, Plan 59 §1 |
+| Ledger idempotency (scope!) | Reserve is idempotent **per `(task_id, tool_use_id)`**: Dynamo condition `attribute_not_exists(reservations.#tid)`; re-reserve of the same id returns the standing reservation. Settle is idempotent per same pair (second settle no-ops once REMOVEd). This dedupes hook+executor double-entry within one agent run — it does **not** dedupe across runs, because Strands mints a new `toolUseId` per invocation. | `dynamo_ledger.py:97-121,140-175`, `paid.py:20-25`, `hooks.py:98-99` |
+| Paid executor | `reserve → unsigned call → 402 parse → verify_accepts vs published price → sign once → signed retry → settle success`; timeout at either send settles `success=False` once and returns `{"blocked": "timeout", "tool": ...}` to the model. No wrapper-level retry. | `paid.py:382-435` |
+| Seller replay guard (scope!) | `InMemoryReplayStore.check_and_record(proof_hash, route)` rejects an exact proof replay with 402, per seller process, TTL-bounded. It gates *replays of the same proof*; a re-run signs a fresh proof, so it provides **zero** protection against turn-retry double-charging. | `seller_api/main.py:483-506,688-696` |
+| Traces (Plan 59) | `sk=TRACE` record at finalize: `{task_id, user_id, created_at, status, cap_usdc, spend_total_usdc, commits, blocked}` — metadata-only by design; **message/assistant text is never recorded**, so a trace cannot serve as a poll outcome. Read path is admin-only `GET /admin/traces` (gateway JWT + `Admins` group, store-not-read for non-admins, fingerprint audit). Runner-exception path writes no trace. | `traces.py:26-35,169-207`, `main.py:437-452,499-534` |
+| Frontend chat | Single in-flight fetch: `performTurn` awaits `sendChatMessage`; global `sending` boolean drives the thinking bubble and disables the composer. **No polling anywhere** (`AgentMarkdown.tsx` even notes no streaming/polling endpoint exists). 401 (send or panels) → `handleSessionExpired` (sign-in view, transcript preserved in App memory). 500/network → failed turn with retry button (retry = new send, new server task). Conversations + tokens are **memory-only**: reload loses everything (copy in `ChatPanel.tsx:290` says so); app always boots to sign-in. CORS already allows `GET` on both buyer stacks (Plan 59). | `App.tsx:257-352,146-153,28-31`, `apiClient.ts:119-129`, `ChatPanel.tsx:332-346,157-171`, `buyer-lambda.ts:108-113`, `buyer-api.ts:102-107` |
+| Infra (Lambda) | `BuyerLambdaStack`: one Function (1024MB, **29s**, x86_64, buyer-payment role), one shared `HttpLambdaIntegration` (payload 2.0, no timeout), 4 routes (`POST /chat`, `PUT /settings`, `POST /admin/invites`, `GET /admin/traces`) under one `HttpJwtAuthorizer`; explicit task-ledger grant; CORS `allowMethods [GET,POST,PUT,OPTIONS]`, no wildcard. Image `CMD ["app.handler"]`, CDK cmd override pins the same handler. | `buyer-lambda.ts:69-174`, `buyer-lambda/Dockerfile:19,36` |
+| Infra (Fargate) | `BuyerApiStack`: ECS task behind ALB, fronted by HttpApi+JWT+VPC link; same 4 routes; no timeout/idle props anywhere. | `buyer-api.ts:45-176` |
+| Benchmarks | `benchmarks/run.py` calls `build_agent` **in-process** (`run_case`, `asyncio.to_thread`), never HTTP/`POST /chat`. No gateway exists in that path. | `run.py:106-159,240-256` |
+| Frozen feature steps | `features/steps/buyer_steps.py:1623` posts sync to `/chat` via TestClient and asserts the terminal outcome in the same call. Any breaking change to `POST /chat`'s response shape ripples into the frozen-suite harness. | read this session |
+| SCP service allowance | Coordinator-verified allowed list (Plan 52 header): APIGW REST+HTTP, Lambda, S3, Bedrock, DynamoDB, Cognito, KMS, Secrets Manager, Logs; denied: ELB + CloudFront. **SQS is on neither list** — its allowance under the fellowship SCP is unverified. | Plan 52 header/provenance |
+
+Consequences that shape every option below:
+
+1. **A poll outcome cannot reuse the TRACE record** (metadata-only,
+   no text). A new owner-readable task record is required under
+   every async option (§6.1).
+2. **The worker cannot share memory with the API.** Sessions and
+   settings are in-memory in the API process; a worker Lambda is a
+   different function/environment. The worker needs two things the
+   API must hand over durably: the settings snapshot (already a
+   per-turn copy — snapshot at enqueue, never re-read at execution)
+   and `agent_state` (small dict; and its updated value must be
+   persisted somewhere the *next* turn's API can read). History is
+   not needed for execution (runner never reads it) but is part of
+   the session record's coherence. This makes durable sessions a
+   prerequisite decision (§6.4, Q3), not an implementation detail.
+3. **Exactly-once paid execution must be designed, not assumed.**
+   Queue/InvokeAsync delivery is at-least-once (AWS docs §11);
+   ledger idempotency is per-`tool_use_id` within one run; the
+   seller replay store only catches exact proof replays. A naive
+   "retry the turn" can silently double-charge (fresh proof, fresh
+   settle). The claim-once protocol in §6.3 is the control.
+4. **The sync contract is load-bearing outside the web app**
+   (feature steps, curl demos in the enunciate evidence). Migration
+   shape (§6.5) matters as much as the queue choice.
+
+## 3. Evaluation criteria
+
+Each option (§4) is scored on the same axes: latency budget math
+against the 30s cap; cost at fellow scale (Plan 48 §1.11 ≈US$20
+budget context); failure semantics incl. paid-call idempotency;
+frontend delta; trace compatibility (Plan 59 records); migration
+(sync path kept? hybrid?); Fargate parity; test strategy without
+live AWS in gates (ADR 0005); slice split/effort.
+
+## 4. Options
+
+### 4.1 Option A — 202 + queue → worker Lambda → poll (RECOMMENDED, conditional)
+
+**Shape.** `POST` (async form, §6.5) authenticates, resolves the
+session, snapshots settings, mints `task_id`, writes the task record
+(`status=queued`), calls `ledger.set_cap`, enqueues `{task_id}`
+only, and returns **202** `{task_id, session_id, status:"queued"}`
+in well under the gateway window. A worker Lambda (same buyer image,
+second Function, §6.6) consumes the queue with batch size 1, claims
+the task (status `queued→running`, conditional), runs the **same**
+`StrandsTurnRunner` against the stored snapshot/`agent_state`,
+finalizes exactly as sync does (release unsettled → trace →
+persist outcome + final `agent_state`), and writes
+`status=completed` with the outcome. `GET /chat/tasks/{task_id}`
+(same gateway JWT + app auth dep; **own-user only** — foreign or
+unknown id → generic 404, §6.2) returns the task record; the
+frontend polls it (§6.7). Admins keep using Plan 59 traces
+(metadata); the poll endpoint stays owner-only even for admins
+(their debugging surface remains `/admin/traces`).
+
+**Latency math.** POST path is API-Lambda work only (auth, session
+read, 2–3 Dynamo writes, one queue send) — milliseconds warm;
+cold-start Strands import is the only slow component and it is
+already paid today. Worker budget decouples from the gateway
+entirely: Lambda timeout quota is 1800s (`gettingstarted-limits`,
+§11); §6 proposes worker timeout 600s, queue visibility 660s, and
+an in-worker turn deadline decision (Q6; recommendation 240s —
+the observed failing turn is >29s and single calls are seconds warm
+/ 24.7s cold, so 240s is generous headroom, not a promise derived
+from a histogram that does not exist). Poll adds 0–2s detection
+latency at a 2s interval; user-perceived total ≈ POST + queue
+delivery (typically sub-second to seconds with batching window 0;
+§11 ESM docs warn a configured batch window on low traffic can
+delay invocation up to ~20s — pinned to 0) + turn + ≤1 poll
+interval. The 30s cap binds **no** leg: every gateway request is a
+short POST or GET.
+
+**Cost (list-price anchors, us-east-1, labeled estimates).** SQS
+standard $0.40/M requests and FIFO $0.50/M after 1M free/month
+(pricing page confirms the 1M free tier, §11); one turn ≈ 1 send +
+1 receive + 1 delete ⇒ at fellow volume (≪100k turns/mo) queue
+cost rounds to **$0**. Worker Lambda: $0.20/M requests (1M free) +
+$0.0000166667/GB-s x86 (400k GB-s free) — a 60s × 1GB turn is 60
+GB-s (≈$0.001); even 10k such turns/mo ≈ $3 after free tier. Polls:
+HTTP API $1.00/M after 1M free (Plan 52 D8) + millisecond Lambdas —
+$0 at this scale. Total async increment ≈ **$0–4/mo worst-case**,
+inside the fellow budget and far below the Fargate pair's
+≈$33/mo ALB line (Plan 52 D8).
+
+**Failure semantics / idempotency (the critical axis).** Delivery
+is at-least-once: AWS states the SQS→Lambda handler "must be able
+to process the same message multiple times" and recommends
+idempotent functions (§11). §6.3's claim-once protocol gives:
+duplicate delivery while `running`/`completed`/`failed` → ack,
+**no execution, no new payments**; worker crash mid-turn → the
+redelivery (after visibility expiry) finds `running`+stale →
+transitions to `failed`, releases still-reserved ledger entries
+(`ledger.settle(..., was_cancelled=True)` per remaining
+`reservations` key — note the ledger stores no tool names, so the
+worker must call the ledger protocol directly, not
+`BudgetGuardCore.settle_for`, which no-ops on unknown tool names),
+and writes a failed outcome. Payments **already settled** before
+the crash stay settled (`spent_usdc` counts them; USDC settles are
+not refundable by this system) — the poll outcome must surface
+partial spend honestly (§6.2) rather than pretend free. Double
+*execution* is prevented; partial-spend-on-crash is admitted and
+quantified as the residual window (crash between a settle and the
+outcome write — small against a 240s turn, nonzero, recorded R3).
+Queue poison (message that can never be claimed, e.g. worker code
+bug at claim) → DLQ after `maxReceiveCount`; claim bugs must fail
+the task, not loop the message (§6.3).
+
+**Frontend.** New poll loop (§6.7): thinking bubble persists across
+polls (it is driven by `sending`, which now spans POST+polls);
+401 mid-poll reuses `handleSessionExpired` verbatim and **resumes**
+polling after re-sign-in while the task id is still in App memory
+(transcript state already survives auth-view switches); reload
+loses the task id with everything else memory-only (v1 accepted,
+Q8). Retry button appears only on terminal failure and means a new
+POST/new task (same semantics as today's retry).
+
+**Traces.** Worker finalize writes the Plan 59 TRACE exactly as
+sync does (same fields, same swallow-on-failure posture) — admin
+surface unchanged. Execution-failure traces are a decision (Q7;
+recommendation: write `status="failed"` traces for observability,
+extending the status vocabulary the future panel must handle).
+
+**Migration.** Additive endpoints first; sync `POST /chat` keeps
+working for feature steps/curl/short turns (§6.5). No hybrid
+deadline-switching (a turn cannot migrate mid-flight; speculative
+parallel sync+async would double-pay). Retirement of sync is a
+later human decision, not smuggled in.
+
+**Fargate parity.** The same endpoints deploy on `BuyerApiStack`
+(short POST/GET through ALB — the caps in §1 stop binding because
+no request waits for a turn). Execution consumer differs: a
+Fargate-side poller (background thread in the buyer task, or a
+second task) consuming the same FIFO queue claims via the same
+protocol — claim-once makes the two consumers safe against each
+other (only one ever executes a given task). Fargate consumer
+slice is deferred (Lambda is the live path); the contract is
+parity-ready by construction.
+
+**Tests.** Fake queue seam + fake Dynamo Table (Plan 59 precedent),
+counting runner, TestClient poll flows, worker-handler units with
+synthetic SQS events, duplicate/redelivery/crash-mid-turn cases,
+frontend vitest with fake timers — full strategy in §7. No live
+AWS/LLM in gates; live smoke post-deploy is human-authorized
+(Plan 51 G1 precedent).
+
+**Effort.** 4 implementation slices after S0 (§8): backend
+endpoints/store, infra queue+worker, worker handler, frontend
+polling. Largest of the viable options, because it is the only one
+that also fixes ordering (FIFO per-session) and failure visibility
+(DLQ) properly.
+
+### 4.2 Option B — Streaming behind API Gateway (REJECTED on evidence)
+
+**Shape as proposed.** Lambda response streaming carries tool/model
+progress (or the final answer) over the single `POST /chat`
+connection; no queue, no poll.
+
+**Evidence against (three independent blockers, any one suffices):**
+
+1. **HTTP API (v2) has no streaming transfer mode.** The v2
+   `Integration`/`CreateIntegrationRequest` shapes in the pinned
+   botocore 1.44.23 service model contain `TimeoutInMillis` but
+   **no** response-transfer field (probe this session, §11); the
+   REST (`apigateway`) model's `Integration` does carry
+   `responseTransferMode` (`BUFFERED|STREAM`). Streaming behind
+   *this* gateway therefore means migrating the buyer API from
+   HTTP API to REST API — new authorizer model, new CORS/integration
+   wiring — before streaming even exists.
+2. **Python managed runtime cannot stream.** AWS documents:
+   "Lambda supports response streaming on Node.js managed runtimes.
+   For other languages, including Python, you can use a custom
+   runtime … or use the Lambda Web Adapter" (§11). The buyer image
+   is the managed Python RIC (`public.ecr.aws/lambda/python:3.13`,
+   Plan 52 §9). A custom runtime or the web-adapter layer (rejected
+   in Plan 52 D2 for the region×arch×runtime ARN matrix + subprocess
+   shape) is a new runtime-maintenance surface.
+3. **The app path is buffered end-to-end.** Mangum translates
+   ASGI⇄payload-2.0 buffered events (`handler = Mangum(app)`);
+   production runs a blocking `agent(message)` call that returns
+   final text (`turn_runner.py:184`). Nothing emits incremental
+   chunks today; `agent.stream()` exists upstream but is unwired,
+   and wiring tool-loop events into an HTTP byte stream is new
+   protocol design, not a knob.
+
+**Worse failure semantics even if built:** streamed responses "are
+not interrupted when the invoking client connection is broken" and
+bill for full duration (§11) — a disconnect loses the result with
+no poll recovery, strictly worse than A/C. REST streaming also
+still faces integration-timeout configuration (the REST model's
+doc notes >29s needs Regional/private API settings) — not a free
+pass. **Verdict: rejected.** Revisit only if a future slice moves
+the buyer to REST + a streaming-capable runtime for frontend-UX
+reasons unrelated to the 30s cap; it is not a turn-shape fix.
+
+### 4.3 Option C — `lambda:InvokeAsync` from the API + poll (viable fallback)
+
+**Shape.** Identical API/frontend/poll/task-record design to A,
+except enqueue = the API Lambda calling `lambda:Invoke` with
+`InvocationType="Event"` on the worker function instead of
+`SendMessage` to SQS. No public Function URL is involved (a public
+Function URL cannot carry the Cognito JWT authorizer — function
+URLs offer `NONE` or IAM auth only — so any "Function URL" reading
+of this option must still sit behind the HTTP API + poll; a
+browser-direct Function URL variant is rejected on auth grounds).
+
+**Latency/cost.** Identical worker budget (≤1800s) and poll math.
+Saves SQS request charges (pennies at this scale; both round to $0
+under free tiers) and removes queue/ESM/DLQ resources. Adds an
+IAM grant (`lambda:InvokeFunction` on the worker ARN for the
+buyer-payment role) and the async-invoke request charge
+($0.20/M, 1M free; payload ≤256KB charged as 1 request, §11 —
+the `{task_id}`-only payload is trivially inside).
+
+**Failure semantics — weaker ops, same idempotency burden.**
+Async invokes are queued by the Lambda service itself (§11) with a
+bounded retry policy (`MaximumRetryAttempts` 0–2, max event age)
+and an optional on-failure destination. Without a destination,
+exhausted events vanish except metrics/logs; with one, a second
+queue/resource reappears (erasing the simplicity win). There is
+**no per-session ordering**: concurrent invokes for one session
+can interleave (A's FIFO group serialization has no equivalent),
+so the session-consistency burden falls entirely on the claim
+protocol + durable session versioning. Claim-once (§6.3) applies
+unchanged — retries of the *invoke* must never re-execute a
+claimed/settled turn.
+
+**When C wins:** if the SQS SCP check (R1) fails, Lambda is already
+allow-listed (Plan 52 header) and C is deployable with zero new
+services. **Verdict: ranked #2 — the named fallback, triggered by
+evidence (SCP), not by preference.**
+
+### 4.4 Option D — Accept 30s + deadline-aware degradation (mitigation, not a fix)
+
+**Shape.** Keep sync `POST /chat`; add a deadline guard: a
+`BeforeToolCall`-style hook (the `BudgetGuard` pattern,
+`hooks.py:145-153`, is the precedent) that cancels paid tools with
+a structured `{"blocked": "deadline", ...}` result once elapsed >
+budget, and shrink per-call httpx timeouts to the remaining budget
+so calls *start* only if they can plausibly finish. The model then
+answers from completed calls only (partial ranking).
+
+**Quantified.** §1's arithmetic is the quantification: worst-case
+seller-wait 250s vs a 29s ceiling; even capping each call at the
+remaining budget cannot rescue the **first** cold call
+(24.7s single invoke + signed retry + model rounds already
+overflows), and any call *started* just before the deadline can
+still be gateway-cut mid-settle — the degraded answer never
+arrives, which is today's failure wearing a planner. Degradation
+also corrupts the comparison the enunciate scenarios exist to
+demonstrate (skipping 2 of 4 shipping quotes can flip the winner;
+L29–39, L79–81 of the challenge). Per-call adaptive timeouts turn
+cold multi-tool turns into guaranteed `blocked: timeout` results
+— honest, but the demo's headline scenario (compare finalists'
+delivered prices) silently becomes partial.
+
+**Verdict: ranked #3 as a standalone answer (insufficient);
+adopted as a complement inside A** — an in-worker turn deadline
+(Q6) reusing the same blocked-result honesty, where exceeding it
+degrades a 240s turn instead of truncating a 29s one. Effort as a
+standalone slice is small (one hook + timeout plumbing); that
+smallness is precisely its danger (it is shippable while solving
+nothing structural).
+
+## 5. Ranked comparison
+
+| Axis | A: 202+SQS-FIFO+poll | B: streaming | C: InvokeAsync+poll | D: accept 30s+degrade |
+|---|---|---|---|---|
+| Beats 30s cap | Yes — no leg waits | Only via REST migration + custom runtime | Yes (same as A) | No — mitigates probability |
+| Paid double-charge safety | Claim-once; duplicates acked | n/a (single execution, result lost on disconnect) | Claim-once; duplicates acked | Single execution; gateway-cut settles invisible |
+| Ordering per session | FIFO group = session (serialized) | n/a | None — claim protocol only | In-process lock (today, per-env) |
+| Failure visibility | DLQ + task `failed` outcome + traces | Client disconnect = loss | Destination config or metrics-only | Gateway 503 (today) |
+| New services | SQS (+DLQ) | REST API + runtime change | None | None |
+| SCP risk | **SQS allowance unverified (R1)** | REST allowed; runtime risk | Lambda already allowed | None |
+| Cost @ fellow scale | ≈$0–4/mo | REST + streaming GB charges | ≈$0–3/mo | $0 (turns lost) |
+| Frontend delta | Poll loop (medium) | Stream reader (medium+) | Poll loop (medium) | None |
+| Migration risk | Additive endpoints (low) | Gateway migration (high) | Additive (low) | None (problem remains) |
+| Fargate parity | Same endpoints; Fargate consumer later | ALB+REST rewrite | Same endpoints; task-role invoke | ALB idle still caps |
+| Effort | 4 slices + S0 | Unknown/new runtime | 3 slices + S0 | 1 slice |
+| **Rank** | **1 (conditional on R1 check)** | **4 — reject** | **2 — fallback** | **3 — complement only** |
+
+## 6. Recommended design (option A, normative sketch for slice specs)
+
+Slice specs (§8) freeze the exact shapes; the invariants below are
+the contract those specs must preserve. Deviating from an invariant
+is a new human-gate decision.
+
+### 6.1 Task record (new, on `task-ledger`)
+
+`pk=TASK#<task_id>, sk=TASK` (same table as LEDGER/TRACE items;
+`grantReadWriteData` already covers it on both buyer stacks —
+Plan 59 §D-D). Fields (exact sketch): `task_id`, `user_id` (sub),
+`session_id`, `status` ∈ `queued|running|completed|failed`,
+`created_at`, `updated_at`, `started_at` (nullable), `cap_usdc`
+(Decimal via `str()` boundary, ledger precedent), `message`,
+`invocation_state` (the exact dict built at enqueue — settings are
+never re-read by the worker), `agent_state` (snapshot at enqueue),
+`agent_state_final` (worker-written at completion), plus terminal
+fields `outcome` (completed: today's `_chat_response` outcome
+object verbatim `{text, clarification, commits, blocked}`;
+failed: empty outcome + `blocked:[{"blocked":"execution_failed"}]`
+sketch) and `spend_total_usdc` (terminal only, cap − remaining
+after release — the honest partial-spend number). Message text
+lives here (owner-readable) and **nowhere else new**: TRACE stays
+metadata-only. TTL: none in v1 (traces have none either); a
+retention decision is future work, recorded.
+
+Store seam mirrors Plan 59: `TaskStore` protocol
+(`create` conditional / `get` / `claim` / `complete` / `fail`) with
+`InMemoryTaskStore` (memory backend, lock) and `DynamoTaskStore`
+(same lazy Table resolution as ledger/traces; importing
+`buyer_api.main` never imports boto3). Resolution mirrors
+`_resolve_trace_store` exactly.
+
+### 6.2 Endpoints (both buyer stacks, same JWT authorizer)
+
+| Route | Behavior |
+|---|---|
+| `POST /chat/tasks` (new, additive) | Auth dep 401 → sub 401 → session resolve (403/404 generic, as today) → **no session lock held across the turn** → snapshot settings → mint task → `create` TASK(queued) → `ledger.set_cap` → enqueue `{task_id}` (FIFO: group=`session_id`, dedup=`task_id`) → **202** `{task_id, session_id, status:"queued"}`. Enqueue failure → TASK marked `failed` (spend 0) + generic 500. Unauthenticated ⇒ no task created, nothing enqueued (enunciate L71 leg, §9). |
+| `GET /chat/tasks/{task_id}` (new) | Auth dep 401 → sub 401 → consistent read → unknown **or** `user_id != sub` → generic **404** (existence-oracle-free; stricter than the session 403 precedent — pinned in tests) → 200: while non-terminal `{task_id, session_id, status}`; terminal completed = today's `_chat_response` body **verbatim** (`status` here is the *task* status — see shape note); terminal failed = `{task_id, session_id, status:"failed", outcome:{...empty...}, spend_total_usdc}`. Store fault → generic 500, no exception text. |
+| `POST /chat` (existing, unchanged in phase 1) | Byte-identical behavior; shares the extracted finalize helper (§6.3). |
+
+*Shape note (decision for slice spec, recommendation pinned):*
+today's `ChatResponse.status` is the **outcome** status
+(`completed|clarification|cancelled`, `TurnOutcome`). Poll needs
+both vocabularies. Recommendation (less breaking for the frontend):
+completed poll body keeps today's `status` meaning (outcome status)
+and adds `task_status:"completed"`; non-terminal bodies carry
+`task_status` only; failed body carries `task_status:"failed"` plus
+the empty outcome. The slice spec must pin ONE shape; frontend
+types (`ChatResponse` today) evolve additively. Flagged here so
+the vocabulary collision is a visible design point, not a footnote
+(Q2 covers endpoint naming too).
+
+### 6.3 Worker protocol (claim-once; identical for Lambda/Fargate consumers)
+
+1. Receive message `{task_id}` (batch size 1). Read TASK
+   (consistent). Missing ⇒ ack-drop with generic log (API-crash
+   window R4; an orphan message must never execute blind).
+2. **Claim**: conditional update `status: queued→running` +
+   `started_at` (condition `status = queued`). Condition failure ⇒
+   read state: `running` fresh ⇒ ack-skip (duplicate); `running`
+   stale (age > visibility+grace, §6.6) ⇒ reap: release remaining
+   reservations via `ledger.settle(task_id, tid, False, True)` per
+   key, write `failed` outcome with partial spend, ack;
+   `completed|failed` ⇒ ack-skip. **No path re-executes a claimed
+   task.**
+3. Build `TurnRequest` from the record (message, task_id,
+   session_id, user_id, stored `invocation_state`, stored
+   `agent_state` copy, Dynamo ledger, settings snapshot rebuilt
+   from the stored invocation fields — slice spec pins the
+   reconstruction; cap is **not** re-set: API set it at enqueue,
+   worker re-setting would race its own reservations).
+4. Pre-warm sellers (existing `_warm_sellers`), run the turn
+   (in-worker deadline guard, Q6/D-complement). Runner exception ⇒
+   reap-style finalize: release all still-reserved entries, write
+   `failed` outcome (partial spend surfaced), **no TRACE** in v1
+   unless Q7 says otherwise, ack (poison is the task's failure,
+   not the queue's — redelivering raises cost, not correctness,
+   only until maxReceiveCount; claim-once already prevents
+   re-execution, so acking terminal-failed is the honest fast path).
+5. Finalize in today's exact order: `_release_unsettled(runner-
+   reported)` → TRACE record (swallow+generic-log on failure) →
+   conditional `running→completed` write (outcome +
+   `agent_state_final` + spend). If the conditional write fails
+   (reaper won while a hung call overran visibility — §6.6 numbers
+   make this a pathology, not a path), the worker logs generically
+   and discards; settled spend is already in the ledger and the
+   failed outcome's spend was computed at reap time (may understate
+   a late settle — recorded honestly in R3).
+
+Sync `POST /chat` (§6.5 phase 1) shares step 5's helper; its
+exception semantics stay today's (500, no trace) — frozen legs
+depend on it.
+
+### 6.4 Prerequisite S0 — durable sessions (and settings-read coherence)
+
+Without this, async guarantees degrade to "works while the API
+Lambda env is warm-reused" — today's R3 luck, made load-bearing.
+Normative minimum for S0: `DynamoSessionStore` implementing the
+existing `SessionStore` protocol over `task-ledger`
+(`pk=SESSION#<session_id>, sk=SESSION`: owner_sub, agent_state,
+history, `version` counter). Worker write-back = conditional on
+`version` (optimistic concurrency; FIFO per-session serialization
+makes contention ≈0 in the async path; sync/async races during
+transition are detected, not silently lost — slice spec pins the
+conflict outcome). `threading.Lock` semantics do not transfer;
+the lock becomes: FIFO group ordering (async) + version condition
+(cross-path). Settings: the async path needs no settings store in
+the worker (snapshot rides the TASK record), so Dynamo settings
+are **not** on the async critical path — but the API-side
+in-memory settings store remains an env-split hazard for the
+snapshot itself (PUT in env A, snapshot read in env B). The
+`user-settings` table exists unused; S0 scope decision (Q3):
+recommend including `DynamoSettingsStore` in S0 (same module,
+same slice family) since Plan 62 already investigates settings
+load coherence. History item-size (Dynamo 400KB) and the
+session-lock removal are recorded risks (R5); MVP conversations
+are far below both.
+
+### 6.5 Migration: additive first, sync retirement later
+
+- **Phase 1 (this decision):** add `POST /chat/tasks` +
+  `GET /chat/tasks/{id}`; web switches to them; sync `POST /chat`
+  untouched (feature steps, curl demos, short-turn callers keep
+  working; its 30s ceiling remains documented behavior, Plan 52
+  R2). Rollback = web config/flag back to sync (server paths are
+  additive).
+- **Phase 2 (later human decision, not this spec):** either retire
+  sync (breaking `POST /chat` → 202; feature steps migrate to poll
+  in that slice — harness change flagged at that gate) or keep both
+  permanently (dual-path maintenance cost accepted knowingly).
+- **Rejected:** hybrid sync-with-speculative-async (double-pay
+  risk), hybrid by client flag predicting duration (unpredictable —
+  duration is model/tool-dependent), big-bang cutover in the first
+  slice (frozen-suite harness ripple + no rollback).
+
+Naming is a Q2 sub-decision: peer brief's `POST /chat` (202) is the
+phase-2 end-state shape; recommendation is phase-1 additive
+`/chat/tasks` resources (REST-clean: a task is a resource;
+GET-by-id exists; sync `/chat` keeps its frozen meaning).
+
+### 6.6 Infra sketch (slice S2 freezes numbers)
+
+FIFO queue + DLQ (redrive `maxReceiveCount=3` ⇒ poison/claim-bugs
+land in DLQ visible, never silently dropped; executions remain
+claim-once regardless), `VisibilityTimeout` = worker timeout +
+60s grace (recommendation: worker 600s ⇒ visibility 660s —
+visibility must exceed function timeout or the message reappears
+mid-execution; §11), ESM `BatchSize=1`,
+`MaximumBatchingWindowInSeconds=0` (batching a 240s turn behind
+others is pure latency), worker Function timeout 600s (quota
+1800s headroom; Q6), same buyer image with CDK cmd
+`['worker.handler']` (new `worker.py` in the buyer-lambda runtime
+dir + one COPY line in `buyer-lambda/Dockerfile`; secrets-loader
+ordering identical — loader before any `buyer_api` import, since
+`signer.py` reads env at import, Plan 52 D4), IAM: API role
+`sqs:SendMessage` on the queue ARN only; worker role
+(existing buyer-payment role: task-ledger RW already granted) +
+ESM polling rights via CDK grants; routes for the two new
+endpoints on **both** buyer stacks (parity; Fargate poll routes
+are inert until a Fargate consumer exists) under the existing JWT
+authorizer; CORS already allows GET+POST (§2). SCP sweep in infra
+tests must include the new types (SQS queue/DLQ are not in the
+Plan 52 forbidden list, but the test must say so explicitly).
+**Gate: coordinator verifies SQS allowance (R1) before S2 starts;
+if denied, S2 becomes option C's infra (InvokeAsync destination =
+Dynamo write by worker — worker unchanged, enqueue seam swaps).**
+
+### 6.7 Frontend sketch (slice S4 freezes details)
+
+`apiClient`: `createChatTask(token, req) → 202 body`,
+`getChatTask(token, taskId) → poll body` (reuse `requestJson`/
+`ApiError` mapping; 404 joins the status union). `App.performTurn`:
+POST → store `{taskId, sessionId}` on the `LocalTurn` (new
+optional fields), keep `sending=true`, start/continue a poll loop
+(`setTimeout` chain, interval 2000ms recommendation, token
+refreshed per poll via existing `resolveToken`): `queued|running`
+→ keep thinking bubble; `completed` → existing outcome rendering
+path verbatim (`TurnOutcomeView` unchanged); `failed` → error
+bubble **without** the retry affordance conflating poll-transport
+errors (network `ApiError(0)` on a *poll* ≠ turn failure: keep
+polling next tick; only terminal `failed` fails the turn); 401 on
+any poll → stop loop, `handleSessionExpired` (existing), and
+**resume loop after successful re-sign-in** for in-memory pending
+turns (auth success already re-renders App with transcript intact).
+Composer/`sending` semantics unchanged (global single-flight, as
+today). Reload: pending task ids vanish with all memory-only state
+(today's documented posture — v1 copies stay truthful: add nothing
+to storage; sessionStorage persistence was considered and rejected
+for v1 because it contradicts the memory-only token/session design
+(Plan 55 D6 cleanup); a "my recent tasks" list endpoint is the
+honest recovery path — future slice, Q8). Retry on terminal-failed
+= new POST (new task, new possible payments — pt-BR copy must not
+promise "resume").
+
+## 7. Test strategy (no live AWS/LLM in gates — ADR 0005)
+
+| Slice | Locks (fake seams only) |
+|---|---|
+| S0 durable stores | Fake Table: session CRUD + owner/unknown semantics identical to in-memory legs; version-conflict conditional failure; settings snapshot coherence across two store instances over one fake Table (the env-split repro, offline). Existing in-memory tests stay untouched-green. |
+| S1 backend | TestClient with fake runner + fake queue seam: 202 shape; enqueue message = `{task_id}` only; enqueue-failure → `failed` + spend 0 + 500; unauthenticated ⇒ counting fakes prove no task/no enqueue/no `set_cap`; poll: queued→running (no outcome leak), completed body == today's `_chat_response` verbatim (golden compare vs sync path with same fake outcome), failed body + partial spend after a settle-then-crash fake runner; foreign/unknown poll → identical generic 404 (body-equal assertion); store explosion → generic 500. Mutation pins on status-transition conditions and owner check (the survivors that matter). |
+| S2 infra | `node:test` template assertions (Plan 52 harness): FIFO queue + DLQ + redrive count; ESM batchSize/window; worker timeout/visibility numbers; routes×2 stacks with JWT authorizer on every route; IAM action scoping (SendMessage only on queue ARN; no `sqs:*`); SCP type sweep incl. new SQS types allowed-listed explicitly; default synth template-count parity rules per Plan 52 D8 precedent. |
+| S3 worker | Synthetic SQS events + fake runner + fake Table/ledger: claim-once (second delivery executes **zero** times — counting runner proof), stale-running reap (reservations released, partial spend in outcome, no re-execution), runner-exception reap, conditional-complete race discard, TRACE written-and-swallowed parity with sync finalize, `agent_state` write-back version condition. Cron-of-fakes: a settle-then-crash runner proves spend counted exactly once across redeliveries. |
+| S4 frontend | vitest + fake timers: poll cadence; thinking bubble across queued→running→completed; poll 401 → sign-in + resume-after-re-login (task id in memory); poll network error ≠ turn failure; terminal failed bubble; reload loses pending (asserted posture, §6.7); retry = new POST (no task-id reuse). |
+| Gates (each slice) | `./scripts/gates/check.sh` exit 0 (behavior+lint+complexity+deps+duplication+mutation per ADR 0005) + `npm test --prefix infra` where infra is touched. Suites frozen legs (ACC-001…086) zero-delta unless a slice spec explicitly binds new proposed ids (§10) after human freeze. Live verification (one real multi-tool turn, traces + poll sequence) is a post-deploy, human-authorized smoke — never a gate. |
+
+## 8. Risks
+
+- **R1 — SQS under the fellowship SCP is unverified (§2).** If
+  denied, option A cannot deploy in-account; option C (Lambda
+  already allow-listed) replaces the enqueue seam with no worker/
+  endpoint/frontend changes. *Mitigation is procedural: coordinator
+  verifies before S2 (one policy read / trial synth-deploy in the
+  coordinator's deploy step). This spec's ranking is conditional on
+  that check — stated, not buried.*
+- **R2 — Durable-session prerequisite cost (S0).** Session version
+  semantics replace the threading lock; sync/async cross-path races
+  during phase 1 need the version-conflict outcome pinned in S0's
+  spec. Deferring S0 makes async correctness depend on Lambda
+  env-reuse luck (§2 consequence 2).
+- **R3 — Crash-after-settle partial spend.** Claim-once prevents
+  double-charging; it cannot refund settles from an attempt that
+  died before writing its outcome. The failed outcome surfaces
+  `spend_total_usdc` so the user/admin sees paid-without-answer
+  turns instead of hiding them. Window shrinks with worker
+  reliability (no 29s truncation pressure anymore) but never
+  reaches zero — on-chain settles are irreversible in this system.
+- **R4 — API crash between TASK create and enqueue** leaves a
+  `queued` task nobody will execute (no message exists to
+  redeliver). Window is milliseconds on a warm env; a sweeper
+  (poll-side lazy `queued`-too-old ⇒ `failed`) is a recorded
+  follow-up, not v1 scope. Worker-side missing-TASK ack-drop (§6.3
+  step 1) covers the mirror-image orphan.
+- **R5 — Indefinite retention + item growth.** TASK records carry
+  message text indefinitely (traces set the no-TTL precedent);
+  session history in one Dynamo item approaches the 400KB ceiling
+  only at demo++ scale. Both recorded; neither blocks v1.
+- **R6 — Dual-path maintenance (phase 1).** Sync and async finalize
+  share a helper, but two contracts live until the phase-2
+  decision; every buyer change is tested against both. Accepted
+  knowingly as the price of zero frozen-suite breakage.
+- **R7 — FIFO dedup window.** Enqueue dedup (`task_id`) holds for
+  the documented 5-minute FIFO interval; retries after that rely
+  on claim-once, not dedup. Correctness never depends on dedup —
+  it is an optimization, and the spec treats it that way.
+- **R8 — Poll load/throttling.** 2s polls × concurrent turns are
+  trivial at fellow scale (account throttle 10,000 rps, §11);
+  no backoff machinery in v1 beyond the fixed interval.
+
+## 9. Enunciate alignment (read-only; L71/L48)
+
+- **L71** (verbatim in `DONT-MODIFY-*.md:71`): "Repita o pedido com
+  o token de uma conta convidada e autenticada e **mostre a tarefa
+  em execução**" — show the task in execution. The synchronous
+  shape cannot literally satisfy this (no observable in-flight
+  task; the UI shows a spinner over one fetch). Option A's poll
+  surface (`queued → running → completed`, trace id correlatable)
+  is the honest implementation of the enunciate's own wording:
+  the task *is* the unit of execution, visible while it runs.
+  The same line's first half — unauthenticated call returns 401
+  and "não criou tarefa nem iniciou compra" (created no task,
+  started no purchase) — is pinned as an S1 test (§7) and holds
+  identically on the async path (auth dep precedes create/enqueue).
+- **L48** requires token validation on every route that starts
+  tasks, configures the spend cap, or drives the buyer. Both new
+  routes authenticate (gateway JWT + app dep); poll is a read but
+  reveals outcome text, so owner-only enforcement is the correct
+  reading, stricter than the letter.
+- **L71/L72 budget-evidence lines** (cap outside chat; blocked
+  purchase record): unchanged — cap is still set server-side from
+  settings snapshot before any execution (§6.2), now at enqueue;
+  blocked/timeout results still reach the model and the trace.
+
+## 10. Decision questions for the human gate (recommendation first)
+
+One gate at a time (coordinator marshals, Plan 19). Each answer
+below is a freeze act for its slice spec (§7), nothing more.
+
+- **Q1 — Option: approve A (202+SQS-FIFO+poll) as ranked #1,
+  conditional on the coordinator verifying SQS is SCP-allowed
+  before S2, with C (InvokeAsync) as automatic fallback if denied?**
+  *Recommend: yes.* Alternative: pick C now to skip the check —
+  trades FIFO ordering + DLQ visibility for pennies; only worth it
+  if the coordinator already knows SQS is denied.
+- **Q2 — Migration shape: additive phase 1 (`POST /chat/tasks` +
+  poll; sync `/chat` untouched, retirement decided later) vs
+  breaking `POST /chat → 202` now?** *Recommend: additive.* The
+  breaking shape is cleaner long-term but ripples into frozen
+  feature steps (`buyer_steps.py:1623`) in the first slices with
+  no rollback. Sub-decision included here: pin the poll body shape
+  (§6.2 shape note) in S1's spec.
+- **Q3 — Approve prerequisite S0 (Dynamo-backed session store;
+  settings store included?) before async execution slices?**
+  *Recommend: yes, both stores in S0* (one stores module, fixes
+  Plan 52 R3 + the snapshot env-split hazard together; Plan 62 is
+  the adjacent investigation). Alternative: snapshot-carried
+  `agent_state` with in-memory sessions retained — async then
+  silently depends on env-reuse luck (§2 consequence 2); rejected
+  as design, acceptable only as an explicit human deferral.
+- **Q4 — Approve claim-once semantics: a crashed mid-turn task
+  ends `failed` with partial `spend_total_usdc` surfaced, and is
+  never auto-retried (user retry = new paid task)?**
+  *Recommend: yes.* This is the "never double-charge" guarantee's
+  exact boundary (R3). Alternative (memoized paid-call replay for
+  true exactly-once retries) is a larger design (settled-call
+  registry + resource caching) — named future work if the human
+  wants retry-without-repay.
+- **Q5 — FIFO (group=session, dedup=task_id) vs standard queue?**
+  *Recommend: FIFO.* Ordering per session replaces the in-process
+  lock's meaning; cost delta is $0 at this scale (R7). Standard
+  only if SQS-FIFO were SCP-denied while standard allowed
+  (unlikely split; coordinator check covers both).
+- **Q6 — Worker numbers: timeout 600s, visibility 660s, in-worker
+  turn deadline 240s as `blocked:"deadline"` (option D inside A)?**
+  *Recommend: yes as starting pins for S2/S3 specs* — ceilings,
+  not measurements; the first live smoke (§7) is where a human
+  revises them with evidence. Any smaller worker timeout must
+  keep `visibility > worker timeout` invariant.
+- **Q7 — Execution-failure traces: write Plan 59 TRACE records
+  with `status="failed"` for failed tasks (extending today's
+  outcome-status vocabulary `completed|clarification|cancelled`)?**
+  *Recommend: yes* — admins otherwise cannot see paid-but-failed
+  turns in their panel. Alternative: poll-only visibility (today's
+  no-trace-on-exception parity).
+- **Q8 — Reload recovery: accept v1 = reload abandons the pending
+  turn client-side (server completes; admin trace exists; user
+  re-login shows nothing), with a "my recent tasks" list as a
+  follow-up slice?** *Recommend: yes for v1.* Alternative:
+  sessionStorage task-id persistence now — contradicts the
+  memory-only session design; list endpoint is the honest path.
+
+## 11. Gherkin delta proposal — PROPOSED ONLY (requires human freeze)
+
+**No `.feature` file is written or edited by this spec.** Numbering
+note (collision hazard, coordinator to confirm at freeze): frozen
+features run ACC-001…086 (`features/009`); ACC-087…090 are reserved
+by Plan 60 §5 for its S4 freeze; Plan 59's earlier ACC-079…082
+proposals were superseded in numbering by Plan 60 and remain
+unfrozen. Proposals below therefore start at **ACC-091** (human may
+renumber at freeze; ids are placeholders until then).
+
+| Proposed id | Scenario (one line) | Maps to |
+|---|---|---|
+| ACC-091 | Authenticated async create → 202 queued; poll transitions queued→running→completed with the verbatim sync outcome shape | §6.2/§6.3; L71 "tarefa em execução" |
+| ACC-092 | Unauthenticated async create → 401, no task record, no enqueue, no ledger cap, no purchase started | L71 first half; L48 |
+| ACC-093 | Foreign-user poll (valid token, other user's task) → generic 404 identical to unknown id; no outcome content revealed | §6.2 |
+| ACC-094 | Duplicate queue delivery of a claimed/completed task → task executes exactly once; each paid tool settles at most once (counting fakes) | §6.3 claim-once; R3 boundary |
+| ACC-095 | Worker crash after a settle, before outcome → task `failed`, reservations released, partial `spend_total_usdc` > 0 surfaced, no re-execution on redelivery | §6.3 step 4; Q4 |
+| ACC-096 | Multi-tool turn exceeding 30s of tool/model work completes via async path with all funded comparisons present (the §1 live failure, as acceptance) | §1; Plan 52 §13.7(c) option 1 |
+
+Zero-delta requirement for implementation slices: ACC-001…086
+unchanged (sync path §6.5 phase 1) unless the human freeze for a
+specific slice explicitly binds a delta — in which case deferred
+ids (087…090, 091…) are frozen by the human, never by a coder.
+
+## 12. Slice split (path-disjoint order; specs freeze per slice)
+
+| Slice | Scope | Touches | Depends on |
+|---|---|---|---|
+| S0 | Durable `SessionStore` (+ `SettingsStore` per Q3) over `task-ledger`; version-conflict semantics | `apps/buyer-api/src/buyer_api/stores.py` (+new dynamo module), `main.py` resolution, tests + root mirror | — (first) |
+| S1 | `TaskStore` + `POST /chat/tasks` + `GET /chat/tasks/{id}` + enqueue **seam** (fake in tests; no AWS) + sync finalize extraction | `apps/buyer-api/**`, `tests/test_buyer_hardening.py` mirror | S0 contract; snapshot fields frozen in §6.1 |
+| S2 | Infra: FIFO queue+DLQ, worker Function+ESM, IAM, 2 routes ×2 stacks, CORS verify, SCP sweep | `infra/src/stacks/{buyer-lambda,buyer-api}.ts`, `infra/test/**` | R1 check (Q1); §6.6 numbers (Q6) |
+| S3 | Worker handler (`worker.py`, claim-once protocol §6.3) + composition; runtime Dockerfile COPY | `apps/buyer-api/**` (worker module), `infra/runtime/buyer-lambda/Dockerfile`, tests | S1 + S2 shapes |
+| S4 | Frontend polling (§6.7) | `apps/web/**` only | S1 contract (mockable in parallel with S2/S3) |
+
+Parallel-safe after their contracts freeze: S1 ∥ S2 (disjoint
+paths: `apps/**` vs `infra/**`; shared literal risk = the §6.1
+field names, frozen above). S3 waits for both shapes. S4 needs
+only S1's HTTP contract. One human approval gate at a time across
+sessions (Plan 19); thresholds are never renegotiated in-loop
+(ADR 0005; max 2 loop-backs per cause, Plan 15).
+
+## 13. Sources
+
+- Repo anchors (verified 2026-12-14, §1–§2): Plan 52 §13/§13.7,
+  Plan 61 §11, Plan 59 §1/§D-B/§D-C, `buyer_api/{main,turn_runner,
+  paid,hooks,stores,traces,tools,agent}.py`,
+  `shared_python/{ledger,dynamo_ledger}.py`, `seller_api/main.py`
+  (replay store :483-506), `apps/web/src/{App.tsx,apiClient.ts,
+  types.ts,components/ChatPanel.tsx}`,
+  `infra/src/stacks/{buyer-lambda,buyer-api}.ts`,
+  `infra/runtime/buyer-lambda/Dockerfile`, `benchmarks/run.py`,
+  `features/steps/buyer_steps.py:1623`,
+  `DONT-MODIFY-desafio-agentic-payments-x402.md` L48/L71 (verbatim).
+- Botocore 1.44.23 service-model probes (this session, repo venv):
+  `apigatewayv2` `Integration`/`CreateIntegrationRequest` members
+  (no transfer-mode field; `TimeoutInMillis` =
+  `IntegerWithLengthBetween50And30000` "[50-30000]");
+  `apigateway` `Integration.responseTransferMode`
+  (`BUFFERED|STREAM`) and timeout documentation (“increase … only
+  for Regional or private APIs”); `lambda` `InvocationType` enum
+  (`Event|RequestResponse|DryRun`).
+- AWS documentation (accessed 2026-12-14):
+  Lambda response streaming — Python managed-runtime limitation,
+  custom-runtime/Web-Adapter alternatives, disconnect billing
+  (https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html);
+  API Gateway Lambda streaming transfer format + supported-
+  combination table (https://docs.aws.amazon.com/apigateway/latest/developerguide/response-transfer-mode-lambda.html);
+  Lambda quotas — 1800s timeout, 1MB async / 6MB sync payloads
+  (https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html);
+  async invocation semantics, service-side queue, 202
+  (https://docs.aws.amazon.com/lambda/latest/dg/invocation-async.html);
+  SQS→Lambda ESM — at-least-once, idempotency recommendation,
+  batching-window low-traffic delay note, visibility semantics
+  (https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html);
+  SQS FIFO queues — dedup/groups
+  (https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/FIFO-queues.html);
+  API Gateway quotas — 10,000 rps/account-region
+  (https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html).
+- Pricing pages (accessed 2026-12-14; list-price anchors labeled
+  estimates in §4): Lambda requests $0.20/M, x86 duration
+  $0.0000166667/GB-s, free tiers 1M requests / 400k GB-s, async
+  event chunking (https://aws.amazon.com/lambda/pricing/);
+  SQS 1M requests/month free tier, per-request metering
+  (https://aws.amazon.com/sqs/pricing/); HTTP API $1.00/M after
+  1M free (Plan 52 D8 cost note, same pricing family).
+
+## 14. Handoff
+
+```
+goal: spec-only async chat turn shape (options A-D ranked, recommendation-first) — docs/plans/63-async-chat-turns.md
+acceptance: none bound (ADR 0005 item 3 — QA verdict is human review of this doc; §11 ACC-091…096 PROPOSED only, requires human freeze; implementation slices freeze their own acceptance per §7)
+diff: docs/plans/63-async-chat-turns.md only (spec-only; no code, no features/**, no infra, no DONT-MODIFY)
+gates: N/A (spec slice; verification = anchors §1-§2 re-checkable in worktree + botocore/AWS-docs probes §13, dated 2026-12-14)
+loops: 0
+pending: human gate Q1-Q8 (§10) → S0 spec → S1/S2 (parallel-safe) → S3 → S4 per §12; R1 SQS-SCP check gates S2 (fallback = option C seam swap)
+risks: R1 SCP unknown · R2 session prerequisite · R3 crash-after-settle partial spend (never double-charge ≠ never partial-spend) · R4 orphan queued task · headline: ledger idempotency is per-tool_use_id within one run — queue retries must be claim-once or paid turns double-charge
+```
