@@ -8,7 +8,8 @@
   clients; composition (executor + transport + signer + recorder + ledger
   core) is injected by the composition root.
 - PaidTools.catalog_product: internal free (non-x402) presentation read over
-  the executor's transport — not a model tool, never spends (Plan 60 §4).
+  the executor's transport, never spends (Plan 60 §4); its model-facing
+  wrapper is exposed via ``PaidTools.model_tools()``.
 """
 
 from typing import Any
@@ -120,7 +121,7 @@ class PaidTools:
         )
 
     def catalog_product(self, product_id: str) -> dict[str, Any]:
-        """Free per-store catalog read for presentation (internal, not a model tool).
+        """Free per-store catalog read for presentation (internal read).
 
         Delegates to the executor's transport: ``GET /catalog/products/{id}``
         (positional like ``PaidCallExecutor._send``). Never reserves, signs,
@@ -153,6 +154,7 @@ class PaidTools:
     def model_tools(self) -> dict[str, Any]:
         """Return strands-decorated model-facing wrappers for the paid trio.
 
+        Also exposes the free ``catalog_product`` wrapper (fourth key).
         ``strands`` is imported lazily here only (Plan 23 D7): importing
         this module never pulls the LLM framework. Each wrapper exposes
         only business parameters in its schema; ``task_id``/``tool_use_id``
@@ -227,10 +229,53 @@ class PaidTools:
                 ),
             )
 
+        @tool(context=True)
+        def catalog_product(
+            tool_context: Any,
+            product_id: str,
+            store: str | None = None,
+        ) -> dict[str, Any]:
+            """Call when the user asks product/price-detail questions.
+
+            Use this tool for product/price-detail questions: what a
+            product costs, or its price at a specific store. Returns
+            free per-store catalog prices for ``product_id``; pass
+            ``store`` to get only that store's price. If the result
+            reports not_found or an error, relay that honestly to the
+            user and never invent prices.
+            """
+            if not isinstance(product_id, str) or not product_id.strip():
+                return {"error": "validation_error", "field": "product_id"}
+            if store is not None and (
+                not isinstance(store, str) or not store.strip()
+            ):
+                return {"error": "validation_error", "field": "store"}
+            result = paid.catalog_product(product_id)
+            if isinstance(result, dict) and result.get("status") == 404:
+                return {
+                    "error": "not_found",
+                    "product_id": product_id,
+                    "status": 404,
+                }
+            if store is None or not isinstance(result, dict):
+                return result
+            prices = result.get("prices_by_store")
+            if not isinstance(prices, dict):
+                return result
+            if store not in prices:
+                return {
+                    "error": "store_not_found",
+                    "product_id": product_id,
+                    "store": store,
+                    "available_stores": list(prices),
+                }
+            return {**result, "prices_by_store": {store: prices[store]}}
+
         return {
             "aggregator_coupons": aggregator_coupons,
             "store_applicable_coupons": store_applicable_coupons,
             "shipping_quotes": shipping_quotes,
+            "catalog_product": catalog_product,
         }
 
 

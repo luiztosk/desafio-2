@@ -8,6 +8,11 @@ Rules:
   (paid applicable/shipping results and free catalog data) when presenting
   offers to the user. Rank offers by total (store price - discount + shipping),
   then lowest shipping, then highest discount.
+- Call catalog_product for product/price questions before claiming no catalog
+  access. Convert a spoken product name to a slug product_id (for example,
+  "fone xyz" -> product_id "fone-xyz"). If catalog_product returns a
+  not-found or error result, relay not-found/error honestly to the user and
+  never invent prices.
 - If offers tie exactly through discount, present ALL tied offers flagged as
   tied; do NOT force a single winner in presentation (canonical order applies
   only to commit selection).

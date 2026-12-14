@@ -561,7 +561,8 @@ def test_build_agent_resolves_real_bound_paid_tools_to_wrapper(monkeypatch):
     )
     assert len(constructed) == 1
     tools = constructed[0]["tools"]
-    assert _names_of(tools) == [*FREE_NAMES, "aggregator_coupons"]
+    assert _names_of(tools) == [*FREE_NAMES, "catalog_product", "aggregator_coupons"]
+    assert tools[3].tool_spec["name"] == "catalog_product"
     assert tools[-1] is not bound_aggregator
     assert tools[-1].tool_spec["name"] == "aggregator_coupons"
     assert bound_shipping not in tools
@@ -641,6 +642,7 @@ def test_build_agent_real_strands_construction_all_and_public_only(monkeypatch):
         "get_checkout_context",
         "commit_order",
         "clear_product_lock",
+        "catalog_product",
         "aggregator_coupons",
         "store_applicable_coupons",
         "shipping_quotes",

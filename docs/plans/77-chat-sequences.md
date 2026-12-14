@@ -335,3 +335,88 @@ decision — QA verified the zero-dep stance in this slice.
   equality. Add markers only with live evidence, per §8.
 - **Cost creep** — the ≤10-sequence banner guard (§4) is the only brake;
   adding sequences requires editing this spec first.
+
+## 10. Fix record — H1 catalog tool exposed to the model (2026-12-14, branch `slice/catalog-tool-h1`)
+
+Frozen acceptance CAT-01..23 (specifier; human authorization relayed by
+the coordinator brief: human-reported live bug + coordinator sequencing).
+Gauntlet run specifier -> coder -> cleaner -> architect -> hardender ->
+QA (author != reviewer throughout; reviewers fed diff + raw gates + CAT
+ids only). **QA verdict: PASS (CAT-01..23)** — independent probes:
+registry/`format_request` order under all five profiles, scripted-model
+loop executing `catalog_product` end-to-end (filtered toolResult, zero
+executor/KMS calls, ledger unchanged), direct-wrapper 404/validation
+probe, CAT-18 substring probe. Loops: coder-step-cap x2 (resumed same
+session; brief oversized for the 25-step cap), complexity x1 (cleaner:
+CRAP 10.0 test parametrized, cc 10 -> 2), qa-step-cap x1 (resumed to run
+two deferred probes). No gate bounce.
+
+Implementation (touches only `apps/buyer-api/**`,
+`packages/shared-python/src/shared_python/prompts.py`, `tests/**` incl.
+`benchmarks/tests/**` harness pins; `features/*.feature`,
+`benchmarks/run.py`, `benchmarks/chat_sequences.py`, `profiles.py`,
+seller-api, infra zero-diff):
+
+- `buyer_api/tools.py`: `PaidTools.model_tools()` gains a fourth key —
+  lazy `@tool(context=True)` wrapper `catalog_product(tool_context,
+  product_id: str, store: str | None = None)` (tools.py:233) over the
+  unchanged internal `PaidTools.catalog_product` (signature/payloads
+  byte-identical; only stale "not a model tool" docstrings corrected).
+  Wrapper validates product-before-store (exact `validation_error`
+  payloads, zero transport), maps internal `status == 404` to
+  `{"error": "not_found", ...}` before filtering, passes 500/timeout/
+  `catalog_unavailable` verbatim, filters a found store to exactly
+  `{store: price}` in a NEW dict (internal result never mutated),
+  returns exact `store_not_found` (ordered `available_stores`, no
+  prices) for an absent store, and returns 200 bodies lacking a
+  `prices_by_store` dict verbatim (principal ruling). Never calls
+  `executor.execute`; absent from `TOOL_PRICES_USDC` so the
+  BudgetGuard no-ops.
+- `buyer_api/agent.py`: `build_agent` materializes the inventory once
+  (one-shot iterators safe, CAT-15) and derives exactly one catalog
+  wrapper from the first inventory entry whose `__self__` is a
+  `PaidTools` (`_catalog_tools_for_inventory`, agent.py:80) —
+  profile-independent (free tool, like the trio), inserted after the
+  free trio, before profile-paid tools; no owner => HEAD-identical
+  construction. No composition-root edit was needed: both production
+  roots (sync Lambda `infra/runtime/buyer-api/app.py` and
+  `buyer_api/worker.py`) already supply bound `PaidTools` inventories,
+  so the deployed model gains the tool on redeploy alone. Paid trio
+  semantics, `temperature=0`, and `toolChoice auto` untouched.
+- `prompts.py`: CAT-17 guidance — call `catalog_product` for
+  product/price questions before claiming no catalog access; slug
+  example `"fone xyz" -> product_id "fone-xyz"`; relay not-found/
+  errors honestly, never invent prices. All CAT-18 pinned substrings
+  byte-intact.
+- Search-tool verdict: **detail-only, no search tool** — the seller
+  exposes only `GET /catalog/products/{id}` (free) and `GET /offers`
+  (route/USDC prices, not products); no list/search catalog endpoint
+  exists (`seller_api/main.py:883-918`).
+- Tests: new `apps/buyer-api/tests/test_catalog_tool.py` (46 tests) +
+  root mirror `tests/test_catalog_tool_hardening.py`; registry pins
+  updated to the 7-name order in `test_tool_registration.py` (incl.
+  CAT-11 pin at :109 asserting through `tool_registry`/specs so
+  decorator removal fails it); benchmarks harness pins updated
+  (inventory assertions unchanged). Hardender: scoped mutmut 109/109
+  generated mutants killed + 21 manual probes P1-P21 (9 survivors
+  killed by added root-mirror tests; mutmut generates no mutants
+  inside nested wrappers — recorded risk, manual-probe class is the
+  defense). Cleaner: parametrized the CRAP-10 singleton test.
+
+Gates (principal-run `./scripts/gates/check.sh` on the final tree,
+**exit 0**):
+```
+PASS test       (3254 passed, 29 skipped)
+PASS lint
+PASS complexity (657 functions, 0 at/over CRAP 10)
+PASS deps       (4 contracts kept)
+PASS duplication (23 clones, 0.63%)
+PASS mutation   (survived=0, unchecked=0)
+```
+ACC-001..003 green. **No live runs in this slice** — the coordinator
+deploys BuyerLambdaStack post-merge and re-runs
+`benchmarks/chat_sequences.py` live (seqs 1/3/5/6/7/9 expected flips
+once E2E settings are also configured, per §8's second root cause).
+Live LLM behavior remains unproven offline by design (§9): even with
+the tool registered, the model may still deflect to CEP setup until
+the E2E user's settings are configured.

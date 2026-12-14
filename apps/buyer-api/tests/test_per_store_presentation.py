@@ -1,13 +1,14 @@
 """Per-store presentation reads (Plan 60 S3): free catalog_product + prompt pins.
 
-``PaidTools.catalog_product`` is an internal (non-model-facing) free read over
-the executor's transport: it must return exact per-store prices from the real
-seller stack while never reserving/signing/settling/spending, and must fail
-honestly (structured dicts, never raise, never fabricate a price) on 404,
-timeout, and missing transport. The SYSTEM_PROMPT pins guard the Plan 60
-presentation contract: tool-result prices MAY be reported, ties present all
-offers, blocked tools are listed with the ranking marked partial, and the
-commit firewall (no prices/shipping in commit_order) is unchanged.
+``PaidTools.catalog_product`` is a free read over the executor's transport
+whose model-facing wrapper is registered as a tool: it must return exact
+per-store prices from the real seller stack while never reserving/signing/
+settling/spending, and must fail honestly (structured dicts, never raise,
+never fabricate a price) on 404, timeout, and missing transport. The
+SYSTEM_PROMPT pins guard the Plan 60 presentation contract: tool-result
+prices MAY be reported, ties present all offers, blocked tools are listed
+with the ranking marked partial, and the commit firewall (no
+prices/shipping in commit_order) is unchanged.
 """
 
 from types import SimpleNamespace
@@ -148,15 +149,16 @@ def test_catalog_product_none_transport_is_honest_error():
     assert result == {"error": "catalog_unavailable", "product_id": "fone-xyz"}
 
 
-def test_catalog_product_is_not_a_model_tool(stack):
+def test_catalog_product_is_a_model_tool(stack):
     tools = stack.tools.model_tools()
 
     assert set(tools) == {
         "aggregator_coupons",
         "store_applicable_coupons",
         "shipping_quotes",
+        "catalog_product",
     }
-    assert "catalog_product" not in tools
+    assert tools["catalog_product"].tool_spec["name"] == "catalog_product"
 
 
 # ---------------------------------------------------------------------------
@@ -205,3 +207,15 @@ def test_prompt_commit_firewall_forbids_prices():
         "The order system recomputes the final price from the commit; "
         "agent-reported prices are never trusted." in text
     )
+
+
+def test_prompt_catalog_guidance_call_first_slug_and_honest_relay():
+    text = _prompt_text()
+    assert (
+        "Call catalog_product for product/price questions "
+        "before claiming no catalog access." in text
+    )
+    assert "slug product_id" in text
+    assert '"fone xyz" -> product_id "fone-xyz"' in text
+    assert "relay not-found/error honestly" in text
+    assert "never invent prices" in text
