@@ -903,3 +903,93 @@ pending: coordinator code gate → S2 coder; S3 implements buyer_api.worker.hand
 risks: shared buyer-payment role = union grants across API/worker/Fargate (split needs new role) · DLQ grant pinned from synth, not pre-assumed · §6.6 worker.handler sketch superseded by app.worker_handler
 ```
 
+## 16. S1 outcome (async endpoints + enqueue seam + sync finalize extraction, gauntlet complete)
+
+> Executed 2026-12-14 on branch `slice/async-s1-endpoints` under the
+> coordinator relay (async ownership forked; merges route to the MAIN
+> coordinator only — this slice never self-merges, never deploys).
+> Sequence: coder (TDD; loop-back 1 step-cap, loop-back 1 test-gate
+> route-pin) → cleaner → architect → hardender (mutation loop 1) →
+> QA. Downstream roles received diff + raw gate output only. Human
+> gate (Plan 67 §12 CONFIRMED) already in force: option A backbone,
+> additive phase-1 (sync `/chat` untouched), claim-once, FIFO,
+> 600/660/240 pins for S2/S3, failed TRACE posture for S3, A2 adopted
+> in-program (WS slices separate — not S1), Q12 pointer+poll (poll
+> GET is the source of truth).
+
+**Delivered (§6.2/§12 S1):** `POST /chat/tasks` (same JWT auth dep:
+401 dep → 401 sub → session resolve 403/404 generic → no session lock
+→ settings snapshot → mint → S0b `TaskStore.create` TASK(queued)
+with §6.1/Plan 68 §5 carriage verbatim (`schema_version=1`,
+`settings_snapshot` + exact `invocation_state` (no cap),
+`agent_state` deepcopy, `session_version` int CAS anchor from the
+S0a session record, `cap_usdc` float, `message`) → `ledger.set_cap`
+→ enqueue → **202** `{task_id, session_id, status:"queued"}` exactly;
+enqueue/set_cap failure → TASK `failed` spend `0.0`
+(`blocked:[{"blocked":"enqueue_failed"}]`) + generic 500, no seam
+text leaked; S1 never runs the agent (counting-runner pin = 0)).
+`GET /chat/tasks/{task_id}` owner-only poll: 401 unauthenticated /
+missing-sub; unknown **or** foreign → ONE identical generic 404
+`Task not found` (byte-equal pinned, existence-oracle-free); store
+fault → generic 500. Poll shapes pinned per §6.2 shape-note
+recommendation: queued/running `{task_id, session_id, task_status}`
+only (no outcome leak); completed = today's `_chat_response` body
+verbatim (sync 4-key outcome) + `task_status:"completed"`, top-level
+`status` = stored outcome status when present else `"completed"`;
+failed `{task_id, session_id, status:"failed",
+task_status:"failed", outcome:{...empty...},
+spend_total_usdc}`. Sync finalize extraction: `_finalize_turn`
+(release unsettled → metadata TRACE swallow, returns spend/None)
+shared by sync now and the S3 worker (§6.3 step 5); sync
+`POST /chat` byte-behavior preserved (existing `test_chat`
+untouched-green).
+
+**Enqueue seam decision (new `buyer_api/enqueue.py`):**
+`TaskEnqueuer.enqueue(task_id, *, session_id)` — message body is
+exactly `{"task_id": ...}`; `session_id` travels only as the FIFO
+group id, `task_id` as dedup id (§6.2). Resolution mirrors the
+store resolvers (`_resolve_task_enqueuer`): injected enqueuer wins;
+else non-empty **`CHAT_TASK_QUEUE_URL`** (pinned literal S2 sets per
+stack; `AWS_REGION`/`SQS_ENDPOINT_URL` honored) selects
+`SqsTaskEnqueuer` whose boto3 client is built lazily on first
+enqueue (importing `buyer_api.enqueue`/`buyer_api.main` constructs
+no boto3 client — probe-pinned); **unset/empty fails closed**:
+`FailClosedTaskEnqueuer` raises instead of no-op-202 (a silent no-op
+would orphan the task queued forever, §8 R4), so create surfaces
+failed-task + generic 500 until S2 wires the env var. Sync path
+never touches the seam. No AWS/SQS in gates (fake client/fake
+boto3 module only). Composition fence honored: additive route/
+resolver/finalize edits in `main.py` reusing S0b
+`_resolve_task_store`; `_resolve_session`/`_persist_session`
+untouched.
+
+**Gates (principal re-run, `scripts/gates/check.sh`, exit 0):**
+`PASS test (2636 passed, 20 skipped) / PASS lint / PASS complexity
+(0 at/over CRAP 10) / PASS deps (4/4) / PASS duplication (0.71% <
+0.8) / PASS mutation (survived=0 unchecked=0)`. Frozen suite (QA,
+public interfaces): 80 passed, 20 skipped, 0 failed —
+`features/**` zero-delta confirmed. Mutation path: 22 survived +
+10 unchecked (`_poll_outcome`/`_poll_spend`/`_poll_body` defaults,
+`_finalize_turn` spend/created_at, `_task_unavailable` no-tests,
+lazy `_sqs_client` boto3 branch) → hardender root-mirror pins
+(fake-boto3 lazy-client counts) → re-run PASS, no equivalents.
+Architect PASS (non-blocking: botocore-at-import precedent,
+dual closure/`app.state` access, structural `object` client seam).
+QA verdict: **PASS**, 0 bounce to coder; black-box HTTP probes
+(a)–(e) + completed/failed/enqueue-failure shapes all green.
+
+**Loops:** coder-cap 1; test-gate route-pin 1 (root-mirror
+authorizer route set +2 paths); cleaner-cap 1 (3 simplifications,
+principal-verified by gate re-runs); architect-cap 1 (report
+complete; import probes closed by principal); mutation 1
+(hardender). No cause hit the 2-loop escalation cap.
+
+```
+goal: Plan 63 S1 — POST /chat/tasks (202, snapshot carriage, FIFO enqueue seam, fail-closed default) + owner poll GET /chat/tasks/{id} + shared _finalize_turn; sync /chat untouched phase-1
+acceptance: Plan 63 §6.2/§7 S1 row verified; frozen ACC-001…086 zero-delta (features untouched); ACC-091…096 PROPOSED only — NOT written, binding status pending human freeze (Plan 63 §11)
+diff: apps/buyer-api (new enqueue.py; main.py additive routes/resolver/finalize; test_chat_tasks), tests/ mirrors (test_chat_tasks_hardening, test_buyer_hardening route pin), this plan outcome — PR on slice/async-s1-endpoints, no merge, no deploy
+gates: check.sh PASS test/lint/complexity/deps/duplication/mutation (survived=0 unchecked=0), exit 0; features 80 passed/20 skipped/0 failed (QA)
+loops: coder-cap 1, test-gate 1, cleaner-cap 1, architect-cap 1, mutation 1; QA bounce 0
+pending: human freeze ACC-091…096 (external) → MAIN-coordinator merge gate → S2 (set CHAT_TASK_QUEUE_URL + queue/worker infra; SQS-FIFO) ∥ S3 spec must pin whether worker stores outcome.status (see risks); S4 consumes task_status for non-terminal polls
+risks: completed-poll status falls back to "completed" when stored outcome lacks status (S3 must store it for clarification fidelity) · failed blocked literal "enqueue_failed" is S1-specific (worker failures use §6.1 execution_failed sketch) · endpoints-before-S2-env deploy would fail closed 500 (honest, sequenced by coordinator) · duplication margin 0.71% vs 0.8 ceiling — watch next slices
+```

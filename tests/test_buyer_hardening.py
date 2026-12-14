@@ -3843,6 +3843,8 @@ def test_chatmirror_create_app_authorizer_wiring_empty_pool_strings():
     # CognitoAuthorizer("", "", "", verify_fn=...) — the three pool
     # strings are empty by construction (verify_fn is the gate seam).
     # Reachable only via the route dependants (white-box wiring pin).
+    # Plan 63 S1 adds /chat/tasks + /chat/tasks/{task_id} on the same
+    # factory-local dependency (same auth dep as sync /chat).
     runner = ChatMirrorRunner()
     app = buyer_create_app(verify_fn=chatmirror_verify, turn_runner=runner)
     authorizers = {}
@@ -3856,6 +3858,8 @@ def test_chatmirror_create_app_authorizer_wiring_empty_pool_strings():
                 authorizers[route.path] = call
     assert set(authorizers) == {
         "/chat",
+        "/chat/tasks",
+        "/chat/tasks/{task_id}",
         "/settings",
         "/admin/invites",
         "/admin/traces",
@@ -3865,6 +3869,8 @@ def test_chatmirror_create_app_authorizer_wiring_empty_pool_strings():
     }
     for path in (
         "/chat",
+        "/chat/tasks",
+        "/chat/tasks/{task_id}",
         "/settings",
         "/admin/invites",
         "/admin/traces",
