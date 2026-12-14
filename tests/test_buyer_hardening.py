@@ -1535,6 +1535,14 @@ class FakeAgent:
         FakeAgent.instances.append(self)
 
 
+def _tool_names(tools):
+    """Names of tools handed to the fake Agent: wrappers via tool_name, fakes via __name__."""
+    return [
+        getattr(t, "tool_name", None) or getattr(t, "__name__", None)
+        for t in tools
+    ]
+
+
 def test_build_agent_wiring_via_fake_agent(monkeypatch):
     monkeypatch.setattr("strands.Agent", FakeAgent)
     FakeAgent.instances.clear()
@@ -1558,12 +1566,19 @@ def test_build_agent_wiring_via_fake_agent(monkeypatch):
     )
     kwargs = FakeAgent.instances[-1].kwargs
     assert agent is FakeAgent.instances[-1]
-    assert kwargs["model"] == "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    from strands.models.bedrock import BedrockModel
+
+    assert isinstance(kwargs["model"], BedrockModel)
+    assert kwargs["model"].get_config()["model_id"] == (
+        "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    )
+    assert kwargs["model"].get_config()["temperature"] == 0
     assert kwargs["system_prompt"] == SYSTEM_PROMPT
-    assert kwargs["tools"] == [
-        get_checkout_context, commit_order, clear_product_lock,
-        sentinel_profile_tool, fake_shipping,
+    assert _tool_names(kwargs["tools"][:3]) == [
+        "get_checkout_context", "commit_order", "clear_product_lock",
     ]
+    assert kwargs["tools"][3] is sentinel_profile_tool
+    assert kwargs["tools"][4] is fake_shipping
     assert kwargs["state"] == {
         "product_id": None, "locked_store": None, "coupon_code": None,
     }
@@ -1580,7 +1595,11 @@ def test_build_agent_model_state_and_paid_defaults(monkeypatch):
         ledger, model="custom-model", profile="public_only", state={"k": "v"}
     )
     kwargs = FakeAgent.instances[-1].kwargs
-    assert kwargs["model"] == "custom-model"
+    from strands.models.bedrock import BedrockModel
+
+    assert isinstance(kwargs["model"], BedrockModel)
+    assert kwargs["model"].get_config()["model_id"] == "custom-model"
+    assert kwargs["model"].get_config()["temperature"] == 0
     assert kwargs["state"] == {"k": "v"}
     # Profile "all" names resolve from the paid_tools inventory by __name__;
     # empty state dict is falsy -> default state.
@@ -1604,17 +1623,21 @@ def test_build_agent_model_state_and_paid_defaults(monkeypatch):
         paid_tools=[aggregator_coupons, store_applicable_coupons, shipping_quotes],
     )
     kwargs = FakeAgent.instances[-1].kwargs
-    assert kwargs["tools"] == [
-        get_checkout_context, commit_order, clear_product_lock,
-        aggregator_coupons, store_applicable_coupons, shipping_quotes,
+    assert _tool_names(kwargs["tools"][:3]) == [
+        "get_checkout_context", "commit_order", "clear_product_lock",
     ]
+    assert kwargs["tools"][3] is aggregator_coupons
+    assert kwargs["tools"][4] is store_applicable_coupons
+    assert kwargs["tools"][5] is shipping_quotes
     assert not any(isinstance(tool, str) for tool in kwargs["tools"])
     assert kwargs["state"] == {
         "product_id": None, "locked_store": None, "coupon_code": None,
     }
     agent_module.build_agent(ledger, profile="public_only", paid_tools=None)
     kwargs = FakeAgent.instances[-1].kwargs
-    assert kwargs["tools"] == [get_checkout_context, commit_order, clear_product_lock]
+    assert _tool_names(kwargs["tools"]) == [
+        "get_checkout_context", "commit_order", "clear_product_lock",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -4214,10 +4237,11 @@ def test_build_agent_profile_resolution_hit_order_and_extras_dropped(monkeypatch
     )
     assert len(FakeAgent.instances) == 1
     tools = FakeAgent.instances[-1].kwargs["tools"]
-    assert tools == [
-        get_checkout_context, commit_order, clear_product_lock,
-        shipping_quotes, aggregator_coupons,
+    assert _tool_names(tools[:3]) == [
+        "get_checkout_context", "commit_order", "clear_product_lock",
     ]
+    assert tools[3] is shipping_quotes
+    assert tools[4] is aggregator_coupons
     assert store_applicable_coupons not in tools
     assert not any(isinstance(tool, str) for tool in tools)
 
@@ -4246,9 +4270,10 @@ def test_build_agent_profile_resolution_duplicate_first_wins(monkeypatch):
     )
     assert len(FakeAgent.instances) == 1
     tools = FakeAgent.instances[-1].kwargs["tools"]
-    assert tools == [
-        get_checkout_context, commit_order, clear_product_lock, first_shipping,
+    assert _tool_names(tools[:3]) == [
+        "get_checkout_context", "commit_order", "clear_product_lock",
     ]
+    assert tools[-1] is first_shipping
     assert second_shipping not in tools
 
 
@@ -4362,8 +4387,8 @@ def test_build_agent_profile_resolution_unnamed_entries_skipped(monkeypatch):
         paid_tools=[object(), odd_named],
     )
     assert len(FakeAgent.instances) == 1
-    assert FakeAgent.instances[-1].kwargs["tools"] == [
-        get_checkout_context, commit_order, clear_product_lock,
+    assert _tool_names(FakeAgent.instances[-1].kwargs["tools"]) == [
+        "get_checkout_context", "commit_order", "clear_product_lock",
     ]
 
 
@@ -4408,10 +4433,13 @@ def test_build_agent_profile_resolution_non_string_passthrough_position(
         paid_tools=[shipping_quotes],
     )
     assert len(FakeAgent.instances) == 1
-    assert FakeAgent.instances[-1].kwargs["tools"] == [
-        get_checkout_context, commit_order, clear_product_lock,
-        sentinel_a, shipping_quotes, sentinel_b,
+    tools = FakeAgent.instances[-1].kwargs["tools"]
+    assert _tool_names(tools[:3]) == [
+        "get_checkout_context", "commit_order", "clear_product_lock",
     ]
+    assert tools[3] is sentinel_a
+    assert tools[4] is shipping_quotes
+    assert tools[5] is sentinel_b
 
 
 def test_build_agent_profile_resolution_unknown_profile_keyerror(monkeypatch):

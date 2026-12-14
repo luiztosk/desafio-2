@@ -22,7 +22,6 @@ from fastapi.testclient import TestClient
 from buyer_api.agent import build_agent
 from buyer_api.hooks import BudgetGuardCore
 from buyer_api.main import _resolve_ledger, create_app
-from buyer_api.tools import clear_product_lock, commit_order, get_checkout_context
 from buyer_api.turn_runner import TurnOutcome, TurnRequest
 from shared_python.dynamo_ledger import DynamoLedger
 from shared_python.in_memory_ledger import InMemoryLedger
@@ -646,12 +645,12 @@ def test_i_build_agent_identity_with_dynamo_ledger(monkeypatch):
     assert len(constructed) == 1
     kwargs = constructed[0]
     assert kwargs["hooks"][0].ledger is ledger
-    assert kwargs["tools"] == [
-        get_checkout_context,
-        commit_order,
-        clear_product_lock,
-        fake_paid_tool,
+    assert [t.tool_spec["name"] for t in kwargs["tools"][:3]] == [
+        "get_checkout_context",
+        "commit_order",
+        "clear_product_lock",
     ]
+    assert kwargs["tools"][3] is fake_paid_tool
     assert all(not isinstance(tool, str) for tool in kwargs["tools"])
 
 

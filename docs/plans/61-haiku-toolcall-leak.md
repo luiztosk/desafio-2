@@ -358,3 +358,109 @@ pending: human freezes fix acceptance (proposed §6: registry/toolConfig/mocked-
 risks: BudgetGuard hook + paid-tool wrappers have never fired live (F1 must re-verify, §6); temperature/history hardening (F2) unproven until smoke; prompt-only F4 explicitly insufficient alone
 headline: root cause is undecorated plain-callable tools silently dropped by Strands 1.69 — zero tools in the Converse request; D1 remedy = explicit ZodTool registration + BedrockModel temperature 0 + structured messages (ed4bc99); recommended fix = F1 @tool registration with model-facing schemas only, verified offline then G1 smoke
 ```
+
+## 10. Fix-slice outcome — F1+F2 implemented (2026-12-13, branch `slice/haiku-tool-registration`)
+
+Human freeze (coordinator brief, 2026-12-13): F1+F2 only, frozen slice
+acceptance REG-01..07 (§9 pending item, narrowed per §6: structured-history
+half of F2 is a no-op — no history is passed today, `TurnRequest.message`
+is a single string). Gauntlet sequence run with clean-context roles:
+specifier -> coder -> cleaner -> architect (report-only) -> hardender ->
+QA. **QA verdict: BOUNCE on REG-07 only** (see gates below); REG-01..06 PASS.
+
+Implementation (touches only `apps/buyer-api/**`, `tests/test_buyer_hardening.py`
+mirror, `benchmarks/tests/test_run.py` harness pins; seller/packages/web/
+infra/features untouched — `git diff HEAD` on those paths is 0 lines):
+
+- `buyer_api/tools.py`: plain free functions and `PaidTools` internal
+  `(task_id, tool_use_id, inp)` API unchanged in signature/behavior (direct
+  callers: driver, benchmarks, evaluator). New lazy helpers (strands imported
+  only inside functions — Plan 23 D7 preserved, `import buyer_api` stays
+  strands-free): `free_model_tools()` applies `@tool(context=True)` to the
+  free trio; `PaidTools.model_tools()` returns `@tool(context=True)` closures
+  exposing only business inputs (`aggregator_coupons(product_id, limit)`,
+  `store_applicable_coupons(store, cart, customer_profile)`,
+  `shipping_quotes(store, postal_code, cart)`), sourcing `task_id` from
+  `tool_context.invocation_state` and `tool_use_id` from
+  `tool_context.tool_use["toolUseId"]` server-side. One widening: plain
+  `commit_order` coerces a dict `commit` to `OrderCommit` at entry, because
+  the Strands loop delivers pydantic `model_dump()` dicts (probe-proven;
+  direct `OrderCommit` callers unaffected).
+- `buyer_api/agent.py`: `_resolve_profile_tools` semantics unchanged; bound
+  `PaidTools` methods in the resolved profile are translated to that
+  owner's `model_tools()` wrappers (cached per owner per call), all other
+  entries pass through unchanged; tools = `[*free_model_tools(), *translated]`.
+  String model -> `BedrockModel(model_id=model, temperature=0)` (lazy import,
+  default id `us.anthropic.claude-haiku-4-5-20251001-v1:0` unchanged,
+  maxTokens untouched); non-string model instances pass through.
+- Tests: new `apps/buyer-api/tests/test_tool_registration.py` (37 tests)
+  offline proofs — registry == exactly the 6 names under profile `all`
+  (per-tool parametrized pins, REG-01/05), `public_only` == trio only,
+  `format_request` snapshot (toolConfig names in order, `toolChoice auto`,
+  `temperature 0`, maxTokens present, REG-02), schema-leak pins (no
+  `task_id`/`tool_use_id`/`inp`/`tool_context`; business fields present,
+  REG-03), mocked-model loop executing `commit_order` end-to-end via
+  scripted Bedrock-style events (REG-04), text-only `<function_calls>` fake
+  executing nothing with registry still == 6 (REG-06), plus wrapper
+  delegation/defaults, cache/passthrough, and model-branch pins
+  (hardender-added). Existing construction-pin tests updated only where the
+  pinned shape legitimately changed (Agent-bound tools are now `AgentTool`
+  wrappers; string model is now `BedrockModel`): `test_agent.py`,
+  `test_ledger_composition.py`, hardening mirror, benchmarks harness pins
+  (identity -> names/order; inventory assertions unchanged).
+
+Offline proof evidence (zero network/AWS/model calls): registration suite
+37 passed; `test_tools`+`test_turn_runner` 14 passed; builder/profile
+subsets in `test_agent`/`benchmarks`/`test_buyer_hardening` all passing.
+Cleaner: dead `FREE_TRIO` constants/imports removed, stale docstring fixed,
+hardening name-comprehension factored to one helper (behavior-preserving;
+lint PASS after). Architect: PASS in dependency scope (deps gate PASS,
+4 contracts kept; lazy-strands isolation subprocess-verified; retained risk:
+a bound `PaidTools` method whose name is absent from `model_tools()` raises
+`KeyError` before construction — fail-fast with today's 3 profiles).
+
+Gates (principal-run `./scripts/gates/check.sh` on the final tree, exit 1):
+
+```
+FAIL test       (225 failed, 1769 passed, 20 skipped)
+PASS lint
+PASS complexity
+PASS deps
+PASS duplication
+FAIL mutation   (stats collection aborted by a pre-existing failing test)
+```
+
+REG-07 (check.sh exit 0) therefore FAILS strictly as written, but QA
+attribution — verified by principal stash-baseline on unmodified HEAD
+`e7f9c1e` — assigns every remaining failure to the pre-existing
+seller/sim-data catalog-shape drift (Plan 60 per-store pricing:
+`prices_by_store` vs seller `price_brl`/`stores` reads, `KeyError` at
+`seller_api/main.py:277/309`; benchmarks price pins 205.15 vs 180.29),
+not to this diff: at HEAD, lint PASS + ledger-identity PASS (both
+slice-caused items, since fixed), while paid-shipping, seller-dynamo and
+benchmark price-pin tests FAIL identically. Mutation gate is unproven
+until that baseline is fixed (stats abort); buyer_api is in mutmut scope
+(`src/buyer_api` in `[tool.mutmut]`), and hardender verified REG-05 pins
+by inspection + leak/coercion probes.
+
+Disposition (coordinator, option A — human freeze F1+F2 recorded
+2026-12-13): scoped-green sequential delivery per S1/S2 precedent.
+Branch rebased onto `origin/main` @ `1608049` (incl. S2 PR #76, clean
+pop, no conflicts). Rebased gates: test FAIL 9 failed / 1994 passed /
+20 skipped; lint PASS; complexity PASS; deps PASS; duplication PASS;
+mutation FAIL (stats abort — full mutation PASS not claimed; touched-line
+mutant evidence is the hardender pin table above). The 9 reds are exactly
+the S3-owned buyer/evaluator/benchmark price legs:
+`test_paid_tools::{aggregator,applicable}_happy_path` (2),
+`test_evaluator::test_acc048_*` (2) + `test_acc050_*` (1),
+`test_run::{aggregate_skips,aggregate_excludes,main_end_to_end_pin}` (3),
+`test_seller_happy_paths_dual_header_once_each` (1) — all reproduced
+identically on unmodified `origin/main` by principal stash-baseline and
+independently by QA (catalog `stores` KeyError / per-store price-pin
+drift, untouched lines). Scoped QA re-verdict: **PASS-scoped** —
+REG-01..06 PASS, REG-07 PASS-scoped (waived-by-sequencing, conditions
+a–c verified: touched areas green — registration/tools/turn_runner/agent
+77 passed incl. ACC-001..007 driver legs post-S2). Delivery:
+commit + push + PR to `main` from this branch (never merge from the
+slice session). Post-merge live check remains Plan 51 G1 smoke
+(~US$0.01, human-authorized) — not run here, no live calls made.
