@@ -21,9 +21,9 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 | `09-test-plan.md` | Isolated tests per module (unit + contract), mocks for AWS/seller/KMS/Cognito, pass criteria | Test plan |
 | `10-session-task-result-flow-plan.md` | Session → Preflight → Task → `commit_result()` flow; side menu, chat panel, result widget, trace | Draft |
 | `11-directives-by-model.md` | Uncle Bob directives per model (Nemotron 3.5 Super, Qwen 3.6 35B local, Muse Ember 1.1, MiniMax M3.1 Flash): keep/tighten/relax matrix, naming traps, local A/B protocol | Survey (2026-12-10) |
-| `12-directives-remodeling.md` | Repository remodeling under ADR 0005: gated phases (pinned gates → frozen acceptance → roles → remodeling per deployable → local A/B) | Active — phases 1–3 landed (phase 3: 2026-12-10; live §7 confirmation at sign-off) |
-| `13-gauntlet-kilo-agents.md` | Gauntlet (SwarmForge six-pack) implemented in Kilo Code: `.kilo/agent/*` cast + permissions, `.kilo/command/*`, `kilo.json`, gate scripts; sequenced against plan 12 phases 1–5 | Planning (2026-12-10) |
-| `14-frozen-acceptance.md` | Plan 12 Phase 2 (frozen 2026-12-10): 66 Gherkin scenarios in `features/` (ACC-001…066, task = one `/chat` turn), feature→test map to Phase 4 homes, freeze decisions D2/F1–F8 | Frozen (2026-12-10) |
+| `12-directives-remodeling.md` | Repository remodeling under ADR 0005: gated phases (pinned gates → frozen acceptance → roles → remodeling per deployable → local A/B) | Active — phases 1–3 landed (phase 3: 2026-12-10; live §7 confirmation at sign-off); phase-4 slices landed via plans 16–41 (rows below) |
+| `13-gauntlet-kilo-agents.md` | Gauntlet (SwarmForge six-pack) implemented in Kilo Code: `.kilo/agent/*` cast + permissions, `.kilo/command/*`, `kilo.json`, gate scripts; sequenced against plan 12 phases 1–5 | Implemented (2026-12-10) — `.kilo/agent/gauntlet_*.md` cast (7 files) + `kilo.json` default agent |
+| `14-frozen-acceptance.md` | Plan 12 Phase 2 (frozen 2026-12-10): 66 Gherkin scenarios in `features/` (ACC-001…066, task = one `/chat` turn), feature→test map to Phase 4 homes, freeze decisions D2/F1–F8 — later slices extended tagging to 85 distinct ACC ids / 85 Scenario lines (recounted 2026-12-14, Plan 76 §Outcome); freeze record unchanged | Frozen (2026-12-10) |
 | `15-role-protocol.md` | Plan 12 Phase 3 procedure: gauntlet sequence, exclusive checks per role, permission mechanics (first-match), budgets/escalation (2 loops → human), handoff template, done-vs-pending exit evidence | Landed (2026-12-10) — live §7.1–7.3 pending sign-off |
 | `16-phase4-1-pilot-slice.md` | Phase 4.1 pilot slice (shared-python oracle + OrderCommit): scope, literal-copy rules, exit criteria | Landed (2026-12-11) |
 | `17-phase4-2-sim-data-catalog.md` | Phase 4.2 sim-data catalog expansion (32 products, `prod_` ids, store arrays, coupons) + 4.2b oracle sync exit records | Landed (2026-12-11) |
@@ -52,6 +52,10 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 | `40-facilitator-wiring.md` | Facilitator wiring: contract asset + domain extra, buyer refusals, script-local EIP-712 signer, ACC-026/032 freeze delta | Landed via PR #30 (2026-12-12) |
 | `41-wrap-up-status.md` | Wrap-up record 2026-12-12: merged state, gates, next steps 1–7, caveats register, resume instructions | Landed via PR #31 (2026-12-12) |
 | `65-overnight-wrapup-2026-12-14.md` | Overnight wrap-up 2026-12-14 at `main` `cee0944` (successor to Plan 41): merged + deployed state, numbered human queue, caveats register, resume instructions | Wrap-up record (2026-12-14) |
+| `73-pause-state-2026-12-14.md` | Coordinator pause state 2026-12-14: main-session merge authority, deployed-stack inventory, in-flight session map, resume checklist | Pause record (2026-12-14) — landed by the Plan 76 sweep |
+| `74-mutation-metrics.md` | Mutation-testing metrics record: slice-by-slice found/killed counts, worked signer example (§3.2), sourcing rule (recorded gate/PR figures only) | Research record (2026-12-14) |
+| `75-mutation-presentation-notes.md` | Distilled mutation-testing slide notes (bullets + speaker text + evidence pointers), companion to Plan 74 | Presentation notes (2026-12-14) |
+| `76-doc-sweep.md` | Scheduled doc sweep: broken refs, stale content, language rule, presentation coupling; §Outcome appended at sweep time | Executed 2026-12-14 — see §Outcome in the plan file |
 
 ## 3. References (`docs/references/`)
 

@@ -58,7 +58,10 @@ Print stylesheet stacks all stations for PDF handout.
 - Simulated catalog data is labeled on-slide (enunciate requirement).
 - Testnet USDC spend (0.01, one real settle) is reported separately from
   simulated prices and from AWS token costs (~US$ 0.23/suite) — see `data.md`.
-- Login/Cognito UI is described as **in progress**, not shipped (Plan 55).
+- Login/Cognito UI: implemented in the tree (`apps/web/src/components/AuthScreen.tsx`,
+  Plan 55 spec) and published on the S3 web frontend (Plan 73). The deck's Q&A
+  framing (`script.md`) still presents it as the next production step — flagged
+  in Plan 76 §Outcome; deck content is out of scope for the doc sweep.
 - The Fargate/ALB + CloudFront architecture remains in repo for
   unrestricted accounts; this account's SCP forced Lambda + S3 website —
   said out loud in Q&A if asked, detailed in Plan 52.
