@@ -8,6 +8,7 @@
 // (lib/auth) is stubbed so importing App never touches aws-amplify.
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -15,7 +16,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SettingsPayload, SessionDetailView } from "./types";
+import type {
+  ChatTaskPollCompleted,
+  SettingsPayload,
+  SessionDetailView,
+} from "./types";
 
 vi.mock("./apiClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./apiClient")>();
@@ -24,6 +29,8 @@ vi.mock("./apiClient", async (importOriginal) => {
     loadSettings: vi.fn(),
     saveSettings: vi.fn(),
     sendChatMessage: vi.fn(),
+    createChatTask: vi.fn(),
+    getChatTask: vi.fn(),
     loadAdminTraces: vi.fn(),
     loadOwnTraces: vi.fn(),
     loadSessions: vi.fn(),
@@ -43,6 +50,8 @@ vi.mock("./lib/auth", () => ({
 import App from "./App";
 import {
   ApiError,
+  createChatTask,
+  getChatTask,
   loadOwnTraces,
   loadSession,
   loadSessions,
@@ -53,6 +62,8 @@ const loadSettingsMock = vi.mocked(loadSettings);
 const loadSessionsMock = vi.mocked(loadSessions);
 const loadSessionMock = vi.mocked(loadSession);
 const loadOwnTracesMock = vi.mocked(loadOwnTraces);
+const createChatTaskMock = vi.mocked(createChatTask);
+const getChatTaskMock = vi.mocked(getChatTask);
 
 const ECHO: SettingsPayload = {
   postal_code: null,
@@ -97,6 +108,23 @@ beforeEach(() => {
     count: 0,
     limit: 20,
     user_id: "user-sub",
+  });
+  createChatTaskMock.mockResolvedValue({
+    task_id: "task-1",
+    session_id: "sess-1",
+    status: "queued",
+  });
+  getChatTaskMock.mockResolvedValue({
+    task_id: "task-1",
+    session_id: "sess-1",
+    status: "completed",
+    outcome: {
+      text: "Resposta do agente.",
+      clarification: null,
+      commits: [],
+      blocked: [],
+    },
+    task_status: "completed",
   });
 });
 
@@ -370,5 +398,360 @@ describe("App side panel and sign-out placement (Plan 71 §D2)", () => {
     expect(
       screen.getAllByRole("button", { name: "Sair", hidden: true }),
     ).toHaveLength(1);
+  });
+});
+
+// Plan 63 S4 (§20 pins 3-10): async send via POST /chat/tasks + poll.
+// Dev-token entry runs on real timers (waitFor in submitDevToken);
+// fake timers are installed only after entry, then advanced in act.
+describe("App async chat polling (Plan 63 S4)", () => {
+  const TOKEN = makeToken({ sub: "user-sub" });
+
+  function completedPoll(
+    taskId: string,
+    text: string,
+    withCommit = false,
+  ): ChatTaskPollCompleted {
+    return {
+      task_id: taskId,
+      session_id: "sess-1",
+      status: "completed",
+      outcome: {
+        text,
+        clarification: null,
+        commits: withCommit
+          ? [
+              {
+                store: "TiendaLibre",
+                product_id: "prod-1",
+                coupon_code: "PRIMEIRA30",
+              },
+            ]
+          : [],
+        blocked: [],
+      },
+      task_status: "completed",
+    };
+  }
+
+  async function flush(ms = 0) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    await act(async () => {});
+  }
+
+  function sendMessage(text: string) {
+    fireEvent.change(screen.getByLabelText("Mensagem"), {
+      target: { value: text },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("queued -> running -> completed renders outcome incl. commit chip at backoff boundaries", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    createChatTaskMock.mockResolvedValueOnce({
+      task_id: "task-1",
+      session_id: "sess-1",
+      status: "queued",
+    });
+    getChatTaskMock
+      .mockResolvedValueOnce({
+        task_id: "task-1",
+        session_id: "sess-1",
+        task_status: "queued",
+      })
+      .mockResolvedValueOnce({
+        task_id: "task-1",
+        session_id: "sess-1",
+        task_status: "running",
+      })
+      .mockResolvedValueOnce(completedPoll("task-1", "Resposta async.", true));
+
+    sendMessage("quero um fone");
+    await flush(0);
+    expect(createChatTaskMock).toHaveBeenCalledTimes(1);
+    expect(createChatTaskMock).toHaveBeenCalledWith(TOKEN, {
+      message: "quero um fone",
+    });
+    expect(getChatTaskMock).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Pensando…")).not.toBeNull();
+
+    await flush(999);
+    expect(getChatTaskMock).not.toHaveBeenCalled();
+    await flush(1);
+    expect(getChatTaskMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Pensando…")).not.toBeNull();
+
+    await flush(1999);
+    expect(getChatTaskMock).toHaveBeenCalledTimes(1);
+    await flush(1);
+    expect(getChatTaskMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText("Pensando…")).not.toBeNull();
+
+    await flush(4999);
+    expect(getChatTaskMock).toHaveBeenCalledTimes(2);
+    await flush(1);
+    expect(getChatTaskMock).toHaveBeenCalledTimes(3);
+    expect(getChatTaskMock).toHaveBeenCalledWith(TOKEN, "task-1");
+    expect(screen.getByText("Resposta async.")).toBeTruthy();
+    expect(document.querySelector(".commit-chip")).not.toBeNull();
+    expect(document.body.textContent).toContain("Loja: TiendaLibre");
+    expect(screen.queryByLabelText("Pensando…")).toBeNull();
+  });
+
+  it("terminal failed renders the FAILED error bubble copy", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValueOnce({
+      task_id: "task-1",
+      session_id: "sess-1",
+      status: "failed",
+      task_status: "failed",
+      outcome: { text: null, clarification: null, commits: [], blocked: [] },
+      spend_total_usdc: 0.01,
+    });
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(document.querySelector(".bubble-error")).not.toBeNull();
+    expect(
+      screen.getByText(
+        "Algo deu errado ao concluir sua mensagem. Tente novamente.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("transient poll network error does not fail the turn", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock
+      .mockRejectedValueOnce(new ApiError(0))
+      .mockResolvedValueOnce(completedPoll("task-1", "Chegou depois."));
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(document.querySelector(".bubble-error")).toBeNull();
+    expect(screen.queryByLabelText("Pensando…")).not.toBeNull();
+    await flush(2000);
+    expect(screen.getByText("Chegou depois.")).toBeTruthy();
+    expect(document.querySelector(".bubble-error")).toBeNull();
+  });
+
+  it("poll 401 returns to the session-expired sign-in screen", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockRejectedValueOnce(new ApiError(401));
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(
+      screen.getByText("Sua sessão expirou. Entre novamente."),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText("Token de desenvolvimento (somente local)"),
+    ).toBeTruthy();
+  });
+
+  it("poll 404 renders the not-found bubble without expiring the session", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockRejectedValueOnce(new ApiError(404));
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(document.querySelector(".bubble-error")).not.toBeNull();
+    expect(
+      screen.getByText(
+        "Não foi possível encontrar sua mensagem. Tente novamente.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByLabelText("Token de desenvolvimento (somente local)"),
+    ).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: /\(encerrada\)/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /quero um fone/ }),
+    ).toBeTruthy();
+  });
+
+  it("unmount mid-poll stops polling with no further GETs", async () => {
+    const utils = render(<App />);
+    await submitDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValue({
+      task_id: "task-1",
+      session_id: "sess-1",
+      task_status: "running",
+    });
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(getChatTaskMock).toHaveBeenCalledTimes(1);
+
+    utils.unmount();
+    await flush(60000);
+    expect(getChatTaskMock).toHaveBeenCalledTimes(1);
+    expect(createChatTaskMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("whitespace-only message makes zero createChatTask calls", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    const input = screen.getByLabelText("Mensagem");
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await flush(5000);
+    expect(createChatTaskMock).not.toHaveBeenCalled();
+    expect(getChatTaskMock).not.toHaveBeenCalled();
+  });
+
+  it("retry after failed issues a NEW create and polls the NEW task id", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    createChatTaskMock
+      .mockResolvedValueOnce({
+        task_id: "task-old",
+        session_id: "sess-1",
+        status: "queued",
+      })
+      .mockResolvedValueOnce({
+        task_id: "task-new",
+        session_id: "sess-1",
+        status: "queued",
+      });
+    getChatTaskMock
+      .mockResolvedValueOnce({
+        task_id: "task-old",
+        session_id: "sess-1",
+        status: "failed",
+        task_status: "failed",
+        outcome: { text: null, clarification: null, commits: [], blocked: [] },
+        spend_total_usdc: 0,
+      })
+      .mockResolvedValueOnce(
+        completedPoll("task-new", "Resposta da nova tarefa."),
+      );
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(
+      screen.getByText(
+        "Algo deu errado ao concluir sua mensagem. Tente novamente.",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    await flush(0);
+    expect(createChatTaskMock).toHaveBeenCalledTimes(2);
+    expect(getChatTaskMock).toHaveBeenCalledTimes(1);
+
+    await flush(1000);
+    expect(getChatTaskMock).toHaveBeenCalledTimes(2);
+    expect(getChatTaskMock.mock.calls[1][1]).toBe("task-new");
+    expect(screen.getByText("Resposta da nova tarefa.")).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Algo deu errado ao concluir sua mensagem. Tente novamente.",
+      ),
+    ).toBeNull();
+  });
+
+  it("POST 500 renders the existing default error bubble and never polls", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    createChatTaskMock.mockRejectedValueOnce(new ApiError(500));
+
+    sendMessage("quero um fone");
+    await flush(0);
+    expect(document.querySelector(".bubble-error")).not.toBeNull();
+    expect(
+      screen.getByText(
+        "Não foi possível enviar sua mensagem. Tente novamente.",
+      ),
+    ).toBeTruthy();
+    await flush(10000);
+    expect(createChatTaskMock).toHaveBeenCalledTimes(1);
+    expect(getChatTaskMock).not.toHaveBeenCalled();
+  });
+
+  it("poll completed with status clarification renders the clarification callout", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValueOnce({
+      task_id: "task-1",
+      session_id: "sess-1",
+      status: "clarification",
+      outcome: {
+        text: null,
+        clarification: "Qual produto você quer?",
+        commits: [],
+        blocked: [],
+      },
+      task_status: "completed",
+    });
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    const callout = document.querySelector(".clarification-callout");
+    expect(callout).not.toBeNull();
+    expect(callout?.textContent).toContain("Esclarecimento:");
+    expect(screen.getByText(/Qual produto você quer\?/)).toBeTruthy();
+  });
+
+  it("polls always running past the cap render the capped copy with retry", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValue({
+      task_id: "task-1",
+      session_id: "sess-1",
+      task_status: "running",
+    });
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(610000);
+    expect(
+      screen.getByText(
+        "Sua mensagem ainda está sendo processada. Se ela não aparecer, tente novamente.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Algo deu errado ao concluir sua mensagem. Tente novamente.",
+      ),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Tentar novamente" }),
+    ).toBeTruthy();
+  });
+
+  it("POST create 401 shows session-expired sign-in and never polls", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    createChatTaskMock.mockRejectedValueOnce(new ApiError(401));
+
+    sendMessage("quero um fone");
+    await flush(0);
+    expect(
+      screen.getByText("Sua sessão expirou. Entre novamente."),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText("Token de desenvolvimento (somente local)"),
+    ).toBeTruthy();
+    expect(getChatTaskMock).not.toHaveBeenCalled();
   });
 });

@@ -313,6 +313,26 @@ describe("ChatPanel bubble interface", () => {
     expect(onRetry).toHaveBeenCalledWith("turn-1");
   });
 
+  // Plan 63 §20 pin 5: poll-terminal copy wins over the default bubble
+  // copy only when failureMessage is present.
+  it("renders failureMessage instead of the default error copy when present", () => {
+    const { container } = renderPanel({
+      turn: makeTurn({
+        response: null,
+        failed: true,
+        failureMessage:
+          "Algo deu errado ao concluir sua mensagem. Tente novamente.",
+      }),
+    });
+    expect(container.querySelector(".bubble-error")).not.toBeNull();
+    expect(container.textContent).toContain(
+      "Algo deu errado ao concluir sua mensagem. Tente novamente.",
+    );
+    expect(container.textContent).not.toContain(
+      "Não foi possível enviar sua mensagem.",
+    );
+  });
+
   it("keeps the persisted conversation copy", () => {
     const { container } = renderPanel();
     expect(container.textContent).toContain(

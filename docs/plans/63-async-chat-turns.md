@@ -1325,3 +1325,250 @@ pending: MAIN coordinator commit/push/PR + merge gate → main redeploys BuyerLa
 risks: guard is string-level only (dynamically built expressions in unscanned roots would evade it; current code style is constant expressions) · poison-schema claim faults DLQ without a failed-task outcome (accepted brief tradeoff; generic log only) · pre-read get() faults still ack task_unavailable (unchanged, out of scope) · docs/plans/68 historical table still shows bare status expressions (doc debt, outside slice scope)
 ```
 
+## 20. S4 freeze (frontend polling, apps/web only — poll-only, no WS)
+
+> Frozen 2026-12-14 on branch `slice/async-s4-polling` under the
+> coordinator relay (merges route to the MAIN coordinator only — this
+> slice never self-merges, never deploys). Sequence: specifier freeze
+> (this §20) → coder → cleaner → architect → hardender → QA.
+> Downstream roles receive diff + raw gate output only (author ≠
+> reviewer, ADR 0005). Human gate already discharged: Plan 67 §12
+> CONFIRMED (Q2 additive phase-1 retained, Q8 reload-abandon v1, Q12
+> pointer+poll — S4 is poll-only, NO WS code, S5c later). This
+> appendix freezes S4 normatively (§6.2/§6.7/§7-S4-row + pins below);
+> it implements nothing and edits no `features/**`. ACC-091…096 stay
+> PROPOSED, binding pending human freeze (coordinator marshals);
+> frozen ACC-001…086 zero-delta.
+
+**Verified implemented contract (S1, `main.py` `_poll_body` :398-422,
+create :795-859 — trust these anchors):**
+
+- `POST /chat/tasks` → 202 `{task_id, session_id, status:"queued"}`
+  exactly. Enqueue/`set_cap` failure → TASK `failed` spend 0 +
+  generic 500 (NO `task_id` in body, NO 501 anywhere in the contract).
+- `GET /chat/tasks/{id}`: 401 unauthenticated; unknown OR foreign →
+  identical generic 404; store fault → generic 500.
+- Non-terminal (`queued`/`running`): `{task_id, session_id,
+  task_status}` ONLY (no outcome leak).
+- Completed: sync `_chat_response` body verbatim `{task_id,
+  session_id, status:<outcome status
+  completed|clarification|cancelled, fallback "completed">,
+  outcome:{text,clarification,commits,blocked}}` +
+  `task_status:"completed"`.
+- Failed: `{task_id, session_id, status:"failed",
+  task_status:"failed", outcome:{text,clarification,commits,blocked},
+  spend_total_usdc}`.
+- Discriminator is `task_status`, never `status` (vocabulary collision
+  §6.2 shape note).
+
+**Frozen pins (normative for the S4 coder):**
+
+1. **Default path = async-only.** Composer send → `POST /chat/tasks`.
+   NO automatic sync fallback: §6.7 describes async as the path with
+   no fallback branch; §6.5 rollback is an ops config/flag act, not
+   per-request fallback; the implemented contract has no 501 and
+   `enqueue_failed` is not client-visible (generic 500, no `task_id`),
+   so a fallback trigger cannot be detected honestly.
+   `sendChatMessage` stays exported from `apiClient` as the documented
+   rollback seam; App stops calling it.
+2. **`apiClient` additions** (reuse `requestJson`/`ApiError`; 404
+   already in the status union): `createChatTask(token, ChatRequest)`
+   → `POST /chat/tasks` → `ChatTaskCreated {task_id, session_id,
+   status:"queued"}`; `getChatTask(token, taskId)` → `GET
+   /chat/tasks/{encodeURIComponent(taskId)}`. Type the poll body so
+   completed carries `ChatResponse` fields + `task_status:"completed"`,
+   failed carries `status`/`task_status` `"failed"` + `outcome` +
+   `spend_total_usdc`, non-terminal carries `task_status` only
+   (discriminated union or optional-fields interface — coder's choice,
+   behavior pinned by tests).
+3. **Poll schedule (frozen):** `setTimeout` chain, next delay starts
+   only after the previous poll settles (no overlap). Delays: 1000ms,
+   2000ms, then 5000ms capped. Max elapsed 600000ms from successful
+   202 (aligned worker 600s timeout): if a poll settles non-terminal
+   at/after cap, stop and fail the turn with the CAP copy (pin 5);
+   a terminal result arriving at/after cap still wins.
+4. **Token:** `resolveToken()` before create and before EVERY poll GET
+   (existing App resolver; Amplify refresh when configured, held/dev
+   token fallback).
+5. **Turn lifecycle** (`LocalTurn` gains optional `taskId`, `sessionId`,
+   `failureMessage`):
+   - Send appends the pending turn immediately (`response:null`,
+     `failed:false`, `createdAt`) — or, for retry of an existing turn,
+     resets that turn to pending (`response:null`, `failed:false`,
+     `failureMessage` cleared). Thinking bubble persists via existing
+     `sending` state. Single-flight guards unchanged (new-message /
+     retry during poll are already no-ops: composer disabled +
+     `sending` guard — recorded as the “cancel on new message” pin).
+   - POST 202: `conversation.sessionId ← body.session_id` (“open”,
+     first-turn label truncation as today); `turn.taskId ←
+     body.task_id`.
+   - POST `ApiError`: EXACTLY today's catch semantics applied to the
+     pending turn (no double-append): 403/404 → `sessionId` null +
+     conversation closed; failed flag = (`status` 500 || 0); 401 →
+     `handleSessionExpired`; else `setError(toUiError(...))`.
+   - Poll completed: `turn.response ← {task_id, session_id, status,
+     outcome}` from body (`status` kept when
+     completed|clarification|cancelled else `"completed"` fallback),
+     `failed:false`; existing `TurnOutcomeView` renders verbatim
+     (commits chips/blocked/clarification/cancelled unchanged).
+   - Poll failed (`task_status` `"failed"`): `turn.failed=true`,
+     `response` stays null, `failureMessage = "Algo deu errado ao
+     concluir sua mensagem. Tente novamente."` Error bubble, retry
+     offered. Outcome subdict NOT rendered.
+   - Poll 404 `ApiError`: terminal — `turn.failed=true`,
+     `failureMessage = "Não foi possível encontrar sua mensagem.
+     Tente novamente."` No banner, no conversation close (task
+     vanished; should not happen for owner).
+   - Poll 401 `ApiError`: stop loop, `handleSessionExpired()`
+     (existing flow), turn left pending (`failed:false`). DEVIATION
+     recorded: §6.7 sketch's resume-after-re-login is NOT implemented
+     — shipped Plan 69 `applySignedInToken` resets the slate on
+     sign-in (account-switch safety); re-login hydrates fresh,
+     in-flight display abandoned, server task still completes/traces.
+   - Poll transient `ApiError(0)` network and `ApiError(500)` store
+     fault: NOT turn failure — keep polling on next backoff tick
+     (§6.7) until terminal or cap.
+   - Poll any other `ApiError` (403/422): terminal failed bubble with
+     the default existing copy (`failureMessage` absent; pin 5 last
+     bullet governs rendering).
+   - Cap exceeded: `turn.failed=true`, `failureMessage = "Sua
+     mensagem ainda está sendo processada. Se ela não aparecer, tente
+     novamente."`
+   - Error bubble copy precedence: `turn.failureMessage ??` existing
+     `"Não foi possível enviar sua mensagem. Tente novamente."`
+     (existing `ChatPanel` pin preserved when `failureMessage` absent).
+6. **Cancellation:** one timeout handle + cancelled flag checked after
+   every `await`; cancel on terminal outcomes, 401-stop, cap, and App
+   unmount (`useEffect` cleanup). No leaked intervals/timers
+   (`setTimeout` chain only).
+7. **Reload (Q8 v1):** memory-only — persist nothing (no
+   `localStorage`/`sessionStorage`); pending ids vanish on reload,
+   server task completes and traces; existing conversation-note copy
+   unchanged and truthful.
+8. **Retry on terminal-failed** = existing `onRetry` turn semantics →
+   `performTurn` → NEW `POST /chat/tasks` (new `task_id`, new possible
+   payments; NEVER reuse the old `taskId` for polling; copy never
+   promises “resume”).
+9. **Byte-preserved surfaces:** settings load-on-login, invites, auth
+   flows, session restore/hydrate — no behavior change (settings-load
+   slice merged; `App.test` pins must stay green). NO WS code. NO
+   markdown-renderer changes.
+10. **Tests required** (vitest, fake timers driving the REAL production
+    poll path — extraction of a small poll helper is coder's choice,
+    test-only reimplementation is not): queued→running→completed
+    renders outcome (incl. commits chip); failed renders error bubble
+    with FAILED copy; poll 401 → session-expired sign-in; poll 404 →
+    not-found bubble; unmount stops polling (no further GET after
+    unmount + timer advance); backoff delays 1s→2s→5s-capped asserted
+    via fake timers; transient poll network error does not fail turn;
+    blank message makes no call; retry issues a NEW POST (no task-id
+    reuse); `apiClient` create/poll URL/method/bearer/encoding + 401/404
+    `ApiError` mapping. Existing suites green; pins updated ONLY where
+    send-path intentionally changed, each justified in the coder
+    handoff. Gates: vitest + typecheck 0 + build green + bundle secret
+    grep NONE.
+11. **Acceptance binding:** Plan 63 §6.2/§6.7/§7-S4-row + this §20;
+    frozen ACC-001…086 zero-delta (`features` untouched); ACC-091…096
+    remain PROPOSED pending human freeze (coordinator marshals).
+12. **Scope:** `apps/web/**` implementation + this §20 append only. NOT
+    backend/infra/features. No commit/push/deploy/PR by this slice.
+
+```
+goal: Plan 63 S4 — frontend polling (apps/web only, poll-only, no WS): async-only send via POST /chat/tasks + setTimeout poll of GET /chat/tasks/{id} to terminal/cap
+acceptance: Plan 63 §6.2/§6.7/§7-S4-row + this §20 frozen pins (ADR 0005 item 3 — coder codes against this freeze; human gate discharged Plan 67 §12); frozen ACC-001…086 zero-delta (features untouched); ACC-091…096 PROPOSED only — NOT written, binding pending human freeze (coordinator marshals)
+diff: specifier slice = docs/plans/63-async-chat-turns.md §20 append only (no code, no features/**); coder diff bounded to apps/web/** only — no backend/infra/features, no WS code, no markdown-renderer changes
+gates: pending coder — vitest + typecheck 0 + build green + bundle secret grep NONE (no code yet; specifier slice gates N/A, docs-only append)
+loops: 0
+pending: coordinator code gate → S4 coder → cleaner → architect → hardender → QA; human freeze ACC-091…096 external (coordinator marshals); S5c WS later, not S4
+risks: poll 401 abandons in-flight display on re-login (Plan 69 slate-reset deviation; server task still completes/traces) · reload abandons pending ids (Q8 v1 memory-only) · no sync-fallback trigger exists in contract (no 501; enqueue_failed not client-visible) — async-only is honest by construction
+```
+
+## 21. S4 outcome (frontend polling, gauntlet complete)
+
+> Executed 2026-12-14 on branch `slice/async-s4-polling` under the
+> coordinator relay (merges route to the MAIN coordinator only — this
+> slice never self-merges, never deploys, and per §19 precedent makes
+> no commit/push/PR). Sequence: specifier §20 freeze → coder (TDD;
+> loop-back 1 step-cap, resumed) → cleaner (loop-back 1 step-cap;
+> loop-back 1 duplication-gate) → architect-light → hardender (QA
+> bounce loop 1, test-only pins) → QA (cap-resume 1) PASS → principal
+> final-tree evidence. Downstream roles received diff + raw gate
+> output + frozen ids only. Human gate Plan 67 §12 CONFIRMED in
+> force (Q2 additive phase-1 retained, Q8 reload-abandon v1, Q12
+> pointer+poll — S4 is poll-only, NO WS code, S5c later).
+
+**Delivered (§20 pins 1–9):** `apiClient.createChatTask` (POST
+`/chat/tasks` → 202 `{task_id, session_id, status:"queued"}`) +
+`getChatTask` (GET `/chat/tasks/{encodeURIComponent(id)}`, bearer);
+poll body typed as a `task_status`-discriminated union (`queued`/
+`running` ids-only; `completed` = sync `ChatResponse` fields +
+`task_status:"completed"`; `failed` = `status:"failed"` + outcome +
+`spend_total_usdc`); `sendChatMessage` retained exported uncalled
+(§20 pin 1 rollback seam). New `lib/chatPolling.ts` production
+helper: `setTimeout` chain (next delay after settle, no overlap),
+delays 1000→2000→5000ms capped, `resolveToken` before every GET,
+600000ms elapsed cap (terminal at/after cap wins), classification
+completed/failed/401-expired/404-not-found/0+500-transient-continue/
+other-terminal, cancel flag checked after every `await` +
+`clearTimeout`. `App.performTurn`: pending turn appended (or reset
+on retry) immediately with thinking bubble held by `sending`;
+202 stores `sessionId`/`taskId`; POST `ApiError` keeps today's exact
+catch semantics on the pending turn; poll completed fills
+`turn.response` (status picked when
+completed|clarification|cancelled else `"completed"`, rendered
+verbatim by untouched `TurnOutcomeView` incl. commits
+chips/blocked/clarification/cancelled); poll failed/404/capped set
+`failed=true` with the three frozen pt-BR copies (404: no banner,
+no close); poll 401 stops + `handleSessionExpired` (turn pending;
+§20 resume deviation — re-login slate-reset per Plan 69); unmount
+cancels via effect cleanup; fresh-token ref prevents stale-token
+polls. `ChatPanel.LocalTurn` gains optional
+`taskId`/`sessionId`/`failureMessage` (copy precedence
+`failureMessage ??` existing default). Settings load-on-login,
+invites, auth, session restore byte-preserved; nothing persisted
+(Q8 memory-only); retry = NEW POST (new task_id, never re-poll).
+
+**Cleaner:** single runtime home for `TURN_STATUSES` in `types.ts`
+(local duplicates in `ChatPanel.tsx`/`chatPolling.ts` deleted);
+duplication loop-back extracted `backgroundError` (App.tsx
+epoch/401 catch preamble clone) + hoisted one `captureFetch` in
+`apiClient.test.ts` — assertions byte-unchanged. Deferred
+(non-gated): `patchTurn` turn-map dedup, session-expired copy const,
+transient-branch merge.
+
+**Gates (evidence on final tree):** web vitest **19 files / 182
+tests passed** (174 coder + 8 hardender pins: exact 599999/600000ms
+cap boundary both sides, status-pick clarification/cancelled/unknown
+helper+UI, capped-copy UI, POST-401→sign-in, poll-404 negatives) /
+typecheck exit 0 / build exit 0 (pre-existing >500kB chunk warning
+only) / bundle secret grep NONE (real `dist/` re-grepped
+principally) / WebSocket + storage greps NONE. Aggregate
+`./scripts/gates/check.sh` on the python-identical tree (S4 touches
+zero Python): PASS test (2897 passed, 20 skipped) / PASS lint /
+PASS complexity (0 at/over CRAP 10) / PASS deps (4/4) / PASS
+mutation (survived=0 unchecked=0; 6117 killed, 4 timeouts) — summary
+verbatim `FAIL duplication (exit 1)` at 0.82% PRE-cleaner-fix,
+loop-back re-run then PASS, and final-tree
+`duplication.sh` re-run **PASS 0.76%** (220 dup lines / 28894).
+Anomaly recorded: the aggregate script echoed exit 0 despite the
+FAIL summary line — per-gate summary treated as truth, script
+propagation out of slice scope (coordinator awareness). Frozen
+suite (QA run): 80 passed, 20 skipped, 0 failed — `features/**`
+zero-delta confirmed. Architect-light PASS 7/7 (acyclic,
+`types.ts` leaf, manifests unchanged). QA verdict: **PASS** after
+hardender re-verification (pins a–e each PASS with file:line).
+
+**Loops:** coder-cap 1; cleaner-cap 1; duplication-gate 1;
+QA test-strength bounce 1 → hardender 1; qa-cap-resume 1. No cause
+hit the 2-loop escalation cap.
+
+```
+goal: Plan 63 S4 — frontend polling (apps/web only, poll-only, no WS): async-only send POST /chat/tasks 202 + setTimeout poll GET /chat/tasks/{id} (1000→2000→5000 capped, 600000ms cap, token per poll) to terminal; sync /chat untouched server-side, sendChatMessage kept as uncalled rollback seam
+acceptance: Plan 63 §6.2/§6.7/§7-S4-row + §20 pins 1-12 verified (coder+hardender tests, QA PASS); frozen ACC-001…086 zero-delta (features untouched, QA 80 passed/20 skipped); ACC-091…096 PROPOSED only — NOT written, binding pending human freeze (coordinator marshals)
+diff: apps/web (App.tsx performTurn rewrite, apiClient.ts +2 fns, types.ts poll union + TURN_STATUSES, ChatPanel.tsx LocalTurn fields/copy precedence, new lib/chatPolling.ts) + web tests (App/apiClient/ChatPanel/chatPolling suites, 182 total), docs §20 freeze + this §21 — branch slice/async-s4-polling, NO commit/push/PR by this slice (MAIN coordinator owns; merges route to ses_d94ba993 only), NO deploy/publish
+gates: vitest 19 files/182 tests PASS; typecheck 0; build 0; bundle secret grep NONE; check.sh summary PASS test/lint/complexity/deps/mutation (survived=0 unchecked=0) + duplication final-tree PASS 0.76% (loop-back fixed; aggregate pre-fix FAIL 0.82% superseded by isolated re-runs); features 80/20 (QA)
+loops: coder-cap 1, cleaner-cap 1, duplication-gate 1 (0.82%→loop-back→0.76%), test-strength 1 (QA bounce→hardender pins a–e→QA PASS), qa-cap 1; no cause at escalation cap
+pending: MAIN coordinator commit/push/PR + merge gate (merge-ready = shadcn P2 dispatch trigger per coordinator note) → main publishes web after merge (no deploy in slice); human freeze ACC-091…096 (external); S5c frontend WS client later (terminal outcome stays pointer+poll per Q12)
+risks: check.sh echoed exit 0 despite duplication FAIL in summary (per-gate summary is truth; script propagation bug out of scope) · duplication margin thin 0.76% vs 0.8% (~10 lines — deferred dedups restore headroom if taken) · LocalTurn taskId/sessionId write-only but §20-mandated · poll-401/reload abandon in-flight display (server task completes/traces; Q8 v1) · first poll fires 1000ms after 202
+```
+

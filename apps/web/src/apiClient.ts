@@ -10,6 +10,8 @@ import type {
   AdminTracesResponse,
   ChatRequest,
   ChatResponse,
+  ChatTaskCreated,
+  ChatTaskPollBody,
   InviteRequest,
   InviteResponse,
   SessionDetailView,
@@ -128,6 +130,33 @@ export function sendChatMessage(
   return requestJson<ChatResponse>(
     "/chat",
     { method: "POST", body: JSON.stringify(request) },
+    token,
+  );
+}
+
+/**
+ * POST /chat/tasks — create an async chat task (Plan 63 §20 pin 2).
+ * sendChatMessage above stays the rollback seam; App uses this path.
+ */
+export function createChatTask(
+  token: string,
+  request: ChatRequest,
+): Promise<ChatTaskCreated> {
+  return requestJson<ChatTaskCreated>(
+    "/chat/tasks",
+    { method: "POST", body: JSON.stringify(request) },
+    token,
+  );
+}
+
+/** GET /chat/tasks/{id} — poll one async task; the id segment is escaped. */
+export function getChatTask(
+  token: string,
+  taskId: string,
+): Promise<ChatTaskPollBody> {
+  return requestJson<ChatTaskPollBody>(
+    `/chat/tasks/${encodeURIComponent(taskId)}`,
+    { method: "GET" },
     token,
   );
 }

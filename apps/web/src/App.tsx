@@ -3,7 +3,7 @@
 // plus in-memory conversation state preserved across view switches.
 // Sends go through apiClient only; Amplify goes through lib/auth only.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ChatPanel from "./components/ChatPanel";
 import type { LocalConversation } from "./components/ChatPanel";
 import { createConversation, newId, projectHistory } from "./components/ChatPanel";
@@ -15,7 +15,8 @@ import CollapsiblePanel from "./components/CollapsiblePanel";
 import AccountPanel from "./components/AccountPanel";
 import UserWidget from "./components/UserWidget";
 import { Button } from "./components/ui/button";
-import { ApiError, loadSession, loadSessions, sendChatMessage } from "./apiClient";
+import { ApiError, createChatTask, getChatTask, loadSession, loadSessions } from "./apiClient";
+import { pollChatTask } from "./lib/chatPolling";
 import type { ChatRequest } from "./types";
 import { appConfig } from "./lib/app-config";
 import {
@@ -113,6 +114,11 @@ export default function App() {
   // Synchronous epoch mirror (Plan 69 §D-E): stale list/detail fetches
   // resolving after an account switch are compared against this ref.
   const tokenEpochRef = useRef(0);
+  // Latest token resolver + active poll cancel (Plan 63 §20 pins 4-6):
+  // a poll spans renders, so it must never close over a stale token.
+  const resolveTokenRef = useRef<() => Promise<string>>(async () => "");
+  const pollCancelRef = useRef<(() => void) | null>(null);
+  const unmountedRef = useRef(false);
   const detailInFlightRef = useRef<Set<string>>(new Set());
   const [initialConversation] = useState<LocalConversation>(() =>
     createConversation(),
@@ -204,12 +210,8 @@ export default function App() {
           return [...prev, ...fresh];
         });
       } catch (caught) {
-        if (tokenEpochRef.current !== epochSnapshot) {
-          return;
-        }
-        const apiError = caught instanceof ApiError ? caught : new ApiError(0);
-        if (apiError.status === 401) {
-          void handleSessionExpired();
+        const apiError = backgroundError(caught, epochSnapshot);
+        if (apiError === null) {
           return;
         }
         setError(toUiError(apiError));
@@ -224,6 +226,25 @@ export default function App() {
     setAuthView("signIn");
     setAuthError("Sua sessão expirou. Entre novamente.");
     await signOutUser();
+  };
+
+  // Shared background-fetch error guard (Plan 69 §D-E): a stale epoch
+  // snapshot stops silently; a 401 routes to session-expired. Returns
+  // the normalized ApiError when the caller handles it inline, or
+  // null when the caller must stop.
+  const backgroundError = (
+    caught: unknown,
+    epochSnapshot: number,
+  ): ApiError | null => {
+    if (tokenEpochRef.current !== epochSnapshot) {
+      return null;
+    }
+    const apiError = caught instanceof ApiError ? caught : new ApiError(0);
+    if (apiError.status === 401) {
+      void handleSessionExpired();
+      return null;
+    }
+    return apiError;
   };
 
   const handleRoute = async (route: SignInRoute) => {
@@ -312,6 +333,19 @@ export default function App() {
     return idToken ?? "";
   };
 
+  // Fresh resolver every render so a long poll never uses a stale token.
+  resolveTokenRef.current = resolveToken;
+
+  // Cancel any active poll on unmount; no state updates after cancel.
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      pollCancelRef.current?.();
+      pollCancelRef.current = null;
+    };
+  }, []);
+
   const updateConversation = (
     id: string,
     updater: (conversation: LocalConversation) => LocalConversation,
@@ -340,66 +374,149 @@ export default function App() {
     if (!conversation) {
       return;
     }
-    setSending(true);
-    setError(null);
+    const isFirstTurn = conversation.turns.length === 0;
     // Omit session_id before the first turn of a conversation (§1.2);
     // never send "" (it would resolve to unknown -> 404).
     const request: ChatRequest = conversation.sessionId
       ? { message, session_id: conversation.sessionId }
       : { message };
+    const turnId = existingTurnId ?? newId();
+    setSending(true);
+    setError(null);
+    // Pending turn appears immediately (Plan 63 §20 pin 5): a retry
+    // resets its existing turn instead of appending a second bubble.
+    updateConversation(conversationId, (current) => ({
+      ...current,
+      turns:
+        existingTurnId !== null
+          ? current.turns.map((turn) =>
+              turn.id === turnId
+                ? {
+                    ...turn,
+                    response: null,
+                    failed: false,
+                    failureMessage: undefined,
+                    taskId: undefined,
+                    sessionId: undefined,
+                  }
+                : turn,
+            )
+          : [
+              ...current.turns,
+              {
+                id: turnId,
+                userMessage: message,
+                response: null,
+                failed: false,
+                createdAt: Date.now(),
+              },
+            ],
+    }));
     try {
-      const authToken = await resolveToken();
-      const response = await sendChatMessage(authToken, request);
+      const authToken = await resolveTokenRef.current();
+      if (unmountedRef.current) {
+        return;
+      }
+      const created = await createChatTask(authToken, request);
+      if (unmountedRef.current) {
+        return;
+      }
       updateConversation(conversationId, (current) => ({
         ...current,
-        sessionId: response.session_id,
+        sessionId: created.session_id,
         status: "open",
-        label:
-          current.turns.length === 0
-            ? truncateLabel(message)
-            : current.label,
-        turns:
-          existingTurnId !== null
-            ? current.turns.map((turn) =>
-                turn.id === existingTurnId
-                  ? { ...turn, response, failed: false }
-                  : turn,
-              )
-            : [
-                ...current.turns,
-                {
-                  id: newId(),
-                  userMessage: message,
-                  response,
-                  failed: false,
-                  createdAt: Date.now(),
-                },
-              ],
+        label: isFirstTurn ? truncateLabel(message) : current.label,
+        turns: current.turns.map((turn) =>
+          turn.id === turnId
+            ? { ...turn, taskId: created.task_id, sessionId: created.session_id }
+            : turn,
+        ),
       }));
+      const poll = pollChatTask({
+        taskId: created.task_id,
+        resolveToken: () => resolveTokenRef.current(),
+        getChatTask,
+      });
+      pollCancelRef.current = poll.cancel;
+      const result = await poll.promise;
+      if (pollCancelRef.current === poll.cancel) {
+        pollCancelRef.current = null;
+      }
+      if (result.kind === "cancelled") {
+        return;
+      }
+      const markFailed = (failureMessage: string | undefined) => {
+        updateConversation(conversationId, (current) => ({
+          ...current,
+          turns: current.turns.map((turn) =>
+            turn.id === turnId
+              ? { ...turn, response: null, failed: true, failureMessage }
+              : turn,
+          ),
+        }));
+      };
+      switch (result.kind) {
+        case "completed":
+          updateConversation(conversationId, (current) => ({
+            ...current,
+            turns: current.turns.map((turn) =>
+              turn.id === turnId
+                ? {
+                    ...turn,
+                    response: result.body,
+                    failed: false,
+                    failureMessage: undefined,
+                    taskId: result.body.task_id,
+                    sessionId: result.body.session_id,
+                  }
+                : turn,
+            ),
+          }));
+          break;
+        case "failed":
+          markFailed(
+            "Algo deu errado ao concluir sua mensagem. Tente novamente.",
+          );
+          break;
+        case "not-found":
+          markFailed(
+            "Não foi possível encontrar sua mensagem. Tente novamente.",
+          );
+          break;
+        case "other-error":
+          markFailed(undefined);
+          break;
+        case "capped":
+          markFailed(
+            "Sua mensagem ainda está sendo processada. Se ela não aparecer, tente novamente.",
+          );
+          break;
+        case "expired":
+          // Turn stays pending (failed:false); sign-in resets the slate.
+          void handleSessionExpired();
+          break;
+      }
     } catch (caught) {
+      if (unmountedRef.current) {
+        return;
+      }
       const apiError = caught instanceof ApiError ? caught : new ApiError(0);
       const clearsSession = apiError.status === 403 || apiError.status === 404;
       updateConversation(conversationId, (current) => ({
         ...current,
         sessionId: clearsSession ? null : current.sessionId,
         status: clearsSession ? "closed" : current.status,
-        label:
-          current.turns.length === 0
-            ? truncateLabel(message)
-            : current.label,
-        turns:
-          existingTurnId !== null
-            ? current.turns
-            : [
-                ...current.turns,
-                {
-                  id: newId(),
-                  userMessage: message,
-                  response: null,
-                  failed: apiError.status === 500 || apiError.status === 0,
-                  createdAt: Date.now(),
-                },
-              ],
+        label: isFirstTurn ? truncateLabel(message) : current.label,
+        turns: current.turns.map((turn) =>
+          turn.id === turnId
+            ? {
+                ...turn,
+                response: null,
+                failed: apiError.status === 500 || apiError.status === 0,
+                failureMessage: undefined,
+              }
+            : turn,
+        ),
       }));
       if (apiError.status === 401) {
         // Failed turn stays appended above (transcript preserved);
@@ -409,7 +526,9 @@ export default function App() {
         setError(toUiError(apiError));
       }
     } finally {
-      setSending(false);
+      if (!unmountedRef.current) {
+        setSending(false);
+      }
     }
   };
 
@@ -470,12 +589,8 @@ export default function App() {
           hydrated: true,
         }));
       } catch (caught) {
-        if (tokenEpochRef.current !== epochSnapshot) {
-          return;
-        }
-        const apiError = caught instanceof ApiError ? caught : new ApiError(0);
-        if (apiError.status === 401) {
-          void handleSessionExpired();
+        const apiError = backgroundError(caught, epochSnapshot);
+        if (apiError === null) {
           return;
         }
         if (apiError.status === 403 || apiError.status === 404) {
