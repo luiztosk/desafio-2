@@ -22,6 +22,7 @@ from shared_python.schemas import OrderCommit
 
 from .agent import build_agent
 from .stores import AccountSettings
+from .tools import PaidTools
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,29 @@ def _result_text(result: Any) -> str:
     # (line 110, after calling ``agent(input, invocation_state=...)`` at
     # line 90) — mirrored exactly, no other shape is guessed at.
     return str(result)
+
+
+def _warm_sellers(tools: Any) -> None:
+    """Best-effort seller pre-warm, once per distinct ``PaidTools`` owner.
+
+    Bound paid tools carry their owner as ``__self__``; warming through
+    that owner's executor reuses the same transport instance the paid
+    calls will use. Any failure (missing/non-callable/ raising
+    ``warm_seller``) is swallowed: pre-warm never fails the turn.
+    """
+    seen: set[int] = set()
+    for tool in tools or []:
+        owner = getattr(tool, "__self__", None)
+        if not isinstance(owner, PaidTools) or id(owner) in seen:
+            continue
+        seen.add(id(owner))
+        warm = getattr(owner.executor, "warm_seller", None)
+        if not callable(warm):
+            continue
+        try:
+            warm()
+        except Exception:  # noqa: BLE001, S110  (pre-warm never fails the turn)
+            pass
 
 
 def _commits_from_agent_state(agent_state: MutableMapping) -> list[OrderCommit]:
@@ -141,6 +165,12 @@ class StrandsTurnRunner:
 
     def run(self, request: TurnRequest) -> TurnOutcome:
         tools = self._tools_factory(request) if self._tools_factory is not None else []
+        # Warm via PaidTools inventory presence on the same
+        # executor/transport instance. Prod profile is always "all", so
+        # inventory gating (not profile resolution) decides; duplicating
+        # profile resolution here was rejected. Cost is bounded by the
+        # transport's 2s warm timeout; warmup failure never fails the turn.
+        _warm_sellers(tools)
         kwargs: dict[str, Any] = {
             "ledger": request.ledger,
             "profile": self._profile,

@@ -464,3 +464,111 @@ a–c verified: touched areas green — registration/tools/turn_runner/agent
 commit + push + PR to `main` from this branch (never merge from the
 slice session). Post-merge live check remains Plan 51 G1 smoke
 (~US$0.01, human-authorized) — not run here, no live calls made.
+
+## 11. Follow-up slice outcome — paid-tool timeouts + seller pre-warm (2026-12-14, branch `slice/paid-tool-timeout`)
+
+Live evidence after §10 merged (coordinator, deployed, 2026-12-13): tools
+execute now, but paid seller calls time out (buyer logs show the model
+narrating coupon-fetch timeouts). Seller Lambda cold invoke measured
+24.7s (secrets fetch + imports + CDP verify/settle), warm settles take
+seconds — both exceed the httpx default 5s read timeout in
+`HttpxSellerTransport`. Frozen acceptance TMO-01..16 (specifier, frozen
+by the coordinator brief = human approval under overnight deploy
+authority); gauntlet run specifier -> coder -> cleaner -> architect ->
+hardender -> QA, author != reviewer throughout. QA verdict: **PASS-
+scoped** (conditions below). Delivery on QA pass per brief: commit +
+push branch + PR to `main`; never main/merge; **no deploy** — the
+coordinator redeploys BuyerLambda on top and live-retests.
+
+Implementation (touches only `paid.py` + `turn_runner.py` + tests;
+seller/infra/`agent.py`/`tools.py`/`hooks.py`/`main.py`/`features/**`
+zero-diff, QA-pinned):
+
+- `buyer_api/paid.py`: `HttpxSellerTransport` builds its lazy client
+  with explicit `httpx.Timeout(connect=5, read=25, write=10, pool=5)`
+  (injected clients untouched; `import buyer_api.paid` stays httpx-free).
+  New `SellerTimeoutError`: the transport converts every
+  `httpx.TimeoutException` subclass to it (`str(exc)` only, chained);
+  non-timeout errors propagate unchanged. The `SellerTransport`
+  protocol gained optional `timeout=None`, forwarded to the client
+  only when not `None`. `PaidCallExecutor.execute` catches
+  `SellerTimeoutError` at BOTH `_send` sites (unsigned and signed
+  retry): settles exactly once `success=False` and returns exactly
+  `{"blocked": "timeout", "tool": <tool>}` as the model-visible tool
+  result — parallel to the budget block; no exception escapes (pre-fix
+  it bubbled through the tool to a `/chat` 500). `warm_seller()` issues
+  exactly one `GET /offers` (free route) with per-request `timeout=2.0`
+  on the same transport, swallows every transport `Exception`, ignores
+  status, and performs no reserve/settle/sign/record (never spend).
+  Budget math is documented in a comment at the transport: HTTP API
+  caps ~30s and the buyer Lambda is pinned at 29s (Plan 52 D7/R2), so
+  the whole turn incl. model calls must fit 29s; `read=25s` is sized
+  to the measured 24.7s cold invoke — a first paid call against a cold
+  seller can consume nearly all of it on ONE of its two invokes, and
+  multi-paid-tool turns can still be gateway-truncated (caller sees a
+  gateway error, not the blocked dict); warm settles take seconds, so
+  25s is cold-start headroom, not a promise; connect/write/pool
+  5/10/5s are generous ceilings for small JSON bodies to one endpoint.
+- `buyer_api/turn_runner.py`: `_warm_sellers(tools)` runs after
+  `tools_factory(request)` and before `agent_factory`: it derives
+  distinct `PaidTools` owners from bound-method `__self__` (the
+  `agent.py` precedent), calls `owner.executor.warm_seller()` once per
+  owner on the SAME transport instance the paid calls will use, and
+  swallows all failures (missing/exploding warmers never fail the
+  turn). Gating is inventory-presence, not profile resolution (prod
+  profile is always `"all"`; cost bounded by the 2s warm timeout) —
+  TMO-13. Zero infra wiring needed: the composition root already
+  returns bound `PaidTools` methods per turn. `TurnOutcome.blocked`
+  stays `[]` (TMO-07): populating it is a pre-existing gap for ALL
+  blocked causes (budget blocks included) and needs a hook-level
+  recorder follow-up (`hooks.py`, out of scope here).
+- Tests: new `apps/buyer-api/tests/test_paid_timeout.py` (35 tests
+  after hardender additions) + root mirror section in
+  `tests/test_buyer_hardening.py` (30 `timeoutmirror` tests + the
+  lazy-client factory pinning the TMO-01 values). Hardender added
+  killing pins for survivors found by inspection (truthiness-vs-`None`
+  timeout forwarding, hardcoded tool name, `except Exception`
+  widening at both executor sites and the warm/runner layers,
+  `tools or []` removal) and spot-checked M1-M6 mutants: M1-M5 killed
+  only by the new tests, M6 already killed. Cleaner: lint/complexity/
+  duplication PASS, no edits (`execute` CRAP 9.0 < 10 at 100% cov,
+  `_warm_sellers` CRAP 7.0). Architect: PASS (4 deps contracts kept;
+  retained risk: a renamed `warm_seller` degrades silently to
+  no-pre-warm by design).
+
+Gates (principal-run `./scripts/gates/check.sh` on the final tree,
+exit 1):
+
+```
+FAIL test       (9 failed, 2059 passed, 20 skipped)
+PASS lint
+PASS complexity
+PASS deps
+PASS duplication
+FAIL mutation   (stats collection aborted by a pre-existing failing test)
+```
+
+TMO-16 scoped-green: the 9 test failures are exactly the pre-recorded
+baseline set on clean HEAD `d5181a1` (principal stash-free baseline +
+QA reproduction): `test_paid_tools::{aggregator,applicable}_happy_path`
+(2), `test_evaluator::test_acc048_*` (2) + `test_acc050_*` (1),
+`test_run::{aggregate_skips,aggregate_excludes,main_end_to_end_pin}`
+(3), `test_seller_happy_paths_dual_header_once_each` (1) — all
+S3-owned seller/sim-data catalog drift, zero touched-area failures.
+Full mutation PASS not claimed (stats abort unchanged); touched-line
+mutant evidence is the hardender table above. Loops: 1 (cause: coder
+step cap — same coder session resumed to completion; no gate bounce).
+
+Risks recorded, not hidden: a signed-retry timeout may hide a
+completed seller-side settlement behind the buyer-side release (same
+semantics as the pre-existing non-200 retry release; only the seller
+replay store mitigates exact replays); the 2s pre-warm can only
+trigger/overlap seller cold start, never complete a 24.7s-class cold
+invoke inside 2s, and whether API GW/Lambda finishes init after the
+buyer-side disconnect is unproven; per-call 25s x 2 invokes x N paid
+tools remains unbounded against the 29s/30s turn ceilings — the
+blocked dict reaches the model only if the buyer Lambda survives to
+return it; non-timeout transport errors (`ConnectError` etc.) still
+propagate as before (deliberate scope); timeouts stay invisible in
+`/chat` `outcome.blocked` and traces, same as budget blocks today.
+No live calls were made in this slice.

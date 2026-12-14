@@ -66,6 +66,7 @@ from buyer_api.paid import (
     HttpxSellerTransport,
     InMemoryMismatchRecorder,
     PaidCallExecutor,
+    SellerTimeoutError,
     ShippingQuoteInput,
     TransportRequest,
     TransportResponse,
@@ -1084,15 +1085,22 @@ def test_httpx_transport_lazy_client_cached_with_base_url(monkeypatch):
     built = []
     fake_client = FakeHttpClient(FakeHttpResponse(200, {}))
 
-    def factory(base_url=None):
-        built.append(base_url)
+    def factory(base_url=None, timeout=None):
+        built.append((base_url, timeout))
         return fake_client
 
     monkeypatch.setattr("httpx.Client", factory)
     transport = HttpxSellerTransport("http://seller.example")
     assert transport._http_client() is fake_client
     assert transport._http_client() is fake_client
-    assert built == ["http://seller.example"]
+    assert len(built) == 1
+    base_url, timeout = built[0]
+    assert base_url == "http://seller.example"
+    # TMO-01 frozen budget: connect/read/write/pool == 5/25/10/5.
+    assert timeout.connect == 5.0
+    assert timeout.read == 25.0
+    assert timeout.write == 10.0
+    assert timeout.pool == 5.0
 
 
 # ---------------------------------------------------------------------------
@@ -6162,3 +6170,434 @@ def test_tracemirror_create_app_dynamo_single_table_factory_call(
     assert calls == ["dynamo"]
     assert [call["Item"]["sk"] for call in table.put_calls] == ["TRACE"]
     assert table.put_calls[0]["Item"]["pk"].startswith("TASK#")
+
+
+# ---------------------------------------------------------------------------
+# Timeout mirror (TMO-01..14): transport translation/forwarding, executor
+# timeout dicts, warm_seller shape/swallow, runner warm-once wiring.
+# Local timeout-accepting fakes (the file's FakeHttpClient/StubTransport
+# predate the timeout kwarg); helpers reused: FakeHttpResponse,
+# _executor_with, correct_402_body, shipping_input, StrandsMirrorAgent,
+# _strandsmirror_request.
+# ---------------------------------------------------------------------------
+import httpx as _timeoutmirror_httpx
+
+
+class TimeoutMirrorHttpClient:
+    """httpx.Client double recording kwargs; optional scripted error."""
+
+    def __init__(self, error=None):
+        self._error = error
+        self.kwargs_calls: list = []
+
+    def request(self, method, path, params=None, json=None, headers=None, **kw):
+        self.kwargs_calls.append(kw)
+        if self._error is not None:
+            raise self._error
+        return FakeHttpResponse(200, {"ok": True}, {})
+
+
+class TimeoutMirrorTransport:
+    """SellerTransport double: queued outcomes, records full call tuples."""
+
+    def __init__(self, script, events=None):
+        self._script = list(script)
+        self.calls: list = []
+        self._events = events
+
+    def request(
+        self, method, path, params=None, json_body=None, headers=None, timeout=None
+    ):
+        self.calls.append((method, path, params, json_body, headers, timeout))
+        if self._events is not None:
+            self._events.append("warm")
+        outcome = self._script.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+class TimeoutMirrorAgentFactory:
+    """agent_factory double appending an event before returning the agent."""
+
+    def __init__(self, events):
+        self._events = events
+        self.agent = StrandsMirrorAgent()
+        self.calls: list = []
+
+    def __call__(self, **kwargs):
+        self._events.append("agent_factory")
+        self.calls.append(kwargs)
+        return self.agent
+
+
+def test_timeoutmirror_transport_timeout_kwarg_omitted_then_forwarded():
+    client = TimeoutMirrorHttpClient()
+    transport = HttpxSellerTransport("http://seller.example", client=client)
+    transport.request("GET", "/x")
+    transport.request("GET", "/offers", timeout=2.0)
+    assert client.kwargs_calls == [{}, {"timeout": 2.0}]
+
+
+def _timeoutmirror_request():
+    return _timeoutmirror_httpx.Request("GET", "http://seller.example/offers")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _timeoutmirror_httpx.ConnectTimeout("c", request=_timeoutmirror_request()),
+        _timeoutmirror_httpx.ReadTimeout("r", request=_timeoutmirror_request()),
+        _timeoutmirror_httpx.WriteTimeout("w", request=_timeoutmirror_request()),
+        _timeoutmirror_httpx.PoolTimeout("p", request=_timeoutmirror_request()),
+    ],
+)
+def test_timeoutmirror_each_httpx_timeout_becomes_seller_timeout(error):
+    client = TimeoutMirrorHttpClient(error=error)
+    transport = HttpxSellerTransport("http://seller.example", client=client)
+    with pytest.raises(SellerTimeoutError) as excinfo:
+        transport.request("GET", "/offers")
+    assert excinfo.value.__cause__ is error
+    assert str(excinfo.value) == str(error)
+
+
+def test_timeoutmirror_bare_read_timeout_translates_without_request_attr():
+    # Bare ReadTimeout raises RuntimeError on `.request` access; the
+    # translation must rely on str(exc) only.
+    error = _timeoutmirror_httpx.ReadTimeout("slow")
+    client = TimeoutMirrorHttpClient(error=error)
+    transport = HttpxSellerTransport("http://seller.example", client=client)
+    with pytest.raises(SellerTimeoutError) as excinfo:
+        transport.request("GET", "/offers")
+    assert excinfo.value.__cause__ is error
+    assert str(excinfo.value) == "slow"
+
+
+def test_timeoutmirror_connect_error_propagates_unchanged():
+    error = _timeoutmirror_httpx.ConnectError(
+        "refused", request=_timeoutmirror_request()
+    )
+    client = TimeoutMirrorHttpClient(error=error)
+    transport = HttpxSellerTransport("http://seller.example", client=client)
+    with pytest.raises(_timeoutmirror_httpx.ConnectError) as excinfo:
+        transport.request("GET", "/offers")
+    assert excinfo.value is error
+
+
+def test_timeoutmirror_executor_unsigned_timeout_exact_dict_and_release():
+    stub = TimeoutMirrorTransport([SellerTimeoutError("slow")])
+    stack = _executor_with(stub)
+    result = stack.tools.shipping_quotes(TASK_ID, "tu-tmu", shipping_input())
+    assert result == {"blocked": "timeout", "tool": "shipping_quotes"}
+    assert set(result) == {"blocked", "tool"}
+    assert stack.kms.calls == 0 and stack.recorder.count == 0
+    assert [(c[0], c[1], c[5]) for c in stub.calls] == [
+        ("POST", "/entregas/cotacoes", None)
+    ]
+    assert stack.ledger.settle_calls == 1
+    assert stack.ledger.remaining(TASK_ID) == pytest.approx(1.00)
+
+
+def test_timeoutmirror_executor_retry_timeout_exact_dict_after_one_sign():
+    stub = TimeoutMirrorTransport(
+        [TransportResponse(402, correct_402_body(), {}), SellerTimeoutError("slow")]
+    )
+    stack = _executor_with(stub)
+    result = stack.tools.shipping_quotes(TASK_ID, "tu-tmr", shipping_input())
+    assert result == {"blocked": "timeout", "tool": "shipping_quotes"}
+    assert set(result) == {"blocked", "tool"}
+    assert stack.kms.calls == 1 and stack.recorder.count == 0
+    assert len(stub.calls) == 2
+    assert [call[1] for call in stub.calls] == [
+        "/entregas/cotacoes",
+        "/entregas/cotacoes",
+    ]
+    assert "/offers" not in [call[1] for call in stub.calls]
+    assert stack.ledger.settle_calls == 1
+    assert stack.ledger.remaining(TASK_ID) == pytest.approx(1.00)
+
+
+def test_timeoutmirror_warm_seller_shape_and_no_spend():
+    stub = TimeoutMirrorTransport([TransportResponse(200, {"routes": []}, {})])
+    stack = _executor_with(stub)
+    assert stack.executor.warm_seller() is None
+    assert stub.calls == [("GET", "/offers", None, None, None, 2.0)]
+    assert stack.ledger.reserve_calls == 0 and stack.ledger.settle_calls == 0
+    assert stack.kms.calls == 0 and stack.recorder.count == 0
+    assert stack.ledger.remaining(TASK_ID) == pytest.approx(1.00)
+
+
+@pytest.mark.parametrize(
+    "outcome", [SellerTimeoutError("slow"), RuntimeError("boom")]
+)
+def test_timeoutmirror_warm_seller_swallows_transport_failures(outcome):
+    stub = TimeoutMirrorTransport([outcome])
+    stack = _executor_with(stub)
+    assert stack.executor.warm_seller() is None
+    assert stub.calls == [("GET", "/offers", None, None, None, 2.0)]
+    assert stack.ledger.reserve_calls == 0 and stack.ledger.settle_calls == 0
+
+
+def _timeoutmirror_paid_tools(stack):
+    return [
+        stack.tools.aggregator_coupons,
+        stack.tools.store_applicable_coupons,
+        stack.tools.shipping_quotes,
+    ]
+
+
+def test_timeoutmirror_runner_warms_once_before_agent_factory():
+    events: list = []
+    stub = TimeoutMirrorTransport(
+        [TransportResponse(200, {}, {})], events=events
+    )
+    stack = _executor_with(stub)
+    factory = TimeoutMirrorAgentFactory(events)
+    runner = StrandsTurnRunner(
+        tools_factory=lambda request: _timeoutmirror_paid_tools(stack),
+        agent_factory=factory,
+    )
+    outcome = runner.run(_strandsmirror_request())
+    assert events == ["warm", "agent_factory"]
+    assert stub.calls == [("GET", "/offers", None, None, None, 2.0)]
+    assert outcome.status == "completed"
+    assert outcome.text == "assistant reply"
+    assert outcome.blocked == []
+    assert len(factory.agent.calls) == 1
+
+
+def test_timeoutmirror_runner_swallows_exploding_transport_warmup():
+    events: list = []
+    stub = TimeoutMirrorTransport([RuntimeError("boom")], events=events)
+    stack = _executor_with(stub)
+    factory = TimeoutMirrorAgentFactory(events)
+    runner = StrandsTurnRunner(
+        tools_factory=lambda request: _timeoutmirror_paid_tools(stack),
+        agent_factory=factory,
+    )
+    outcome = runner.run(_strandsmirror_request())
+    assert events == ["warm", "agent_factory"]
+    assert outcome.status == "completed" and outcome.blocked == []
+    assert len(factory.agent.calls) == 1
+
+
+def test_timeoutmirror_runner_swallows_raising_warm_seller():
+    events: list = []
+    stub = TimeoutMirrorTransport([])
+    stack = _executor_with(stub)
+    tools = PaidTools(stack.executor)
+    warm_calls = []
+
+    def exploding_warm():
+        warm_calls.append(1)
+        events.append("warm")
+        raise RuntimeError("warm boom")
+
+    tools.executor = SimpleNamespace(warm_seller=exploding_warm)
+    factory = TimeoutMirrorAgentFactory(events)
+    runner = StrandsTurnRunner(
+        tools_factory=lambda request: [tools.aggregator_coupons],
+        agent_factory=factory,
+    )
+    outcome = runner.run(_strandsmirror_request())
+    assert warm_calls == [1]
+    assert events == ["warm", "agent_factory"]
+    assert outcome.status == "completed" and outcome.blocked == []
+    assert stub.calls == []
+
+
+def test_timeoutmirror_runner_no_paid_tools_makes_no_transport_call():
+    stub = TimeoutMirrorTransport([])
+    _executor_with(stub)
+    events: list = []
+    factory = TimeoutMirrorAgentFactory(events)
+    runner = StrandsTurnRunner(
+        tools_factory=lambda request: [], agent_factory=factory
+    )
+    outcome = runner.run(_strandsmirror_request())
+    assert stub.calls == []
+    assert events == ["agent_factory"]
+    assert outcome.status == "completed" and outcome.blocked == []
+
+
+# Hardening mirror pins (survivor closures): zero-timeout forwarding,
+# per-tool timeout dicts, non-timeout propagation, status-ignored warm,
+# BaseException scope, two-owner/missing/sentinel/public_only/None runner
+# wiring. Apps-side originals: tests/test_paid_timeout.py hardening pins.
+def test_timeoutmirror_seller_timeout_error_direct_exception_subclass():
+    assert SellerTimeoutError.__bases__ == (Exception,)
+
+
+def test_timeoutmirror_transport_zero_timeout_forwarded():
+    client = TimeoutMirrorHttpClient()
+    transport = HttpxSellerTransport("http://seller.example", client=client)
+    transport.request(
+        "POST", "/x", {"a": 1}, {"b": 2}, {"X": "y"}, timeout=0.0
+    )
+    assert client.kwargs_calls == [{"timeout": 0.0}]
+
+
+def test_timeoutmirror_executor_unsigned_timeout_uses_actual_tool_name():
+    stub = TimeoutMirrorTransport([SellerTimeoutError("slow")])
+    stack = _executor_with(stub)
+    result = stack.tools.aggregator_coupons(
+        TASK_ID, "tu-tma", AggregatorCouponsInput(product_id="fone-xyz")
+    )
+    assert result == {"blocked": "timeout", "tool": "aggregator_coupons"}
+    assert stack.kms.calls == 0 and stack.recorder.count == 0
+    assert [(c[1], c[5]) for c in stub.calls] == [("/agregador/cupons", None)]
+    assert stack.ledger.settle_calls == 1
+    assert stack.ledger.remaining(TASK_ID) == pytest.approx(1.00)
+
+
+def test_timeoutmirror_executor_retry_timeout_uses_actual_tool_name():
+    stub = TimeoutMirrorTransport(
+        [
+            TransportResponse(402, correct_402_body(amount="10000"), {}),
+            SellerTimeoutError("slow"),
+        ]
+    )
+    stack = _executor_with(stub)
+    result = stack.tools.aggregator_coupons(
+        TASK_ID, "tu-tms", AggregatorCouponsInput(product_id="fone-xyz")
+    )
+    assert result == {"blocked": "timeout", "tool": "aggregator_coupons"}
+    assert stack.kms.calls == 1 and stack.recorder.count == 0
+    assert [(c[1], c[5]) for c in stub.calls] == [
+        ("/agregador/cupons", None),
+        ("/agregador/cupons", None),
+    ]
+    assert stack.ledger.settle_calls == 1
+    assert stack.ledger.remaining(TASK_ID) == pytest.approx(1.00)
+
+
+@pytest.mark.parametrize(
+    "script,kms_calls,call_count",
+    [
+        ([RuntimeError("unsigned boom")], 0, 1),
+        (
+            [TransportResponse(402, correct_402_body(), {}), RuntimeError("retry boom")],
+            1,
+            2,
+        ),
+    ],
+)
+def test_timeoutmirror_executor_non_timeout_errors_propagate(
+    script, kms_calls, call_count
+):
+    stub = TimeoutMirrorTransport(script)
+    stack = _executor_with(stub)
+    with pytest.raises(RuntimeError) as excinfo:
+        stack.tools.shipping_quotes(TASK_ID, "tu-tmp", shipping_input())
+    assert excinfo.value is script[-1]
+    assert stack.kms.calls == kms_calls and stack.recorder.count == 0
+    assert len(stub.calls) == call_count
+    assert stack.ledger.settle_calls == 0
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [TransportResponse(500, {"detail": "broken"}, {}), TypeError("bad type")],
+)
+def test_timeoutmirror_warm_seller_ignores_status_and_swallows_typeerror(outcome):
+    stub = TimeoutMirrorTransport([outcome])
+    stack = _executor_with(stub)
+    assert stack.executor.warm_seller() is None
+    assert stub.calls == [("GET", "/offers", None, None, None, 2.0)]
+    assert stack.ledger.reserve_calls == 0 and stack.ledger.settle_calls == 0
+
+
+def test_timeoutmirror_warm_seller_base_exception_propagates():
+    stub = TimeoutMirrorTransport([KeyboardInterrupt()])
+    stack = _executor_with(stub)
+    with pytest.raises(KeyboardInterrupt):
+        stack.executor.warm_seller()
+    assert stub.calls == [("GET", "/offers", None, None, None, 2.0)]
+
+
+def test_timeoutmirror_runner_two_distinct_owners_warm_once_each():
+    events: list = []
+    stub_a = TimeoutMirrorTransport([TransportResponse(200, {}, {})], events=events)
+    stub_b = TimeoutMirrorTransport([TransportResponse(200, {}, {})], events=events)
+    stack_a = _executor_with(stub_a)
+    stack_b = _executor_with(stub_b)
+    tools = [
+        stack_a.tools.aggregator_coupons,
+        stack_b.tools.shipping_quotes,
+        stack_a.tools.store_applicable_coupons,
+    ]
+    factory = TimeoutMirrorAgentFactory(events)
+    runner = StrandsTurnRunner(
+        tools_factory=lambda request: tools, agent_factory=factory
+    )
+    outcome = runner.run(_strandsmirror_request())
+    assert events == ["warm", "warm", "agent_factory"]
+    assert stub_a.calls == [("GET", "/offers", None, None, None, 2.0)]
+    assert stub_b.calls == [("GET", "/offers", None, None, None, 2.0)]
+    assert outcome.status == "completed" and outcome.blocked == []
+
+
+def test_timeoutmirror_runner_missing_warm_seller_never_fails_turn():
+    stub = TimeoutMirrorTransport([])
+    stack = _executor_with(stub)
+    tools = PaidTools(stack.executor)
+    tools.executor = SimpleNamespace()
+    events: list = []
+    factory = TimeoutMirrorAgentFactory(events)
+    runner = StrandsTurnRunner(
+        tools_factory=lambda request: [tools.aggregator_coupons],
+        agent_factory=factory,
+    )
+    outcome = runner.run(_strandsmirror_request())
+    assert stub.calls == []
+    assert events == ["agent_factory"]
+    assert outcome.status == "completed" and outcome.blocked == []
+    assert len(factory.agent.calls) == 1
+
+
+def test_timeoutmirror_runner_sentinel_tools_make_no_warm_call():
+    stub = TimeoutMirrorTransport([])
+    _executor_with(stub)
+    events: list = []
+    factory = TimeoutMirrorAgentFactory(events)
+    runner = StrandsTurnRunner(
+        tools_factory=lambda request: [object()], agent_factory=factory
+    )
+    outcome = runner.run(_strandsmirror_request())
+    assert stub.calls == []
+    assert events == ["agent_factory"]
+    assert outcome.status == "completed" and outcome.blocked == []
+
+
+def test_timeoutmirror_runner_public_only_profile_still_warms():
+    events: list = []
+    stub = TimeoutMirrorTransport(
+        [TransportResponse(200, {}, {})], events=events
+    )
+    stack = _executor_with(stub)
+    factory = TimeoutMirrorAgentFactory(events)
+    runner = StrandsTurnRunner(
+        profile="public_only",
+        tools_factory=lambda request: _timeoutmirror_paid_tools(stack),
+        agent_factory=factory,
+    )
+    outcome = runner.run(_strandsmirror_request())
+    assert events == ["warm", "agent_factory"]
+    assert stub.calls == [("GET", "/offers", None, None, None, 2.0)]
+    assert factory.calls[0]["profile"] == "public_only"
+    assert outcome.status == "completed" and outcome.blocked == []
+
+
+def test_timeoutmirror_runner_none_tools_inventory_never_warms():
+    stub = TimeoutMirrorTransport([])
+    _executor_with(stub)
+    events: list = []
+    factory = TimeoutMirrorAgentFactory(events)
+    runner = StrandsTurnRunner(
+        tools_factory=lambda request: None, agent_factory=factory
+    )
+    outcome = runner.run(_strandsmirror_request())
+    assert stub.calls == []
+    assert events == ["agent_factory"]
+    assert factory.calls[0]["paid_tools"] is None
+    assert outcome.status == "completed" and outcome.blocked == []
