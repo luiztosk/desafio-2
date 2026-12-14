@@ -1,6 +1,10 @@
 # 70 — Visual identity brief: root design tokens for human decision
 
-> **Status: DRAFT BRIEF for human fill-in (2026-12-14). Docs-only — no
+> **Status: ANSWERED — human decision record 1 frozen (2026-12-14,
+> §5): all 16 recommended paths taken, with Q11 = B (own mark provided:
+> `logo.svg` + `logo_design.jpeg` spec sheet uploaded to
+> `docs/references/` in the main checkout; asset transfer to this
+> branch via coordinator pending at time of writing). Docs-only — no
 > token file, no CSS, no code is created by this document.** Human
 > direction (2026-12-14): **Plan 66 Q7 = YES — land root identity tokens
 > BEFORE any `frontend-design` skill pilot (E1)**, so skill output maps
@@ -593,22 +597,29 @@ notes / verbatim quotes: ____
 
 | Q-id | Human answer (verbatim) | Date | Notes |
 |---|---|---|---|
-| Q1 | | | |
-| Q2 | | | |
-| Q3 | | | |
-| Q4 | | | |
-| Q5 | | | |
-| Q6 | | | |
-| Q7 | | | |
-| Q8 | | | |
-| Q9 | | | |
-| Q10 | | | |
-| Q11 | | | |
-| Q12 | | | |
-| Q13 | | | |
-| Q14 | | | |
-| Q15 | | | |
-| Q16 | | | |
+| Q1 | A — take recommended path | 2026-12-14 | keep `#0052ff` graphic-only |
+| Q2 | A — take recommended path | 2026-12-14 | `#6aa2ff` AAA step kept |
+| Q3 | A — take recommended path | 2026-12-14 | gold = proof semantics only |
+| Q4 | A — take recommended path | 2026-12-14 | dark-primary both surfaces v1 |
+| Q5 | A — take recommended path | 2026-12-14 | token-option strengthening; projector check human-side |
+| Q6 | A — take recommended path | 2026-12-14 | serif-voice split kept |
+| Q7 | A — take recommended path | 2026-12-14 | system stacks at landing; vendoring = follow-up slice |
+| Q8 | A — take recommended path | 2026-12-14 | keep web ladder; deck radii as component tokens |
+| Q9 | A — take recommended path | 2026-12-14 | vendored-pinned inline SVG set (Lucide subset candidate); no emoji in chrome |
+| Q10 | A — take recommended path | 2026-12-14 | tokenize today's motion literals verbatim; reduced-motion mandatory |
+| Q11 | **B — own mark provided** (overrides recommended A) | 2026-12-14 | `logo.svg` + `logo_design.jpeg` spec sheet uploaded by human to `docs/references/` (main checkout). Landing slice wires provided mark to favicon/header/deck per spec-sheet variations; no symbol invented. Asset transfer to this branch pending coordinator |
+| Q12 | A — take recommended path | 2026-12-14 | unify title pattern; exact deck title string frozen in landing spec |
+| Q13 | A — take recommended path | 2026-12-14 | comfortable density kept |
+| Q14 | A — take recommended path | 2026-12-14 | AA binding floor + AAA-target identity tokens |
+| Q15 | A — take recommended path | 2026-12-14 | `design/identity/tokens.css` + direct consumption (Option A, §4.2) |
+| Q16 | A — take recommended path | 2026-12-14 | hex + OKLCH `@supports` parity from day one |
+
+Record 1 (copy-paste form, filled): Q1 A · Q2 A · Q3 A · Q4 A · Q5 A ·
+Q6 A · Q7 A · Q8 A · Q9 A · Q10 A · **Q11 B (own mark provided)** ·
+Q12 A · Q13 A · Q14 A · Q15 A · Q16 A. Human verbatim instruction:
+*"all questions looking good, you can take recommended paths for all
+16. ive uploaded svg logo and a jpeg spec sheet with variations to
+@docs/references/ so do the best you can with that"* (2026-12-14).
 
 ---
 
@@ -629,8 +640,11 @@ gates: N/A (docs-only brief; claims anchored to in-tree files read
       favicon/titles, emoji scan zero hits in apps/web/src)
 loops: 0
 questionnaire count: 16 (Q1-Q16; taste-critical ★: Q1, Q3, Q6, Q11, Q13)
-pending: human §5 decision record -> specifier landing-slice spec ->
-      coder tokens.css slice (Option A recommended) -> cleaner/
+pending: decision record 1 FROZEN (all-A + Q11=B own mark) -> coordinator
+      transfers logo.svg/logo_design.jpeg from main-checkout
+      docs/references/ to this branch (design/identity/assets/ at
+      landing) -> specifier landing-slice spec ->
+      coder tokens.css slice (Q15=A direct consumption) -> cleaner/
       architect/hardender/qa on gate output -> Plan 66 E1 pilot unblocked
 risks: R4 copy-drift grows with every new writer until landing
       (mitigated by Q15=A single source); projector washout R1 stays
