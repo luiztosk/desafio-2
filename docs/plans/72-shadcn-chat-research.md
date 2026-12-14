@@ -1,0 +1,611 @@
+# 72 — shadcn chat options ranked: adoption without raising thresholds
+
+> **Status: RESEARCH-ONLY. No install, no code changed by this document.**
+> Human decision (2026-12-14, recorded §2): Plan 66 Q4 **REOPENED** —
+> the human prefers shadcn polish; build the case properly. Plan 66 Q1
+> (Anthropic `frontend-design` skill A/B pilot) **DEFERRED**.
+> Authority: `AGENTS.md`; ADR 0005 (`docs/adr/0005-locked-agent-directives.md`
+> — pinned deterministic gates are the only truth, frozen human
+> acceptance before coding, author ≠ reviewer); Plan 66
+> (`docs/plans/66-frontend-skills-gauntlet.md` — Q4 rejection rationale
+> §3.1/§6.1/§7, pinning doctrine §1/§4.1); Plan 70
+> (`docs/plans/70-visual-identity-brief.md` — decision record 1 frozen
+> 2026-12-14: Q15=A `design/identity/tokens.css` direct consumption,
+> **Q16=A hex + OKLCH `@supports` parity**); Plan 54
+> (`docs/plans/54-frontend-reevaluation.md` — Gabriel Missio patterns
+> §2, safe-markdown law §3.2, React/Tailwind churn rejection §2.3);
+> Plan 63 (`docs/plans/63-async-chat-turns.md` — future async shape:
+> 202 + poll, thinking bubble across polls §6.7).
+> External sources fetched 2026-12-14 (URLs + dates in §8). Version
+> numbers below are the fetched registry/package values at research
+> time — candidate pins to re-verify at freeze, never `@latest`.
+
+**Verdict one-liner: cherry-pick bare shadcn primitives now (Sheet /
+Collapsible / DropdownMenu / Button-family, Radix flavor, React-18-safe),
+borrow AI-Elements *patterns* for chat composition while keeping
+`AgentMarkdown` + commit chips as authored children, defer the
+MessageScroller (its behavior package hard-requires React ≥19) and
+assistant-ui's full runtime to a separate human decision — all behind a
+narrow jscpd exclusion for vendored `components/ui/**`, exact pins, and
+a token-alias bridge that leaves Plan 70 `tokens.css` the single source.**
+
+## 1. Current stack facts the ranking is measured against (verified in-tree)
+
+| Fact | Evidence |
+|---|---|
+| React `18.3.1` + react-dom `18.3.1`, Vite `5.4.21`, vitest `2.1.9`, TypeScript `5.9.3` — every dep exact-pinned, no `^`/`~` anywhere | `apps/web/package.json` (read 2026-12-14); `apps/web/package-lock.json` committed |
+| **No Tailwind today.** One hand-written `apps/web/src/styles.css` (902 lines), imported by `apps/web/src/main.tsx:4`; semantic tokens `:root` lines 6–43 (Plan 58 §D3, hex-canonical, sourced from `deck.css`) | `apps/web/src/styles.css`, `main.tsx` |
+| Root `design/identity/tokens.css` **does not exist yet** (Plan 70 record-1 landing slice pending; `design/` absent in-tree) | glob 2026-12-14; Plan 70 §1.3/§4.2 |
+| Custom `CollapsiblePanel.tsx` (45 lines; children stay *mounted* while collapsed — dirty form state survives, lines 1–3) and `UserWidget.tsx` (56 lines; header button toggling the side panel) — the two panel/menu surfaces a primitive swap would touch | `apps/web/src/components/{CollapsiblePanel,UserWidget}.tsx` |
+| Mobile side panel is already a fixed overlay (`position: fixed; right: 0; height: 100dvh` under `@media (max-width: 900px)`) — i.e. hand-rolled Sheet semantics in CSS | `styles.css:869-882` |
+| Chat-owned logic already exists and is behavior-pinned: follow-bottom scroll with 48px slack (`ChatPanel.tsx:206-232`), textarea autosize to 160px (`:193-204`), Enter-send/Shift+Enter, focus management, suggestion chips | `apps/web/src/components/ChatPanel.tsx` |
+| `AgentMarkdown.tsx` (36 lines): `react-markdown` 9.0.3 + `remark-gfm` 4.0.1 exact pins, assistant text only, no `rehype-raw`, default `urlTransform`, links `rel="noopener noreferrer"`; user text stays plain (Plan 54 §3.2 law) | `apps/web/src/components/AgentMarkdown.tsx`; `package.json:17-18` |
+| Commits/blocked render **verbatim** as chips/rows (`OutcomeEntries.tsx`, shared with the admin trace panel, ADR 0001: no client-side price/spend computation); `TurnOutcomeView.tsx` composes markdown + chips + clarification callout | `apps/web/src/components/{OutcomeEntries,TurnOutcomeView}.tsx` |
+| Auth/network choke point: `apiClient.ts` is the *only* network module (token in memory, `Authorization: Bearer` iff non-empty, `ApiError` status mapping); `AuthScreen` + `lib/auth*.ts` own sign-in. Plan 54 slice C froze `apiClient.ts`/`types.ts` **byte-untouched** for UI slices | `apps/web/src/apiClient.ts`; Plan 54 §7 |
+| Duplication gate: `npx --yes jscpd@4.0.5 apps packages benchmarks --min-tokens 50 --threshold 0.8` with `--ignore "**/node_modules/**" --ignore "**/dist/**"` — landed at 0.75% after Plan 64 (Plan 65), i.e. ~0.05pt headroom | `scripts/gates/duplication.sh` (the exact gates config file) |
+| Other gates are Python-scoped (`complexity.sh` = radon/CRAP <10; `deps.sh` = import-linter ADR 0004) — vendored TS does not enter them; web truth stays vitest/typecheck/build | `scripts/gates/{complexity,deps,check}.sh` |
+| Future async shape (Plan 63, unfrozen): `POST /chat/tasks` → 202, owner-only poll; frontend keeps the thinking bubble across polls, 401 mid-poll resumes after re-sign-in, terminal `failed` fails the turn | Plan 63 §6.2/§6.7 |
+
+## 2. Decisions recorded (human, 2026-12-14)
+
+| Plan 66 question | Human decision | Effect on this document |
+|---|---|---|
+| **Q4 — shadcn stack migration?** | **REOPENED.** *"human prefers shadcn polish; build the case properly"* | Plan 66 §3.1/§6.1 SKIP verdict for E4 is superseded as a *blanket* rejection. This plan re-derives the case option-by-option against the gates (§5 is the accommodation the rejection lacked). Plan 54 §2.3's "no React-19/Tailwind churn as a refresh" is **not** silently reversed — §6 keeps React 18.3.1 pinned and treats any React-19 bump as its own named decision (Q-D3, §7) |
+| **Q1 — Anthropic `frontend-design` A/B pilot?** | **DEFERRED** | No skill pilot is scheduled by this plan. If/when it runs, Plan 70 tokens landing (already Q7=YES in Plan 66) plus this plan's token bridge (§5.3) are its input contract — skill output still maps to `tokens.css` semantic names only (Plan 66 §6.3 guardrails stand) |
+| Plan 70 Q16 (already frozen) | **A — hex + OKLCH `@supports` parity from day one** | The token bridge in §5.3 is designed *for* parity: shadcn vars alias Plan 70 semantic vars, so the OKLCH flip flows through automatically; raw values never duplicated |
+
+## 3. The five options, evidence-based (fetched 2026-12-14)
+
+> **Convergence correction to the brief's premise:** options (2) and (3)
+> are no longer separate products upstream. Vercel's AI Elements at
+> `elements.ai-sdk.dev` have been **migrated into shadcn/ui** as
+> "AI Elements" patterns at `ui.shadcn.com/docs/ai-elements`
+> ("Each one is a composition of shadcn/ui components that you copy
+> into your project. There is no package to install. The code is
+> yours" — fetched 2026-12-14). Legacy `elements.ai-sdk.dev` files
+> (`conversation.tsx`, `message.tsx`, `prompt-input.tsx`, `task.tsx`,
+> `tool.tsx`…) keep working in projects that copied them, and the
+> migration map replaces them one-for-one (`conversation` → Chat /
+> MessageScroller, `task`/`tool` → Trace-based patterns). §3.2 and
+> §3.3 therefore evaluate *one converged upstream* from both angles
+> the brief named. Vendoring legacy elements files would be adopting
+> a superseded copy with no upstream future — recorded, not ranked.
+
+### 3.1 Option 1 — assistant-ui (primitives + runtime, shadcn-based)
+
+What it is (official docs, fetched 2026-12-14): a React chat library
+with a **runtime** state machine (`AssistantRuntimeProvider` owns
+messages, composer, run status, branching) and headless primitives
+(`ThreadPrimitive`, `ComposerPrimitive`, `MessagePrimitive`…), plus
+shadcn-registry element components (`Thread`, `ThreadList`, markdown,
+tool-fallback, reasoning…) copied into `components/assistant-ui/`.
+Two runtime cores matter here: `LocalRuntime` (library keeps state;
+you supply one `run` adapter) and **`ExternalStoreRuntime`** (your
+store keeps state; adapter supplies `messages`, `convertMessage`,
+`onNew`/`onEdit`/`onReload`/`onCancel` handlers — capability-based:
+missing handler = missing feature).
+
+| Axis | Evidence |
+|---|---|
+| Stack reqs | `@assistant-ui/react` **0.15.40** (fetched `package.json`): peer `react ^18 ‖ ^19` ✅ **React 18.3.1 compatible** (upstream even ships a `test:peer-react18` script). Runtime deps are heavy: `radix-ui`, `zustand`, `zod`, `assistant-stream`, `@assistant-ui/core/store/tap`, `react-textarea-autosize`, `assistant-cloud`… The registry elements also assume a shadcn project (Tailwind + `components/ui` primitives: button/skeleton/dialog/tooltip/avatar/textarea/input per the manual-install page) and come in **two flavors**: Radix (existing projects) and Base UI (`base-*` styles receive Base-UI-flavored components; `npx shadcn init` now defaults to Base UI) — flavor must be pinned at init or components won't compile against our `ui/` |
+| Bundle / duplication footprint | Largest of the five. The manual-install page lists **21 copied files** under `components/assistant-ui/elements/**` + hooks/utils for thread/thread-list alone (thread, thread-list, attachment×3, tooltip-icon-button, file, media-player, surfaces, markdown-text, reasoning×3, tool-fallback, tool-group, follow-up-suggestions, image, href, collapsible-root, hooks…), *plus* the npm runtime tree. Copied-source lines are in the low thousands before our adapters — zero chance under `<0.8%` without the §5.1 exclusion, and the exclusion must cover `components/assistant-ui/**` |
+| Token model fit | Elements are styled with shadcn semantic utilities (`bg-background`, `text-foreground`…), so the §5.3 alias bridge works unchanged. No OKLCH-specific coupling: utilities resolve through whatever `--background` etc. alias to |
+| Markdown / tool extensibility | ⚠️ Collision by default: assistant-ui ships its **own** `markdown-text` element (and generative-UI vocabulary with a markdown renderer). Our law (keep `AgentMarkdown`: react-markdown, no `rehype-raw`, user text plain — Plan 54 §3.2) survives **only if** the assistant message renderer is overridden to mount `TurnOutcomeView` (markdown + verbatim commit/blocked chips) as the message content. Tool-call *parts* (`tool-call`/`data-*` content parts, `onAddToolResult`) do not naturally model our sync outcome: commits are settled purchases rendered verbatim, not model tool calls awaiting results. Mapping them onto tool parts would be a semantic rewrite of ADR 0001 surface — don't; map a turn to text + custom parts and render chips in the overridden renderer |
+| Async-poll / WS readiness | **Best of the five for Plan 63.** `ExternalStoreRuntime.onNew` is exactly "append user message → set running → await backend → append assistant": the Plan 63 poll loop (POST 202 → poll `queued|running` → completed/failed) lives inside `onNew`/`onResume`, `isRunning` drives the thinking bubble, 401-mid-poll = throw → existing session-expired path, resume-after-re-login = re-run with the in-memory task id. Streaming (`for await` chunk mutation) and WS/SSE transports are first-class docs patterns. `LocalRuntime` would *replace* App-owned conversation state — rejected for this repo; ExternalStore keeps `apiClient`/App as the single owner |
+| License / maintenance / pinning | MIT (`LICENSE` fetched verbatim, © AgentbaseAI). Actively maintained (0.15.x line, AI SDK v7 docs). Pinning: npm deps exact-pinnable ✅; copied elements are fetched live from `r.assistant-ui.com/{name}.json` — pinnable only by vendoring a snapshot + recording registry URL/date/CLI version (§5.2), never by re-adding `@latest`-ish names at build time |
+
+### 3.2 Option 2 — Vercel AI Elements (Message / Conversation / PromptInput / Task / Tool patterns)
+
+What it is (fetched 2026-12-14, now at `ui.shadcn.com/docs/ai-elements`):
+copy-paste **patterns**, not a package — Chat (= MessageScroller +
+Message + Bubble + InputGroup), Message (Bubble + footer actions),
+PromptInput (InputGroup + textarea + attach/send), Task and Tool
+(both built on the `Trace` component with per-step collapsibles),
+Reasoning, Suggestion, Queue, Plan, Confirmation, etc. The chatbot
+template upstream is Next.js + AI SDK — a reference, not our stack.
+
+| Axis | Evidence |
+|---|---|
+| Stack reqs | Requires the shadcn substrate (Tailwind + `components/ui`). **Hard blocker inside the Chat pattern:** `MessageScroller`'s behavior lives in the **`@shadcn/react` package (0.3.1 fetched): peer `react >=19`** — incompatible with our pinned 18.3.1. The styled `message-scroller` registry item depends on `cn` + `@shadcn/react` + a `button` registry dep (fetched registry JSON). Message/Bubble/PromptInput/Trace patterns themselves are Radix-flavored compositions and carry no such peer (radix-ui 1.8.4 peer is `^16.8 ‖ ^17 ‖ ^18 ‖ ^19` ✅) |
+| Bundle / duplication footprint | Small per pattern (compositions of already-vendored primitives; the pattern code is written by us against `ui/` parts, docs give usage sketches, not a 20-file dump). MessageScroller wrapper ≈110 lines copied + the external `@shadcn/react` behavior package (not copied source, but an npm dep we cannot install on React 18) |
+| Token model fit | Same shadcn semantic utilities → §5.3 bridge applies. Trace/Code-Block patterns additionally want a code-block component we don't otherwise need (our markdown renders code via `.bubble-markdown pre` CSS today) |
+| Markdown / tool extensibility | Message pattern's reply slot is children-based ("The reply streams as markdown. Render it with **Streamdown**…" upstream) — ⚠️ Streamdown is a *different* streaming-markdown parser than our frozen `AgentMarkdown`. Substituting it re-opens Plan 54 §3.2 (safe-by-default AST rendering, no raw HTML) and needs its own security review; keeping `AgentMarkdown` as the child is trivially possible since patterns are compositions we write. Tool/Task patterns model **agent steps** (command ran, file read, approval) — our commits/blocked are not agent steps; forcing them into Trace lines mistranslates the ADR 0001 verbatim-chip surface. Borrow Trace *styling* for a future streaming-step surface (Plan 63 terminal states) if ever; do not re-skin chips as tool calls |
+| Async-poll / WS readiness | No runtime: our Plan 63 poll loop stays ours (which is fine — §3.5). MessageScroller's follow-live-edge/anchor behaviors are designed for streaming replies; with a poll loop the "stream" is discrete state transitions (`queued→running→completed` swap the bubble content wholesale), so most scroller value (token-by-token follow) doesn't apply until/unless a real stream exists — reinforcing deferral |
+| License / maintenance / pinning | MIT (shadcn-ui/ui). Patterns are docs pages — pinning = the snapshot date + registry item names recorded per §5.2. Maintenance risk is upstream *pattern drift* (elements.ai-sdk.dev → ui.shadcn.com migration just happened); vendored copies insulate us, at the cost of owning them |
+
+### 3.3 Option 3 — official shadcn registry chat-adjacent components/blocks
+
+What exists upstream today (fetched component index 2026-12-14):
+`message`, `bubble`, `message-scroller`, `input-group`, `attachment`,
+`trace`, `code-block`, `marker`, `questionnaire` components — plus the
+AI-Elements patterns built on them (§3.2). The **blocks** catalog
+(dashboard/sidebar/login/signup…) contains **no chat block**; the
+sidebar blocks are admin-shell shapes, not conversation surfaces.
+
+| Axis | Evidence |
+|---|---|
+| Stack reqs | Tailwind v4 (current registry `new-york-v4` style; `components.json` leaves `tailwind.config` blank for v4) + unified `radix-ui` package (fetched button/dialog registry JSON: dependencies `cn`, `radix-ui` — the per-primitive `@radix-ui/react-*` packages are superseded by the unified package per the CLI `migrate radix` docs). MessageScroller inherits the `@shadcn/react` React ≥19 peer (§3.2) |
+| Bundle / duplication footprint | Per-item small: `button.tsx` ≈60 copied lines, `dialog.tsx` ≈150 (counted from fetched registry JSON); `message`/`bubble` are similar-scale wrappers. Each item also pulls `registryDependencies` (e.g. message-scroller → button) — vendor graph must be recorded (§5.2), not discovered at add-time |
+| Token model fit | `bg-background text-foreground`, `--radius` derived scale (`calc(var(--radius) * 0.6)`…) — bridgeable per §5.3, with one named collision to resolve in the slice spec: shadcn's derived `--radius-sm/md/lg` names overlap our Plan 58 `--radius-sm/md/card/panel/bubble` ladder with *different* values. §5.3 maps explicitly instead of copying the derived scale |
+| Markdown / tool extensibility | Message/Bubble are pure layout shells (children) — `AgentMarkdown` and `OutcomeEntries` chips mount unchanged inside them ✅. This is the cleanest markdown story of the five |
+| Async-poll / WS readiness | None built in (presentational). Compatible with any transport because it owns none |
+| License / maintenance / pinning | MIT; registry items are live JSON at `ui.shadcn.com/r/styles/{style}/{name}.json` — pin by snapshot (§5.2). `components.json` fields `style`, `tailwind.baseColor`, `tailwind.cssVariables` are **immutable after init** (official docs) — the init decision is a one-way door to freeze deliberately |
+
+### 3.4 Option 4 — community registries (21st.dev, Magic UI-style blocks)
+
+What exists (fetched 2026-12-14): 21st.dev lists an "AI Chats" category
+(**248** community components — e.g. chat inputs, message loading,
+streaming text, tool-call sections) plus thousands of marketing/UI
+blocks; Magic UI is a copy-paste collection "geared towards creating
+landing pages and user-facing marketing materials" (its component list
+has no chat runtime/primitives; its AI-agent surface is a **paid Pro
+template**, $199 one-time, fetched 2026-12-14).
+
+| Axis | Evidence |
+|---|---|
+| Stack reqs | Unknown per item: community publishes assume their author's stack (mostly Next.js + Tailwind v4 + shadcn) with per-item variance; no registry-wide peer contract to verify against React 18.3.1/Vite 5.4.21 without reading every item's source |
+| Bundle / duplication footprint | Unbounded and unaudited per item; typical chat-block copies drag in animation deps (`motion` etc.) a security/demo SPA doesn't need |
+| Token model fit | Assumes upstream OKLCH semantic vars; would need the same §5.3 aliasing *plus* per-item class archaeology |
+| Markdown / tool extensibility | Demo-grade: streaming-text/typing effects often bypass safe-markdown discipline (raw HTML/text sinks) — each item is a fresh Plan 54 §3.2 audit |
+| Async-poll / WS readiness | Generally none (visual components); a poll loop would still be ours |
+| License / maintenance / pinning | ⚠️ **The disqualifier.** Per-author licenses/maintenance vary; views/install counts are discovery signals, not vetting (Plan 66 §2.2 flag applies verbatim). No version-pinned artifact story: a 21st item is a living page, Magic UI Pro is a paid template license. Nothing here can be gate evidence |
+
+### 3.5 Option 5 — bare shadcn primitives assembled manually (Sheet / Dialog / Menu / ScrollArea / Input / Button)
+
+What it is: vendor only the Radix-flavored primitives we have named
+surfaces for — `sheet` (mobile side panel), `collapsible` (panel
+bodies), `dropdown-menu` (UserWidget menu), `scroll-area` (transcript
+scrollbar), `button`/`input`/`textarea`/`badge`/`avatar`/`separator`/
+`label` — and compose them with our existing `ChatPanel` logic
+(follow-bottom, autosize, focus) untouched.
+
+| Axis | Evidence |
+|---|---|
+| Stack reqs | Tailwind v4 + unified `radix-ui` 1.8.4 (peer `^18 ‖ ^19` ✅) + `cn` + `class-variance-authority` + `lucide-react` (fetched registry deps for button/dialog; lucide also matches Plan 70 Q9=A vendored-SVG direction — note Plan 70 chose a vendored Lucide *subset* in `design/identity/assets/`, so icons may come from there for app chrome, lucide-react package only where vendored `ui/` files import icons, e.g. dialog close `XIcon`, message-scroller `ArrowDownIcon`) |
+| Bundle / duplication footprint | Smallest controllable: button ≈60 lines, dialog ≈150 (fetched); sheet/dialog-family similar. We choose the vendor list slice by slice; nothing arrives uninvited |
+| Token model fit | §5.3 bridge as-is. ⚠️ Named semantics to preserve: `CollapsiblePanel` keeps children **mounted** while collapsed (dirty state law, `CollapsiblePanel.tsx:1-3` + test). Radix `Collapsible` content unmounts by default (`forceMount` exists on some primitives; Trace's collapsible exposes `keepMounted` upstream) — the swap must pin mounted-while-collapsed with the existing test or keep our wrapper around the primitive. Mobile `Sheet` replaces the CSS-overlay panel (`styles.css:869-882`) — focus-trap/Escape/outside-click come free, which is the polish the human asked for |
+| Markdown / tool extensibility | Neutral-positive: primitives don't touch message rendering. `AgentMarkdown`, chips, `TurnOutcomeView` stay byte-identical |
+| Async-poll / WS readiness | Neutral: poll loop (Plan 63) is ours regardless; `ScrollArea` only restyles the transcript scrollbar (follow logic stays in `ChatPanel` — do **not** swap in MessageScroller semantics under the primitive banner) |
+| License / maintenance / pinning | MIT; per-item registry JSON snapshot-pinnable (§5.2); unified `radix-ui` exact-pinnable ✅ |
+
+## 4. Comparison matrix
+
+| Axis | 1 assistant-ui | 2 AI Elements patterns | 3 Official registry chat parts | 4 Community | 5 Bare primitives |
+|---|---|---|---|---|---|
+| React 18.3.1 | ✅ peer `^18‖^19` | ⚠️ patterns ✅ / MessageScroller ❌ (`@shadcn/react` ≥19) | ⚠️ same scroller blocker; rest ✅ | ❓ per-item unknown | ✅ `radix-ui` peer `^18‖^19` |
+| Tailwind needed | v4 (elements assume shadcn substrate) | v4 | v4 (`new-york-v4`) | usually v4/Next | v4 |
+| Copied-source footprint | 21+ files, low-thousands lines | small compositions | ≈60–150 lines/item | unbounded | ≈60–150 lines/item, our choice |
+| Duplication-gate strategy | exclude `assistant-ui/**` | exclude `ui/**` only | exclude `ui/**` | n/a (not vendored) | exclude `ui/**` |
+| `AgentMarkdown` survives | only via renderer override (own markdown-text by default) | ✅ as Message child (decline Streamdown) | ✅ children shells | ❓ per-item audit | ✅ untouched |
+| Commit chips verbatim | only via renderer override | ✅ children (decline Trace re-skin) | ✅ children | ❓ | ✅ untouched |
+| Plan 63 poll fit | ✅✅ ExternalStore `onNew`/`isRunning` | ✅ loop stays ours | ✅ loop stays ours | ✅ loop stays ours | ✅ loop stays ours |
+| Streaming future | ✅ first-class | ✅ scroller (React 19-gated) | ⚠️ scroller gated | ❓ | ❓ manual |
+| License/pin story | MIT; snapshot-pin copies | MIT; snapshot-pin | MIT; snapshot-pin | ❌ per-author/paid | MIT; snapshot-pin |
+| **Rank (this stack)** | **2** | **3** (patterns, minus scroller) | **3** (same converged upstream) | **5 — inspiration only** | **1** |
+
+Ranking rationale in one paragraph: rank decides *adoption order on
+React 18.3.1*, not upstream quality. Primitives (5) win because every
+item is React-18-safe, small, and maps to a surface we already own.
+Assistant-ui (1) ranks second because it is the only option whose
+runtime genuinely fits Plan 63 — but it is a behavior adoption (state
+machine + 21 files + dep tree), not a styling one, so it enters as its
+own frozen slice, not as polish. AI Elements / official chat parts
+(2)+(3) rank third as a converged borrow-source: Message/Bubble/
+PromptInput *compositions* are good and children-shaped, while their
+flagship Chat pattern is blocked by the React ≥19 scroller peer.
+Community (4) is never vendored source on this repo's evidence rules.
+
+## 5. Gate accommodation design (core deliverable — adopt without raising thresholds)
+
+No threshold anywhere changes: duplication stays `<0.8%` /
+`--min-tokens 50`, CRAP ceiling stays `<10`, exact-pin policy stays,
+frozen acceptance still precedes code (ADR 0005 §§2–3). What changes
+is *where vendored bytes live* and *how they are pinned* — the same
+doctrine Plan 66 §1 applied to skills (vendored pin adoptable, runtime
+latest rejected), applied to component source.
+
+### 5.1 Duplication exclusion for vendored components (mechanism found)
+
+Exact file: **`scripts/gates/duplication.sh`** (read 2026-12-14). The
+mechanism already in use is repeated `--ignore "<glob>"` flags
+(`**/node_modules/**`, `**/dist/**`) on the pinned `jscpd@4.0.5`
+invocation. Accommodation = add narrow ignore globs for the vendored
+roots only:
+
+```bash
+# scripts/gates/duplication.sh (proposed diff — slice-scoped, threshold untouched)
+npx --yes jscpd@4.0.5 apps packages benchmarks \
+  --min-tokens 50 --threshold 0.8 --reporters console \
+  --ignore "**/node_modules/**" --ignore "**/dist/**" \
+  --ignore "**/apps/web/src/components/ui/**"
+# + if/when adopted, likewise:
+#   --ignore "**/apps/web/src/components/assistant-ui/**"
+```
+
+Rules that keep this honest (freeze with the first adopting slice):
+
+1. **Threshold and `--min-tokens` do not move.** Authored code
+   (`ChatPanel`, wrappers, adapters) stays fully gated at `<0.8%`
+   (Plan 65 margin: 0.75% — wrappers must be written lean; the cleaner
+   loop exists for exactly this, Plan 64 precedent).
+2. **Exclusion is path-narrow**, scoped to the vendored roots above —
+   never `apps/**`, never a backup copy of authored code under `ui/`.
+   An architect-role check (ADR 0004 direction) verifies `ui/**`
+   contains only vendored files + their recorded provenance (§5.2);
+   a hand-written component placed there to dodge the gate is a
+   finding, not a loophole.
+3. **Only duplication is excluded.** Vendored files still typecheck
+   (`tsc --noEmit`), build (`vite build`), and run under vitest where
+   imported; authored *wrappers* around them carry the behavior tests
+   (mounted-while-collapsed, menu aria, sheet focus — §6 phases).
+   Python gates (`complexity.sh`, `deps.sh`) never scanned TS and
+   still don't.
+4. Artifact hygiene unchanged: `node_modules`/`dist` removed before
+   gate runs (Plan 58 §D7), or jscpd reads build output.
+
+### 5.2 Dependency pinning policy (exact versions, pinned CLI, no `@latest`)
+
+1. **CLI pinned as a devDependency, invoked locally.** Add exact-pin
+   `"shadcn": "4.24.1"` (fetched `packages/shadcn/package.json`
+   version, MIT) to `apps/web/package.json` devDependencies and run
+   `npx shadcn@4.24.1 …` / the local bin — **never** the upstream
+   docs' `shadcn@latest`, never the MCP server (`npx shadcn@latest
+   mcp` is the `@latest`-by-design path Plan 66 §2.2/E4 rejected under
+   ADR 0005 §2; no MCP entry lands in `.kilo/` config). Upgrading the
+   CLI = an explicit pin-bump diff, reviewed like a lockfile change.
+2. **Every added npm dep exact-pinned** (repo law, `package.json`
+   today): candidates at research time — `radix-ui` `1.8.4`, `cn`,
+   `class-variance-authority`, `lucide-react`, `tailwindcss` +
+   `@tailwindcss/vite` (see §5.4) — each re-verified at freeze (exact
+   current version + peer ranges recorded in the slice plan), then
+   committed in `apps/web/package-lock.json`. No `^` ranges even
+   where upstream docs print them (assistant-ui's manual page shows
+   `@assistant-ui/react@^0.15.40` — we would pin `0.15.40`).
+3. **`components.json` is a frozen config artifact.** Created once by
+   `shadcn init` with: `style` (Radix flavor — `new-york-v4` family,
+   explicitly *not* a `base-*` Base-UI style, so assistant-ui/registry
+   items compile against Radix `ui/`), `tailwind.baseColor` (value
+   irrelevant once §5.3 aliases win — pick `neutral` and say so),
+   `tailwind.cssVariables: true`, aliases (`@/components/ui` etc. +
+   tsconfig `@/*` paths, Vite resolve alias), `rsc: false` (Vite SPA,
+   no RSC). Remember: `style`/`baseColor`/`cssVariables` are
+   **immutable after init** upstream — changing them means delete +
+   re-vendor, which is why this init is its own frozen slice (§6 P1).
+4. **Vendored snapshot provenance.** Each adopting slice records, in
+   its plan doc: registry item name(s) + full registry URL
+   (`https://ui.shadcn.com/r/styles/new-york-v4/{name}.json`) +
+   CLI version + fetch date + the `registryDependencies` graph
+   (e.g. dialog → button). Re-vendoring/upgrading = diff against the
+   snapshot, reviewed like Plan 66's skill vendor-update. The copied
+   files are ours thereafter (shadcn model: "The code is yours").
+
+### 5.3 Token bridge (Plan 70 `tokens.css` remains the single source)
+
+Prerequisite fact: `design/identity/tokens.css` does not exist yet
+(§1) — the Plan 70 landing slice (Q15=A direct consumption) lands
+first, and this bridge is built on its semantic names
+(`--surface-ground`, `--text-primary`, `--accent-brand`, `--proof`,
+`--border-hairline/strong`, `--danger`, bubble/avatar surfaces,
+`--font-*`, `--space-*`, `--radius-*`…). The bridge adds **aliases
+only — zero raw hex/oklch outside `tokens.css`** (Plan 70 §4.2
+anti-drift grep extends to `components/ui/**` trivially: vendored
+files contain utilities, never literals).
+
+New file `apps/web/src/index.css`, imported in `main.tsx` **after**
+tokens, **before** `styles.css`:
+
+```css
+/* apps/web/src/index.css — shadcn token bridge (Plan 72 §5.3).
+   Aliases ONLY: raw hex/oklch live solely in
+   design/identity/tokens.css (Plan 70 Q15=A/Q16=A). */
+@import "tailwindcss";
+@import "shadcn/tailwind.css";        /* eject-able later (CLI eject) */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --background: var(--surface-ground);
+  --foreground: var(--text-primary);
+  --card: var(--surface-card);
+  --card-foreground: var(--text-primary);
+  --popover: var(--surface-ground-2);
+  --popover-foreground: var(--text-primary);
+  --primary: var(--accent-brand);          /* #0052ff graphic-only stays graphic-only */
+  --primary-foreground: var(--text-on-brand);
+  --secondary: var(--surface-card);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--surface-card);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--bubble-user-surface);
+  --accent-foreground: var(--text-primary);
+  --destructive: var(--danger);
+  --border: var(--border-hairline);
+  --input: var(--border-strong);
+  --ring: var(--accent-text);              /* AAA focus ring, Plan 58 */
+  --sidebar: var(--surface-ground-2);
+  --sidebar-foreground: var(--text-primary);
+  --sidebar-primary: var(--accent-brand);
+  --sidebar-primary-foreground: var(--text-on-brand);
+  --sidebar-accent: var(--bubble-user-surface);
+  --sidebar-accent-foreground: var(--text-primary);
+  --sidebar-border: var(--border-hairline);
+  --sidebar-ring: var(--accent-text);
+  --radius: var(--radius-md);              /* 12px web ladder anchor (Plan 70 Q8=A) */
+}
+```
+
+Mapping notes frozen with the bridge slice (not silently inherited):
+
+- **OKLCH parity (Q16=A) flows through free:** `tokens.css` defines
+  hex first + OKLCH under `@supports`; aliases reference semantic
+  names, so both layers flip together. Deck/print are untouched
+  (deck consumes `tokens.css` directly, never this bridge).
+- **Proof gold has no shadcn slot** — and must not gain one by
+  `(warning)` aliasing. Gold = settled-proof semantics only (Plan 70
+  Q3=A): commit-chip borders keep `var(--proof)` in `styles.css`.
+  If a vendored component wants a warning color, that is a Plan 70
+  token proposal + contrast recompute, not a bridge invention.
+- **Radius collision:** do *not* copy shadcn's derived
+  `--radius-sm/md/lg/xl… = calc(var(--radius) * k)` scale over our
+  names. The bridge sets only `--radius` (anchored to our `--radius-md`);
+  any derived token a vendored file needs is mapped explicitly in
+  `@theme inline` to our ladder values in the slice spec.
+- **No `.dark` class machinery:** dark-primary is the only theme
+  (Plan 70 Q4=A); `:root` aliases above *are* the dark values.
+  `@custom-variant dark` is omitted unless a vendored file's
+  `dark:` utilities are deliberately adopted (recorded either way).
+- **Contrast re-verification:** every aliased pair that becomes
+  text-bearing (e.g. `--muted-foreground` on `--muted`) gets its
+  WCAG ratio recomputed at freeze from `tokens.css` values (Plan 70
+  header-comment discipline); pairs already AAA in Plan 70 §1.1
+  carry over, new stacks (popover-over-card) do not inherit by fiat.
+
+### 5.4 Tailwind integration point for Vite (v4 plugin, not v3 PostCSS)
+
+Decision: **Tailwind v4 via `@tailwindcss/vite`** — the current
+upstream path (shadcn Vite docs fetched 2026-12-14: `pnpm add
+tailwindcss @tailwindcss/vite`, `@import "tailwindcss"`, plugin in
+`vite.config.ts`).
+
+| | v4 `@tailwindcss/vite` (recommended) | v3 PostCSS (rejected for new adoption) |
+|---|---|---|
+| Wiring | One plugin line in existing `vite.config.ts` (`plugins: [react(), tailwindcss(), productionCsp()]` — the CSP plugin stays untouched); `@import` in the new `index.css`; `components.json` leaves `tailwind.config` blank | `postcss.config` + `tailwind.config.js/ts` + autoprefixer; `components.json` points at the config file |
+| Version fit today | `@tailwindcss/vite` **4.3.5** (fetched): peer `vite ^5.2.0 ‖ ^6 ‖ ^7 ‖ ^8` ✅ our **5.4.21** qualifies with no Vite bump; `tailwindcss` 4.3.5 exact-pin candidate | v3 is legacy for new presets: current registry items target v4 (`new-york-v4`, `@theme inline` tokens, `shadcn/tailwind.css` utilities like `data-open:`) — v3 would fight every vendored file |
+| Build implications | Tailwind scans sources at build; preflight (CSS reset) enters the bundle — **the one real collision risk** with hand-written `styles.css` (margins/ornaments it resets). Mitigations frozen in P1: import order tokens → tailwind → `styles.css` (authored CSS last/wins where specific), screenshot evidence bundle (Plan 66 §5, human-judged, non-gating) before/after, and any preflight casualty is a recorded fix in the same slice — never a silent restyle. Dev HMR/CSP plugin unaffected (`style-src 'self' 'unsafe-inline'` already in the production meta CSP, `vite.config.ts:24-25`; verify utilities inject no inline `<style>` at runtime in prod mode — Vite plugin emits a static stylesheet, which is the point) | Extra config surface (postcss/autoprefixer versions to pin) for zero upstream-current benefit |
+
+No Vite upgrade is required by any option in §3 except the deferred
+MessageScroller/React-19 path. `vite.config.ts` diff in P1 is the
+plugin line + the `@` resolve alias (shadcn convention; tsconfig
+`paths` in both `tsconfig.json` and the app config, per upstream Vite
+docs) — the `/buyer-api` proxy and production-CSP plugin lines are
+byte-untouched.
+
+### 5.5 Auth choke-point safety (component swaps cannot bypass it)
+
+Frozen rules for every adopting slice (architect verifies; grep-shaped):
+
+1. `apps/web/src/apiClient.ts`, `apps/web/src/lib/auth*.ts`,
+   `apps/web/src/lib/id-token.ts`, and `app-config.ts` are
+   **byte-untouched** by component adoption (Plan 54 §7 precedent).
+   Vendored `ui/**` files import only `radix-ui`/`cn`/`cva`/
+   `lucide-react`/tokens — a `fetch(` or `Authorization` string under
+   `components/ui/**` fails review on sight.
+2. Data still flows **only** through callbacks the app already owns:
+   composer submit → `ChatPanel.props.onSend` → `App` →
+   `sendChatMessage(token, …)` (`apiClient.ts:122-131`). If
+   assistant-ui is ever adopted (§6 P3 gate), its runtime adapter
+   receives that same callback (`onNew` → existing `onSend` path) —
+   the runtime never sees the token, never fetches directly
+   (ExternalStoreRuntime contract, §3.1).
+3. `AuthScreen` is **not** restyled by a login block or Dialog swap in
+   any phase here (shadcn login blocks exist upstream — deliberately
+   unused: Plan 55 auth semantics + pt-BR frozen copy + challenge
+   routing are behavior, not chrome). Dialog/Sheet, if adopted, serve
+   panels/menus only.
+4. User text stays plain React children; assistant text stays behind
+   `AgentMarkdown` (no Streamdown, no community streaming-text sinks)
+   — Plan 54 §3.2 law survives every option in §3 by construction or
+   by the named override.
+5. Dependency-direction evidence per slice: import list of every new
+   authored file shown in the handoff (diff + raw gate output to
+   reviewers, ADR 0005 §4 — never the coder's summary).
+
+## 6. Ranked recommendation + phased migration
+
+**Recommendation: cherry-pick primitives (Option 5) now; borrow
+Option 2/3 patterns piecemeal; gate assistant-ui (Option 1) behind
+its own runtime decision tied to Plan 63; never vendor Option 4.**
+Not adopt-full (the Chat/MessageScroller flagship is React-19-gated
+and Streamdown-coupled; assistant-ui-full drags a second markdown
+system and a state-machine migration into a polish budget), not
+patterns-only (primitives are the actual polish — focus traps,
+Escape handling, menu keyboarding — that hand-rolled CSS/JSX gets
+wrong at the margins).
+
+| Phase | Scope | Gate/accommodation delivered | Effort (coder slices) |
+|---|---|---|---|
+| **P0 — Token bridge** (after Plan 70 landing) | Land `design/identity/tokens.css` (Plan 70 slice, Q15=A) → add `apps/web/src/index.css` alias bridge (§5.3) + Tailwind v4 plugin wiring (§5.4), **zero component swaps**, zero visual delta claim checked by screenshot evidence | Duplication ignore added (empty `ui/` yet — harmless); pins: `tailwindcss`, `@tailwindcss/vite` exact; contrast pairs for new stacks recorded | 0.5–1 d |
+| **P1 — Primitives for panels/menus** | `shadcn init` frozen config (§5.2: Radix flavor, cssVariables, aliases) → vendor `button`, `sheet`, `collapsible`, `dropdown-menu`, `input`, `textarea`, `label`, `badge`, `separator`, `avatar`, `scroll-area` (final list frozen per slice) → swap: mobile side panel → `Sheet`; `CollapsiblePanel` → primitive **with mounted-while-collapsed test pinned** (keep our wrapper if the primitive can't honor it); `UserWidget` → `DropdownMenu` trigger (identity button semantics + `aria-expanded/controls` preserved). `AuthScreen`, `apiClient`, chat bubbles untouched | Provenance record per item (§5.2.4); authored wrappers carry vitest (focus return, Escape close, dirty-state survival, aria); cleaner pass at the 0.75% duplication reality | 2–3 d (split per surface if needed) |
+| **P2 — Chat composition (patterns)** | Rebuild bubble/composer chrome from Message/Bubble/InputGroup *patterns* (§3.2/§3.3) as authored components: user bubble = Bubble pattern (plain-text child), assistant = `AgentMarkdown` + `OutcomeEntries` chips unchanged inside Message pattern; composer = InputGroup pattern + our autosize/focus logic; suggestion chips = `Suggestion` pattern shape with frozen pt-BR copy. **No MessageScroller** (React ≥19 peer — §7 Q-D3 decides if that ever changes); follow-bottom stays `ChatPanel` logic | Screenshot bundle before/after (evidence, Plan 66 §5); markdown-safety fixtures stay green (Plan 54 P1-4 tests) | 2–4 d |
+| **P3 — Runtime decision gate (assistant-ui)** | Only on human approval (§7 Q-D2) and sequenced with/after Plan 63 async slices: `ExternalStoreRuntime` adapter over existing App state, `onNew` = POST-202-then-poll (Plan 63 §6.7), renderer override mounting `TurnOutcomeView`, `ui/` flavor confirmed Radix. Trial on one slice vs P2 baseline (Plan 66 §6.2 A/B shape: blinded human rubric + both arms' gates exit 0 + pre-registered rule) | `assistant-ui/**` duplication ignore added *in this slice only*; exact pins for the runtime tree; adoption rule frozen before arm B starts | 3–5 d trial (adopt/reject by the pre-registered rule) |
+
+Risks priced in (each phase names its mitigation; none is a reason to
+raise a threshold):
+
+- **Preflight collision (P0/P1):** Tailwind v4 reset vs 902-line
+  hand-written CSS. Mitigation: import order + before/after screenshot
+  evidence + same-slice fixes; a pixel claim is never a gate claim
+  (Plan 66 §3.2).
+- **One-way `components.json` doors (P1):** style/baseColor/
+  cssVariables immutable after init. Mitigation: init values frozen
+  in the P1 spec *before* the coder runs `init` (Radix flavor is the
+  load-bearing choice — Base-UI default would strand assistant-ui
+  and current registry items).
+- **React-19 temptation (P2/P3):** MessageScroller polish is real,
+  but the bump churns the whole lockfile and every component for one
+  primitive (Plan 54 §2.3). Mitigation: Q-D3 is a separate stack
+  decision with its own evidence; nothing in P0–P2 depends on it.
+- **Second markdown system (P2/P3):** Streamdown / assistant-ui
+  markdown-text must not enter by default. Mitigation: §5.5 rule 4;
+  Plan 54 §3.2 fixtures gate any renderer swap.
+- **Duplication margin (all phases):** authored wrappers at 0.75%
+  baseline. Mitigation: lean wrappers, cleaner loop-back counted per
+  cause (Plan 15, max 2), exclusion never widened post-hoc to hide
+  authored clones.
+- **Supply chain (P1+):** each new dep is a pinned, lockfile-visible
+  decision (the Plan 54 P0-2 dead-dep removal direction, reversed
+  only item-by-item with justification in the slice spec).
+
+## 7. Decision questions for the human
+
+- **Q-D1 — Approve the cherry-pick course (P0→P1→P2) as ranked?**
+  *Recommend: yes* — primitives now, patterns next, runtime later.
+  Alternative: patterns-only (no vendored source at all; keep
+  hand-rolled panels) — cheapest, but forfeits the focus/menu/scroll
+  polish that motivated reopening Q4.
+- **Q-D2 — assistant-ui trial (P3):** approve a bounded ExternalStore
+  trial sequenced with Plan 63's async slices, judged by a
+  pre-registered A/B rule (Plan 66 §6.2 shape), or close the runtime
+  question and keep App-owned state permanently?
+- **Q-D3 — React 19 bump for MessageScroller?** *Recommend: no, not
+  for one primitive.* Revisit only if a future slice already churns
+  the lockfile for other reasons (Plan 54 §2.3 precedent); the
+  scroller pattern can be re-evaluated then with fresh peer evidence.
+- **Q-D4 — Tailwind v4 plugin (§5.4) vs staying CSS-only?** The
+  primitives are unusable without it; approving P1 implies approving
+  the plugin + preflight-risk handling. *Recommend: approve v4
+  plugin; reject v3 PostCSS* (legacy target, §5.4 table).
+- **Q-D5 — Icon source:** vendored `ui/` files import `lucide-react`
+  (dialog close, scroller arrow…). Accept the exact-pinned package
+  for those files alongside Plan 70 Q9=A's vendored SVG subset for
+  app chrome, or require icon imports inside `ui/` to be rewritten to
+  the subset (extra authored diff in vendored files — provenance
+  record must then say "modified copy", complicating §5.2.4)?
+  *Recommend: accept the package inside `ui/`; subset for authored
+  chrome.*
+- **Q-D6 — Sequencing vs Plan 63:** run P0–P2 polish first (sync
+  transport), or hold chat-surface work until the async poll slices
+  land so P2/P3 compose once? *Recommend: P0+P1 now (transport-free),
+  P2 after Plan 63 S4 frontend polling freezes — one chat rebuild,
+  not two.*
+
+## 8. Sources (fetched 2026-12-14 unless noted)
+
+- Internal: `AGENTS.md`; `docs/adr/0005-locked-agent-directives.md`;
+  `docs/plans/66-frontend-skills-gauntlet.md` (§1 pinning doctrine,
+  §2.2 E4, §3.1 Q4 rationale, §6.1 verdict, §7 Q1/Q4);
+  `docs/plans/70-visual-identity-brief.md` (§1 token inventory,
+  §4.1–4.2 structure/migration, §5 record 1: Q15=A, Q16=A);
+  `docs/plans/54-frontend-reevaluation.md` (§2 Gabriel patterns,
+  §2.3 non-borrows, §3.2 markdown law, §7 slice-C outcome);
+  `docs/plans/63-async-chat-turns.md` (§6.2/§6.7 async frontend shape);
+  `apps/web/package.json` + `apps/web/package-lock.json` (exact pins);
+  `apps/web/src/{main.tsx,apiClient.ts,styles.css}`,
+  `apps/web/src/components/{ChatPanel,AgentMarkdown,TurnOutcomeView,
+  OutcomeEntries,CollapsiblePanel,UserWidget}.tsx`;
+  `apps/web/vite.config.ts` (proxy + production CSP plugin);
+  `scripts/gates/{duplication,check,complexity,deps}.sh` (gate configs).
+- assistant-ui (official): `https://www.assistant-ui.com/docs/manual-installation`
+  (21-file element list, flavor rule, `^`-range install lines);
+  `…/docs/concepts/runtime` (Local vs ExternalStore cores);
+  `…/docs/runtimes/pick-a-runtime` (framework runtimes + custom paths);
+  `…/docs/runtimes/custom/external-store` (adapter contract, handlers,
+  streaming, queue);
+  `…/docs/tools/generative-ui` (vocabulary renderer, markdown override);
+  `https://raw.githubusercontent.com/assistant-ui/assistant-ui/main/packages/react/package.json`
+  (@assistant-ui/react 0.15.40, peer `react ^18 ‖ ^19`, dep tree);
+  `…/assistant-ui/main/LICENSE` (MIT).
+- shadcn/ui + AI Elements (official, fetched 2026-12-14):
+  `https://ui.shadcn.com/docs/installation/vite` (Tailwind v4 plugin
+  path, tsconfig aliases);
+  `…/docs/theming` (semantic token convention, `@theme inline` mapping,
+  `--radius` derived scale);
+  `…/docs/components-json` (immutable `style`/`baseColor`/
+  `cssVariables`, aliases, registries);
+  `…/docs/cli` (init/add/view options, `migrate radix` → unified
+  `radix-ui`, `eject`);
+  `…/docs/ai-elements` (patterns, elements.ai-sdk.dev migration map);
+  `…/docs/ai-elements/base/{chat,message,prompt-input,task,tool}`
+  (Chat = MessageScroller composition; Message markdown/Streamdown
+  note; Task/Tool on Trace);
+  `…/docs/components/base/message-scroller` (behavior in
+  `@shadcn/react`, a11y/performance contract);
+  `…/docs/components/radix/dialog` + `…/radix/sheet` (composition,
+  Radix API reference);
+  registry JSON `https://ui.shadcn.com/r/styles/new-york-v4/{button,dialog,message-scroller}.json`
+  (deps `cn`/`radix-ui`/`@shadcn/react`, copied-file sizes);
+  `https://ui.shadcn.com/blocks` (no chat block upstream);
+  `https://raw.githubusercontent.com/shadcn-ui/ui/main/packages/shadcn/package.json`
+  (CLI `shadcn` 4.24.1, MIT, node ≥20.18.1);
+  `https://registry.npmjs.org/@shadcn/react/latest` (0.3.1, peer
+  `react >=19` — the MessageScroller blocker);
+  `https://registry.npmjs.org/radix-ui/latest` (1.8.4, peer
+  `^16.8 ‖ ^17 ‖ ^18 ‖ ^19`).
+- Tailwind (official): `https://tailwindcss.com/docs/installation/using-vite`
+  (v4.3 plugin install); `https://registry.npmjs.org/@tailwindcss/vite/latest`
+  (4.3.5, peer `vite ^5.2.0 ‖ ^6 ‖ ^7 ‖ ^8`);
+  `https://registry.npmjs.org/tailwindcss/latest` (4.3.5).
+- Community (fetched 2026-12-14): `https://21st.dev/community/components`
+  (AI Chats category = 248 items, per-author publishes);
+  `https://magicui.design/docs` (landing-page philosophy, component
+  list without chat primitives, Pro templates $199).
+
+## Handoff
+
+```
+goal: RESEARCH-ONLY shadcn chat-options ranking with gate-accommodation
+  design (Plan 66 Q4 REOPENED by human 2026-12-14; Q1 skill pilot
+  DEFERRED — both recorded §2) -> Plan 72
+acceptance: none bound for code (ADR 0005 §3 — this doc authorizes no
+  install; P0-P3 slices each freeze their own acceptance before coding)
+diff: docs/plans/72-shadcn-chat-research.md only (branch
+  docs/shadcn-chat-research; commit+push+PR per brief, never merge)
+gates: N/A (docs-only research slice; claims anchored to in-tree files
+  read 2026-12-14 + official sources fetched 2026-12-14 in §8;
+  duplication gate config quoted from scripts/gates/duplication.sh)
+loops: 0
+pending: human answers Q-D1..Q-D6 (§7) -> Plan 70 tokens landing (P0
+  prerequisite, already frozen record 1) -> specifier P0/P1 slice specs
+  (pin re-verification at freeze; components.json init values frozen
+  before any `shadcn init`)
+risks: MessageScroller/@shadcn/react hard-requires React >=19 (peer
+  evidence §3.2) — do not let polish smuggle a framework bump; Tailwind
+  v4 preflight vs hand-written styles.css needs same-slice evidence
+  (§5.4); assistant-ui/Streamdown markdown must not displace
+  AgentMarkdown (Plan 54 §3.2 law, §5.5 rule 4)
+headline: RANKING 1 bare primitives (adopt now, React-18-safe) · 2
+  assistant-ui ExternalStore runtime (adopt-gated, best Plan 63 fit)
+  · 3 AI-Elements/official patterns minus MessageScroller (borrow
+  compositions) · 4 community (inspiration only) — GATE ACCOMMODATION:
+  narrow jscpd --ignore for vendored components/ui/** in
+  scripts/gates/duplication.sh, threshold 0.8% untouched for authored
+  code, exact pins + pinned CLI 4.24.1, token-alias bridge over Plan
+  70 tokens.css
+```
