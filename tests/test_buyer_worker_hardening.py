@@ -514,6 +514,7 @@ class BoomMirrorTasks:
     def __init__(self, inner, method: str) -> None:
         self.inner = inner
         self.method = method
+        self.fail_calls = []
 
     def create(self, record):
         return self.inner.create(record)
@@ -532,36 +533,30 @@ class BoomMirrorTasks:
         return self.inner.complete(task_id, **kwargs)
 
     def fail(self, task_id, **kwargs):
+        self.fail_calls.append((task_id, kwargs))
         return self.inner.fail(task_id, **kwargs)
 
 
-def test_mirror_claim_fault_fails_from_queued_without_leak(caplog):
+def test_mirror_claim_fault_raises_from_queued_without_leak_or_fail(caplog):
     caplog.at_level(logging.WARNING, logger="buyer_api.worker")
     inner = InMemoryTaskStore()
-    baseline = mirror_stack(tasks=BoomMirrorTasks(inner, "claim"))
+    tasks = BoomMirrorTasks(inner, "claim")
+    baseline = mirror_stack(tasks=tasks)
     baseline.inner = inner
     seeded = mirror_seed(baseline)
     ok, _left = baseline.ledger.reserve(seeded.task_id, "tu-mirror-standing", 0.01)
     assert ok
 
-    result = baseline.worker.handle(mirror_event(seeded.task_id), None)
+    with pytest.raises(RuntimeError, match="mirror-claim-secret"):
+        baseline.worker.handle(mirror_event(seeded.task_id), None)
 
-    assert result["results"] == [{"task_id": seeded.task_id, "status": "failed"}]
-    assert "mirror-claim-secret" not in repr(result)
+    assert "mirror-claim-secret" not in caplog.text
     assert baseline.runner.calls == 0
+    assert tasks.fail_calls == []
     task = inner.get(seeded.task_id)
-    assert task["status"] == "failed"
-    assert task["outcome"]["blocked"] == [{"blocked": "execution_failed"}]
-    assert baseline.ledger._reservations[seeded.task_id] == {}
-    assert mirror_traces(baseline)[0]["status"] == "failed"
-    queued_trace = mirror_traces(baseline)[0]
-    assert queued_trace["task_id"] == seeded.task_id
-    assert queued_trace["user_id"] == "mirror-user"
-    assert queued_trace["created_at"] == START_ISO
-    assert queued_trace["cap_usdc"] == pytest.approx(0.08)
-    assert queued_trace["commits"] == []
-    assert queued_trace["blocked"] == [{"blocked": "execution_failed"}]
-    assert task["finished_at"] == START_ISO
+    assert task["status"] == "queued"
+    assert set(baseline.ledger._reservations[seeded.task_id]) == {"tu-mirror-standing"}
+    assert mirror_traces(baseline) == []
     assert [r.getMessage() for r in caplog.records] == ["chat task claim failed"]
 
 
@@ -1358,10 +1353,11 @@ def test_mirror_dispatch_missing_claim_acks_missing():
     assert inner.get(seeded.task_id)["status"] == "queued"
 
 
-def test_mirror_claim_fault_from_running_uses_started_token(caplog):
+def test_mirror_claim_fault_raises_from_running_without_fail(caplog):
     caplog.at_level(logging.WARNING, logger="buyer_api.worker")
     inner = InMemoryTaskStore()
-    stack = mirror_stack(tasks=BoomMirrorTasks(inner, "claim"))
+    tasks = BoomMirrorTasks(inner, "claim")
+    stack = mirror_stack(tasks=tasks)
     stack.inner = inner
     seeded = mirror_seed(stack)
     ok, _left = stack.ledger.reserve(seeded.task_id, "tu-mirror-settled", 0.03)
@@ -1371,21 +1367,18 @@ def test_mirror_claim_fault_from_running_uses_started_token(caplog):
     assert ok
     assert inner.claim(seeded.task_id, now_iso=START_ISO, stale_before_iso=EARLY_ISO) == "claimed"
 
-    result = stack.worker.handle(mirror_event(seeded.task_id), None)
+    with pytest.raises(RuntimeError, match="mirror-claim-secret"):
+        stack.worker.handle(mirror_event(seeded.task_id), None)
 
-    assert result["results"] == [{"task_id": seeded.task_id, "status": "failed"}]
-    assert "mirror-claim-secret" not in repr(result)
+    assert "mirror-claim-secret" not in caplog.text
     assert _messages(caplog) == ["chat task claim failed"]
     assert stack.runner.calls == 0
+    assert tasks.fail_calls == []
     task = inner.get(seeded.task_id)
-    assert task["status"] == "failed"
-    assert task["spend_total_usdc"] == pytest.approx(0.03)
-    assert stack.ledger._reservations[seeded.task_id] == {}
-    _assert_failed_trace_exact(
-        mirror_traces(stack), task_id=seeded.task_id, user_id="mirror-user",
-        cap=0.08, spend=0.03, blocked=[{"blocked": "execution_failed"}],
-        created_at=START_ISO,
-    )
+    assert task["status"] == "running"
+    assert task["started_at"] == START_ISO
+    assert set(stack.ledger._reservations[seeded.task_id]) == {"tu-mirror-standing"}
+    assert mirror_traces(stack) == []
 
 
 class CapturingMirrorRunner(MirrorRunner):
@@ -1559,45 +1552,38 @@ def test_mirror_fail_task_blocked_entry_deepcopy_isolation():
     ]
 
 
-def test_mirror_fail_after_claim_error_crafted_pre_read_tokens(caplog):
+def test_mirror_fail_after_claim_error_removed_claim_raise_propagates(caplog):
     caplog.at_level(logging.WARNING, logger="buyer_api.worker")
-    # Queued pre-read carrying a stray started_at: token must still be
-    # None, or the queued fail (which needs no token) is refused.
-    stack = mirror_stack()
+    # The old ack-drop helper is gone: a claim exception must propagate
+    # so the Lambda fails and SQS redelivers/DLQs (never fail-and-ack).
+    inner = InMemoryTaskStore()
+    tasks = BoomMirrorTasks(inner, "claim")
+    stack = mirror_stack(tasks=tasks)
+    stack.inner = inner
+    assert not hasattr(stack.worker, "_fail_after_claim_error")
     seeded = mirror_seed(stack)
-    result = stack.worker._fail_after_claim_error(
-        seeded.task_id,
-        {
-            "status": "queued",
-            "started_at": "2099-01-01T00:00:00+00:00",
-            "user_id": "mirror-user",
-            "cap_usdc": 0.08,
-        },
-    )
-    assert result == {"task_id": seeded.task_id, "status": "failed"}
-    assert stack.inner.get(seeded.task_id)["status"] == "failed"
-    _assert_failed_trace_exact(
-        mirror_traces(stack), task_id=seeded.task_id, user_id="mirror-user",
-        cap=0.08, spend=0.0, blocked=[{"blocked": "execution_failed"}],
-        created_at=START_ISO,
-    )
-    # Running pre-read: token must be the stored started_at.
-    stack2 = mirror_stack()
+    with pytest.raises(RuntimeError, match="mirror-claim-secret"):
+        stack.worker.handle(mirror_event(seeded.task_id), None)
+    assert inner.get(seeded.task_id)["status"] == "queued"
+    assert stack.runner.calls == 0
+    assert tasks.fail_calls == []
+    assert mirror_traces(stack) == []
+
+    inner2 = InMemoryTaskStore()
+    tasks2 = BoomMirrorTasks(inner2, "claim")
+    stack2 = mirror_stack(tasks=tasks2)
+    stack2.inner = inner2
     seeded2 = mirror_seed(stack2, task_id="mirror-task-2")
-    assert stack2.inner.claim(
+    assert inner2.claim(
         seeded2.task_id, now_iso=START_ISO, stale_before_iso=EARLY_ISO
     ) == "claimed"
-    result2 = stack2.worker._fail_after_claim_error(
-        seeded2.task_id,
-        {
-            "status": "running",
-            "started_at": START_ISO,
-            "user_id": "mirror-user",
-            "cap_usdc": 0.08,
-        },
-    )
-    assert result2 == {"task_id": seeded2.task_id, "status": "failed"}
-    assert stack2.inner.get(seeded2.task_id)["status"] == "failed"
+    with pytest.raises(RuntimeError, match="mirror-claim-secret"):
+        stack2.worker.handle(mirror_event(seeded2.task_id), None)
+    assert inner2.get(seeded2.task_id)["status"] == "running"
+    assert stack2.runner.calls == 0
+    assert tasks2.fail_calls == []
+    assert mirror_traces(stack2) == []
+    assert "mirror-claim-secret" not in caplog.text
     assert _messages(caplog) == ["chat task claim failed"] * 2
 
 

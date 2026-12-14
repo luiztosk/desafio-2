@@ -328,10 +328,11 @@ class DynamoTaskStore:
                 self._table.update_item(
                     Key=self._key(task_id),
                     UpdateExpression=(
-                        "SET status = :running, started_at = :now, "
+                        "SET #status = :running, started_at = :now, "
                         "updated_at = :now"
                     ),
-                    ConditionExpression="status = :queued",
+                    ConditionExpression="#status = :queued",
+                    ExpressionAttributeNames={"#status": "status"},
                     ExpressionAttributeValues={
                         ":running": "running",
                         ":queued": "queued",
@@ -364,11 +365,12 @@ class DynamoTaskStore:
             self._table.update_item(
                 Key=self._key(task_id),
                 UpdateExpression=(
-                    "SET status = :completed, outcome = :outcome, "
+                    "SET #status = :completed, outcome = :outcome, "
                     "agent_state_final = :asf, spend_total_usdc = :spend, "
                     "finished_at = :fin, updated_at = :fin"
                 ),
-                ConditionExpression="status = :running AND started_at = :exp",
+                ConditionExpression="#status = :running AND started_at = :exp",
+                ExpressionAttributeNames={"#status": "status"},
                 ExpressionAttributeValues={
                     ":completed": "completed",
                     ":running": "running",
@@ -401,21 +403,22 @@ class DynamoTaskStore:
             ":fin": finished_at,
         }
         if expected_started_at is None:
-            condition = "status = :queued"
+            condition = "#status = :queued"
             values[":queued"] = "queued"
         else:
-            condition = "status = :running AND started_at = :exp"
+            condition = "#status = :running AND started_at = :exp"
             values[":running"] = "running"
             values[":exp"] = expected_started_at
         try:
             self._table.update_item(
                 Key=self._key(task_id),
                 UpdateExpression=(
-                    "SET status = :failed, outcome = :outcome, "
+                    "SET #status = :failed, outcome = :outcome, "
                     "spend_total_usdc = :spend, finished_at = :fin, "
                     "updated_at = :fin"
                 ),
                 ConditionExpression=condition,
+                ExpressionAttributeNames={"#status": "status"},
                 ExpressionAttributeValues=values,
             )
         except ClientError as exc:

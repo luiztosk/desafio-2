@@ -226,7 +226,8 @@ class ChatTaskWorker:
         self.stale_after_seconds = stale_after_seconds
 
     def handle(self, event, context=None) -> dict:
-        """Handle one queue event; always acks with per-record results."""
+        """Handle one queue event; claim faults raise for SQS
+        redelivery/DLQ, other outcomes ack per record."""
         records: list = []
         if isinstance(event, dict):
             raw = event.get("Records")
@@ -257,26 +258,10 @@ class ChatTaskWorker:
             claim = self.task_store.claim(
                 task_id, now_iso=now_iso, stale_before_iso=stale_before_iso
             )
-        except Exception:  # noqa: BLE001  (fail from the pre-read; no leak)
-            return self._fail_after_claim_error(task_id, pre_read)
+        except Exception:  # (raise: SQS redelivers/DLQs; no leak)
+            logger.warning("chat task claim failed")
+            raise
         return self._dispatch_claim(claim, task_id, pre_read, now_iso)
-
-    def _fail_after_claim_error(self, task_id: str, pre_read: dict) -> dict:
-        """Fail from the pre-read when claiming raises; never leaks text."""
-        logger.warning("chat task claim failed")
-        token = (
-            None
-            if pre_read.get("status") == "queued"
-            else pre_read.get("started_at")
-        )
-        self._fail_task(
-            task_id=task_id,
-            user_id=pre_read.get("user_id"),
-            cap_usdc=_cap_usdc(pre_read),
-            blocked_entry={"blocked": "execution_failed"},
-            expected_started_at=token,
-        )
-        return {"task_id": task_id, "status": "failed"}
 
     def _dispatch_claim(
         self, claim: str, task_id: str, pre_read: dict, now_iso: str
