@@ -4,9 +4,9 @@
 > 2026-12-14: the human froze this spec with overrules on Q-P2-1
 > (MessageScroller ADOPT) and Q-P2-4 (variant-owned bubble surfaces)
 > — record in §12. ACC-108…114 and ACC-116 are FROZEN-BY-HUMAN
-> 2026-12-14 as rewritten in §8. ACC-115 is rewritten to the
-> adopted Sheet/menu design and freezes on the §11.2 second
-> confirmations (F1/F2) only. No coder slice starts before its
+> 2026-12-14 as rewritten in §8. ACC-115 froze on the §11.2 second
+> confirmations (F1/F2, §12.3) — freeze package COMPLETE, 2026-12-14.
+> No coder slice starts before its
 > ACCs are frozen; the coordinator writes
 > `features/011-shadcn-chat-surface.feature` as its own gated act.
 > Role: `gauntlet_specifier`, branch `docs/shadcn-p2-spec-adopt`,
@@ -584,7 +584,7 @@ Q-P2-1 ADOPT scroller (overrule); Q-P2-2/Q-P2-3 re-adjudicated in
 Q-P2-5 ACC freeze — done in §8 except ACC-115's contingency;
 Q-P2-6 screenshots approved-as-reset (§9).
 
-### 11.2 Second confirmation required (user-visible law beyond cosmetics)
+### 11.2 Second confirmation required (user-visible law beyond cosmetics) — CONFIRMED 2026-12-14 (see §12.3)
 
 - **F1 — Sheet replaces the inline desktop side panel with a
   modal overlay drawer.** Chat becomes inert behind it, focus
@@ -638,6 +638,26 @@ unsaved value is still present / And the widget keeps
 aria-expanded and aria-controls=\"side-panel\" / And exactly one
 \"Sair\" button exists, inside the side panel".
 
+### 12.3 Freeze complete — F1/F2 second confirmations (2026-12-14)
+
+The human confirmed both §11.2 flagged items (verbatim labels):
+
+> F1 Sheet overlay ADOPTED (modal drawer desktop; state-persistence
+> law via lifted state; ACC-115 as rewritten freezes). F2
+> avatar-menu ADOPTED (DropdownMenu launcher; sole Sair in menu;
+> aria-controls retired).
+
+Consequences, effective 2026-12-14: **ACC-115 is
+FROZEN-BY-HUMAN** as rewritten in §8 (written to
+`features/011-shadcn-chat-surface.feature` from §8 verbatim, sole
+edit: the scenario title's contingency marker dropped now that F1
+confirms it); **P2-3 is unlocked** (Sheet + state lifting +
+menu-as-launcher per §4/§5 as designed); the fallback texts above
+(Rev 1 ACC-115, §5.3 tree) are retained as **historical record
+only** — inactive unless a future human gate reopens them. Freeze
+package COMPLETE: ACC-108…116 frozen (011 immutable after its
+commit; any later change requires a new human freeze gate).
+
 ## Handoff
 
 ```
@@ -646,7 +666,7 @@ acceptance: ACC-108…114 + ACC-116 FROZEN-BY-HUMAN 2026-12-14 as rewritten (§8
 diff: docs/plans/78-shadcn-p2-chat-spec.md only (branch docs/shadcn-p2-spec-adopt off main 5d161ee; new PR, never force-push merged docs/shadcn-p2-spec, never merge)
 gates: docs-only amendment — check.sh not fake-run (no code touched); duplication evidence carried from Rev 1 PASS 0.66% (same code tree); QA completeness review pending
 loops: 1 (freeze overrules this specifier's Q-P2-1/Q-P2-4 recommendations; recorded §12, 1 remaining per cause)
-pending: human §11.2 F1/F2 second confirmations → coordinator writes features/011 from §8 frozen text → P2-1 (scroller+bubbles, +@shadcn/react) → P2-2 (composer) → P2-3 (Sheet/menu per F answers) → S5c after P2 (seam §3.5)
+pending: freeze COMPLETE 2026-12-14 (§12.3: F1/F2 adopted, ACC-115 frozen, features/011 written from §8) → P2-1 (scroller+bubbles, +@shadcn/react) → P2-2 (composer) → P2-3 (Sheet/menu, unlocked) → S5c after P2 (seam §3.5)
 risks: jsdom observer mocks vs ACC-113 browser-probe truth (R1) · scroll-fade keyframes dist-verification (R2) · settings hook-lift regression surface (R3) · duplication margin ~40 lines, cleaner-counted (R5)
 headline: freeze adopted upstream as the standard — scroller owns scroll, variants own surfaces, ours adapts (lifted panel state, replicated scroll-fade, menu-as-launcher); only F1/F2 interaction-model changes await second confirmation
 ```
