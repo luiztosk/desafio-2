@@ -274,15 +274,16 @@ describe('buyer-api stack (D6.3)', () => {
     );
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
-    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 4);
+    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 5);
   });
 
-  it('exposes exactly GET /admin/traces, POST /admin/invites, POST /chat and PUT /settings, no /tasks anywhere', () => {
+  it('exposes exactly GET /admin/traces, GET /settings, POST /admin/invites, POST /chat and PUT /settings, no /tasks anywhere', () => {
     const routeKeys = resourcesOfType(template, 'AWS::ApiGatewayV2::Route')
       .map(([, r]) => r.Properties?.RouteKey)
       .sort();
     assert.deepEqual(routeKeys, [
       'GET /admin/traces',
+      'GET /settings',
       'POST /admin/invites',
       'POST /chat',
       'PUT /settings',
@@ -373,7 +374,7 @@ describe('buyer-api stack (D6.3)', () => {
     }
   });
 
-  it('pins the D4 env table (7 keys incl. COGNITO_*), asset image and SELLER_ADDRESS as secret only', () => {
+  it('pins the D4 env table (8 keys incl. COGNITO_* and DYNAMODB_USER_SETTINGS_TABLE), asset image and SELLER_ADDRESS as secret only', () => {
     const container = containerOf(template);
     assert.equal(container.Name, 'buyer-api');
     // Lib 2.279.0 fromAsset publishes to the bootstrap container-assets
@@ -402,12 +403,14 @@ describe('buyer-api stack (D6.3)', () => {
       'COGNITO_USER_POOL_CLIENT_ID',
       'COGNITO_USER_POOL_ID',
       'DYNAMODB_TASK_LEDGER_TABLE',
+      'DYNAMODB_USER_SETTINGS_TABLE',
       'LEDGER_BACKEND',
       'SELLER_API_URL',
       'X402_KMS_KEY_ID',
     ]);
     assert.equal(env.LEDGER_BACKEND, 'dynamo');
     assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');
+    assert.equal(env.DYNAMODB_USER_SETTINGS_TABLE, 'user-settings');
     assert.equal('TASK_LEDGER_TABLE' in env, false);
     assert.equal('USER_SETTINGS_TABLE' in env, false);
     assert.ok(
@@ -463,6 +466,8 @@ describe('buyer-api stack (D6.3)', () => {
     assert.ok(policyJson.includes('task-ledger'), 'buyer IAM must reference the ledger table');
     assert.ok(policyJson.includes('dynamodb:PutItem'), 'buyer IAM must grant PutItem on the ledger');
     assert.ok(policyJson.includes('dynamodb:GetItem'), 'buyer IAM must grant GetItem on the ledger');
+    // Settings-load grant (Plan 62 §6.4): read/write on user-settings.
+    assert.ok(policyJson.includes('user-settings'), 'buyer IAM must reference the user-settings table');
 
     const secrets = secretMap(container);
     assert.deepEqual(Object.keys(secrets), ['SELLER_ADDRESS']);

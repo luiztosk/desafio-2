@@ -3,10 +3,14 @@
 // partial merge on the server preserves stored values this UI never saw.
 // On success the PUT echo is adopted as the new panel state (all fields).
 // On any error the dirty state and user input are kept; never claim saved.
+// Load-on-login (Plan 62 §6.5): the panel GETs the stored settings on
+// mount/resetEpoch and adopts them; until the load settles every
+// control is disabled, so a blank form can never be saved over stored
+// values (the profile whole-replace clobber, Plan 62 §1.4).
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ApiError, saveSettings } from "../apiClient";
+import { ApiError, loadSettings, saveSettings } from "../apiClient";
 import type { SettingsPatch, SettingsPayload, ShippingMethod } from "../types";
 
 // Catalog store ids (packages/sim-data catalog) -> display names verbatim.
@@ -62,21 +66,9 @@ export default function SettingsPanel({
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setSpendInput("");
-    setPostalInput("");
-    setShippingInput("");
-    setFirstPurchase([]);
-    setSpendDirty(false);
-    setPostalDirty(false);
-    setShippingDirty(false);
-    setProfileDirty(false);
-    setPostalCleared(false);
-    setShippingCleared(false);
-    setSavedMessage(null);
-    setLocalError(null);
-  }, [resetEpoch]);
+  const [loadState, setLoadState] = useState<"loading" | "loaded" | "failed">(
+    "loading",
+  );
 
   const adoptEcho = (echo: SettingsPayload) => {
     setSpendInput(String(echo.per_turn_spending_usdc));
@@ -90,6 +82,67 @@ export default function SettingsPanel({
     setPostalCleared(false);
     setShippingCleared(false);
   };
+
+  // Load on mount/every login (Plan 62 §6.5). Deliberately keyed on
+  // [resetEpoch] only: App recreates token/resolveToken per render, and
+  // re-login (not a same-account refresh) is what bumps the epoch. The
+  // cleanup flag discards stale responses after an epoch change.
+  useEffect(() => {
+    let cancelled = false;
+    setSpendInput("");
+    setPostalInput("");
+    setShippingInput("");
+    setFirstPurchase([]);
+    setSpendDirty(false);
+    setPostalDirty(false);
+    setShippingDirty(false);
+    setProfileDirty(false);
+    setPostalCleared(false);
+    setShippingCleared(false);
+    setSavedMessage(null);
+    setLocalError(null);
+    setLoadState("loading");
+    void (async () => {
+      try {
+        // Token resolved exactly like the save path (§D6): refresh when
+        // present/non-empty, fall back to the held token prop.
+        let tokenToUse = token;
+        if (resolveToken) {
+          try {
+            const fresh = await resolveToken();
+            if (fresh) {
+              tokenToUse = fresh;
+            }
+          } catch {
+            // Keep the held token; the load attempt decides auth below.
+          }
+        }
+        const payload = await loadSettings(tokenToUse);
+        if (cancelled) {
+          return;
+        }
+        adoptEcho(payload);
+        setLoadState("loaded");
+      } catch (caught) {
+        if (cancelled) {
+          return;
+        }
+        setLoadState("failed");
+        const error = caught instanceof ApiError ? caught : new ApiError(0);
+        if (error.status === 401) {
+          // Session expired: App routes to sign-in (existing §D6 path).
+          onError(error);
+        } else {
+          setLocalError(
+            "Não foi possível carregar suas configurações. Saia e entre novamente para tentar outra vez.",
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [resetEpoch]);
 
   const toggleStore = (storeId: string, checked: boolean) => {
     setFirstPurchase((prev) =>
@@ -115,6 +168,12 @@ export default function SettingsPanel({
 
   const handleSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // R1 guard (Plan 62 §6.5): never submit a not-yet-loaded form —
+    // the controls are disabled in this state, and this early return
+    // keeps the invariant even if a submit slips through.
+    if (loadState !== "loaded") {
+      return;
+    }
     setSavedMessage(null);
     setLocalError(null);
 
@@ -184,6 +243,10 @@ export default function SettingsPanel({
     }
   };
 
+  // Disabled until the load settles (Plan 62 §6.5): no blank form can
+  // be edited or submitted over stored values before adoptEcho runs.
+  const controlsDisabled = loadState !== "loaded";
+
   return (
     <>
       <form onSubmit={handleSave}>
@@ -196,6 +259,7 @@ export default function SettingsPanel({
             step="any"
             inputMode="decimal"
             value={spendInput}
+            disabled={controlsDisabled}
             aria-describedby="spend-cap-help"
             onChange={(event) => {
               setSpendInput(event.target.value);
@@ -212,6 +276,7 @@ export default function SettingsPanel({
             id="postal-code"
             type="text"
             value={postalInput}
+            disabled={controlsDisabled}
             onChange={(event) => {
               setPostalInput(event.target.value);
               setPostalCleared(false);
@@ -219,7 +284,12 @@ export default function SettingsPanel({
               setSavedMessage(null);
             }}
           />{" "}
-          <button type="button" className="btn-secondary" onClick={clearPostal}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={clearPostal}
+            disabled={controlsDisabled}
+          >
             Limpar CEP
           </button>
           {postalCleared ? <p className="field-help">Será removido ao salvar.</p> : null}
@@ -230,6 +300,7 @@ export default function SettingsPanel({
           <select
             id="shipping-method"
             value={shippingInput}
+            disabled={controlsDisabled}
             onChange={(event) => {
               setShippingInput(event.target.value);
               setShippingCleared(false);
@@ -244,7 +315,12 @@ export default function SettingsPanel({
               </option>
             ))}
           </select>{" "}
-          <button type="button" className="btn-secondary" onClick={clearShipping}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={clearShipping}
+            disabled={controlsDisabled}
+          >
             Limpar forma de entrega
           </button>
           {shippingCleared ? <p className="field-help">Será removido ao salvar.</p> : null}
@@ -259,6 +335,7 @@ export default function SettingsPanel({
                   id={`store-${store.id}`}
                   type="checkbox"
                   checked={firstPurchase.includes(store.id)}
+                  disabled={controlsDisabled}
                   onChange={(event) =>
                     toggleStore(store.id, event.target.checked)
                   }
@@ -270,7 +347,11 @@ export default function SettingsPanel({
           <p className="field-help">Ao salvar, o perfil passa a ser exatamente as lojas marcadas.</p>
         </fieldset>
 
-        <button type="submit" className="btn-primary" disabled={saving}>
+        <button
+          type="submit"
+          className="btn-primary"
+          disabled={saving || controlsDisabled}
+        >
           Salvar
         </button>
       </form>

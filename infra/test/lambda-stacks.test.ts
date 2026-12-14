@@ -461,7 +461,7 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
 describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
   const template = templates.buyerLambda;
 
-  it('has exactly 1 function, 1 API, 4 routes, 1 authorizer', () => {
+  it('has exactly 1 function, 1 API, 5 routes, 1 authorizer', () => {
     assert.equal(countOfType(template, 'AWS::Lambda::Function'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
@@ -470,6 +470,7 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
       .sort();
     assert.deepEqual(routeKeys, [
       'GET /admin/traces',
+      'GET /settings',
       'POST /admin/invites',
       'POST /chat',
       'PUT /settings',
@@ -505,6 +506,7 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
       .join('\n');
     for (const needle of [
       'task-ledger',
+      'user-settings',
       'dynamodb:PutItem',
       'dynamodb:Scan',
     ]) {
@@ -520,23 +522,29 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     assertFunctionShape(template, 1024, 'BuyerLambdaStack');
   });
 
-  it('pins the exact 7-key env set; SELLER_API_URL wired to the Lambda seller', () => {
+  it('pins the exact 8-key env set; SELLER_API_URL wired to the Lambda seller', () => {
     const env = lambdaEnv(template);
     assert.deepEqual(Object.keys(env).sort(), [
       'COGNITO_USER_POOL_CLIENT_ID',
       'COGNITO_USER_POOL_ID',
       'DYNAMODB_TASK_LEDGER_TABLE',
+      'DYNAMODB_USER_SETTINGS_TABLE',
       'LEDGER_BACKEND',
       'SELLER_ADDRESS_SECRET_ARN',
       'SELLER_API_URL',
       'X402_KMS_KEY_ID',
     ]);
     const fargate = fargateEnv(fargateContainer(templates.buyerFargate));
-    for (const literal of ['LEDGER_BACKEND', 'DYNAMODB_TASK_LEDGER_TABLE']) {
+    for (const literal of [
+      'LEDGER_BACKEND',
+      'DYNAMODB_TASK_LEDGER_TABLE',
+      'DYNAMODB_USER_SETTINGS_TABLE',
+    ]) {
       assert.equal(env[literal], fargate[literal], `${literal} must match Fargate`);
     }
     assert.equal(env.LEDGER_BACKEND, 'dynamo');
     assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');
+    assert.equal(env.DYNAMODB_USER_SETTINGS_TABLE, 'user-settings');
     assert.ok(
       JSON.stringify(env.X402_KMS_KEY_ID).includes(
         'KmsStack:ExportsOutputRefKey',
@@ -668,6 +676,7 @@ describe('gated kms stack (Plan 52 D5)', () => {
       .join('\n');
     for (const needle of [
       'task-ledger',
+      'user-settings',
       'dynamodb:PutItem',
       'dynamodb:GetItem',
       'secretsmanager:GetSecretValue',

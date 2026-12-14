@@ -52,6 +52,11 @@ export class BuyerLambdaStack extends Stack {
     dynamodb.Table.fromTableName(this, 'TaskLedgerTable', 'task-ledger')
       .grantReadWriteData(role);
 
+    // User settings (Plan 62 §6.4): durable per-account settings store
+    // behind GET/PUT /settings; same fromTableName pattern as above.
+    dynamodb.Table.fromTableName(this, 'UserSettingsTable', 'user-settings')
+      .grantReadWriteData(role);
+
     // Admin invites (Plan 55 §D5.2): exactly the three Cognito admin
     // actions on the pool ARN on the shared buyer-payment role (same
     // cross-stack pattern as the secret grant above; no AdminGetUser).
@@ -85,6 +90,7 @@ export class BuyerLambdaStack extends Stack {
         X402_KMS_KEY_ID: props.kmsStack.key.keyId,
         LEDGER_BACKEND: 'dynamo',
         DYNAMODB_TASK_LEDGER_TABLE: 'task-ledger',
+        DYNAMODB_USER_SETTINGS_TABLE: 'user-settings',
         SELLER_API_URL: props.sellerApiUrl,
         COGNITO_USER_POOL_ID: props.cognitoStack.userPool.userPoolId,
         COGNITO_USER_POOL_CLIENT_ID:
@@ -146,6 +152,17 @@ export class BuyerLambdaStack extends Stack {
       routeKey: apigwv2.HttpRouteKey.with(
         '/settings',
         apigwv2.HttpMethod.PUT,
+      ),
+      integration,
+      authorizer: this.authorizer,
+    });
+    // Settings load (Plan 62 §6.4): same JWT authorizer; the buyer app
+    // reads only the token owner's settings (sub from claims).
+    new apigwv2.HttpRoute(this, 'SettingsGetRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/settings',
+        apigwv2.HttpMethod.GET,
       ),
       integration,
       authorizer: this.authorizer,

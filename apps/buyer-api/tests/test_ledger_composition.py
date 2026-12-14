@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from buyer_api.agent import build_agent
 from buyer_api.hooks import BudgetGuardCore
 from buyer_api.main import _resolve_ledger, create_app
+from buyer_api.stores import InMemorySettingsStore
 from buyer_api.turn_runner import TurnOutcome, TurnRequest
 from shared_python.dynamo_ledger import DynamoLedger
 from shared_python.in_memory_ledger import InMemoryLedger
@@ -338,7 +339,14 @@ def test_c_dynamo_end_to_end_via_fake(monkeypatch):
         seen["remaining"] = request.ledger.remaining(request.task_id)
 
     runner = CapturingRunner(during_turn=during_turn)
-    app = create_app(verify_fn=fake_verify, turn_runner=runner, dynamo_client=fake)
+    # Plan 62 §6.3 named injection: settings branch must not build its
+    # own user-settings Table through the real boto3 factory here.
+    app = create_app(
+        verify_fn=fake_verify,
+        turn_runner=runner,
+        dynamo_client=fake,
+        settings_store=InMemorySettingsStore(),
+    )
     _chat_client(app, runner)
     request = runner.requests[0]
     assert isinstance(request.ledger, DynamoLedger)
@@ -542,7 +550,13 @@ def test_g_factory_via_create_app(monkeypatch):
     monkeypatch.setenv("AWS_REGION", "sa-east-1")
     monkeypatch.setenv("DYNAMODB_ENDPOINT_URL", "http://127.0.0.1:8000")
     runner = CapturingRunner()
-    app = create_app(verify_fn=fake_verify, turn_runner=runner)
+    # Plan 62 §6.3 named injection: keeps the single-factory-call pin
+    # (settings must not add a second boto3.resource call here).
+    app = create_app(
+        verify_fn=fake_verify,
+        turn_runner=runner,
+        settings_store=InMemorySettingsStore(),
+    )
     assert calls == [
         (
             ("dynamodb",),
