@@ -572,3 +572,108 @@ return it; non-timeout transport errors (`ConnectError` etc.) still
 propagate as before (deliberate scope); timeouts stay invisible in
 `/chat` `outcome.blocked` and traces, same as budget blocks today.
 No live calls were made in this slice.
+
+## 12. Follow-up slice outcome — KMS signer emits lib-identical EIP-712 (2026-12-14, branch `slice/kms-eip712-signing`)
+
+Live evidence after §11 merged (coordinator, deployed, 2026-12-13): the
+deployed buyer paid call returned 402 and the seller's D7 logs showed the
+CDP facilitator verify rejecting with `400 invalid_request
+"/paymentPayload/payload": input does not contain discriminator property
+"type"`. Offline diff: the production KMS path emitted payload keys
+`[signature]` only (DER hex over `sha256` of the canonical payload dict,
+no authorization object — the old module docstring admitted live
+facilitator compatibility was not claimed), while the proven lib env-key
+path (`scripts/smoke_live_x402.py` `ScriptEip712Signer`) emits
+`{authorization:{from,to,value,validAfter,validBefore,nonce},
+signature: 0x…}`. Frozen acceptance KMS-01..07 (coordinator brief = human
+approval relay under morning deploy authorization); gauntlet run
+coder -> cleaner -> architect -> hardender -> QA (diff + raw gates only
+to reviewers), author != reviewer throughout. **QA verdict: PASS**
+(KMS-01..07, independent lib-oracle probe). Delivery on QA pass per
+brief: commit + push branch + PR to `main`; never main/merge; **no
+deploy from this session** — live CDP proof is the coordinator's
+post-deploy smoke with the funded wallet.
+
+Implementation (touches only `signer.py` production; test doubles/tests
+in `apps/buyer-api/tests/**`, `tests/test_buyer_hardening.py`,
+`features/steps/buyer_steps.py` double only — no `.feature`, no
+`paid.py`/`agent.py`/`tools.py`, seller/packages/web/infra zero-diff):
+
+- `buyer_api/signer.py`: `sign_payment_payload` (sha256 canonical-JSON)
+  deleted with its `hashlib`/`json` imports. `build_x402_header` now
+  builds a lib `ExactEIP3009Authorization` (`from`=payer arg,
+  `to`=seller, `value`=amount smallest unit, `validAfter="0"`,
+  `validBefore=now+max_timeout` from the matched entry, lib
+  `create_nonce()`), digests it via lib
+  `hash_eip3009_authorization` (domain USDC/"2"/84532/verifyingContract=
+  asset, exposed as `eip3009_digest`; lib-consistent route chosen over
+  hand-rolled `eth_account` encoding so the settling oracle encodes),
+  signs the digest exactly once through the unchanged `KmsSignerPort`,
+  then converts the DER return: `decode_dss_signature` (lazy,
+  errors -> `ValueError`), range check `1<=r,s<n`, low-s normalize,
+  recid 0/1 selected by `eth_keys` recovery to the payer (fail loud
+  `ValueError`, no header, if neither recovers — never a wrong-v
+  signature). Inner payload is lib `ExactEIP3009Payload.to_dict()`
+  (`{authorization, signature}` with `0x` 65-byte `r||s||v`, `v=27+recid`).
+  All EVM/crypto imports stay lazy inside helpers (`import
+  buyer_api.signer` pulls no `boto3`/`eth_keys`/`cryptography`/
+  `x402.mechanisms.evm.*` — architect-probed). Port/adapter docstrings
+  now state the DER contract (boto3 `Signature` is DER; adapter
+  behavior unchanged). Module docstring honest boundary rewritten:
+  EIP-712 claimed on offline recovery vectors; live CDP proof explicitly
+  the coordinator's post-deploy smoke, not claimed here.
+- Test fakes redesigned to the DER contract (production KMS returns
+  DER): fixed scalar `0x11…` (address
+  `0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A` becomes `TEST_PAYER` in
+  conftest/hardening/buyer-steps), real offline secp256k1 signing via
+  `cryptography` `Prehashed(SHA256())`, optional scripted-DER override.
+  Pinned vector (fixed authorization from that address, to
+  `0x1111…`, value `"20000"`, validBefore `"2000000000"`, nonce
+  `0x00…01`): lib digest
+  `afd75006d03c640ea5aceb3620e865c8e03e5fd8c8ec950c95093ef3efa01dd4`
+  (lib == signer helper == pinned literal == QA's independent probe);
+  assembled signature for the test-key DER is
+  `0x3aace963…58fa77fb1b` (`v=27`), recovering to the payer. New
+  `test_signer_eip712.py` (13 tests) + hardening mirror pins cover
+  lib-scheme equivalence except nonce, both recid parities, high-s
+  normalization, top-bit/leading-zero DER, garbage/wrong-key/
+  out-of-range fail-loud with exact messages.
+
+Role evidence: cleaner PASS (lint/complexity/duplication; one new
+`FakeKmsSigner` clone deduped to conftest, duplication back under
+ceiling; `_signature_from_der` CRAP 8.12 < 10). Architect PASS (deps
+4/4 kept; retained risk: `eth_keys` is transitive via `x402[evm]`,
+declared nowhere directly — a future pin bump dropping it breaks
+signing loudly at sign time, recorded not hidden). Hardender: scoped
+mutmut on the new functions — 25 survivors in `_signature_from_der`
+killed by tests through public behavior (exact error strings,
+r/s inclusive bounds, low-s threshold at N/2 via algebraic genuine
+signatures, payer case-insensitivity, 60-build recovery loop); sole
+remaining survivor was the provably equivalent `continue`->`break`
+(_27), looped back to coder once: recid recovery factored to
+`_recover_payer_candidate` returning `|None` (behavior-preserving,
+messages byte-identical), after which scoped mutation is 59/59 killed.
+Loops: coder step-cap 1 (investigation only, resumed same session),
+cleaner step-cap 1 (dedupe applied on resume), equivalent-mutant 1
+(resolved). No gate bounce.
+
+Gates (principal-run `./scripts/gates/check.sh` on the final tree,
+**exit 0** — KMS-07 PASS unscoped):
+
+```
+PASS test       (2336 passed, 20 skipped)
+PASS lint
+PASS complexity (380 functions, 0 at/over CRAP 10)
+PASS deps       (4 contracts kept)
+PASS duplication (190 lines, 0.77%)
+PASS mutation   (survived=0, unchecked=0)
+```
+
+Risks recorded, not hidden: live CDP acceptance is **unproven** until
+the coordinator's post-deploy smoke (this slice claims offline vectors
+only); production `sign_payment_payload` removal is a breaking API
+change for any out-of-tree caller (repo grep: none); parity/top-bit
+tests use bounded runtime searches (miss probability negligible);
+`_signature_from_der` CRAP 8.12 leaves modest headroom. No live
+KMS/AWS calls were made in this slice (fakes/stubs only).
+

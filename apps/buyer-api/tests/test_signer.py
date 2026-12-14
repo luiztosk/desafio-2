@@ -58,7 +58,8 @@ def test_acc031_signs_exactly_once_on_match(signer, fake_kms):
     assert decoded.accepted.asset == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     assert decoded.accepted.network == "eip155:84532"
     # The KMS signature travels as the payload signature (probe: round-trips).
-    assert len(decoded.payload["signature"]) == 64
+    assert decoded.payload["signature"].startswith("0x")
+    assert len(decoded.payload["signature"]) == 132
 
 
 def test_reserved_float_is_converted_via_str(signer, fake_kms):
@@ -237,4 +238,5 @@ def test_plan40_build_header_accepted_contract_and_extra(signer, fake_kms):
     decoded = decode_payment_signature_header(proof)
     assert decoded.accepted.asset == EXPECTED_ASSET == "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
     assert decoded.accepted.extra == EXPECTED_EXTRA == {"name": "USDC", "version": "2"}
-    assert set(decoded.payload) == {"signature"}
+    assert set(decoded.payload) == {"authorization", "signature"}
+    assert len(decoded.payload["signature"]) == 132
