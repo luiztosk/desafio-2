@@ -229,6 +229,25 @@ export class BuyerApiStack extends Stack {
       integration: albIntegration,
       authorizer: this.authorizer,
     });
+    // Persistence reads (Plan 69 §D-H): same JWT authorizer, audience
+    // unchanged; owner scoping lives in the buyer app (sub from claims).
+    new apigwv2.HttpRoute(this, 'SessionsRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with('/sessions', apigwv2.HttpMethod.GET),
+      integration: albIntegration,
+      authorizer: this.authorizer,
+    });
+    // Session detail (Plan 69 §D-H): same JWT authorizer, audience
+    // unchanged; ownership enforcement lives in the buyer app.
+    new apigwv2.HttpRoute(this, 'SessionDetailRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/sessions/{session_id}',
+        apigwv2.HttpMethod.GET,
+      ),
+      integration: albIntegration,
+      authorizer: this.authorizer,
+    });
     // Async chat tasks (Plan 63 S2 §15): same JWT authorizer; the
     // Fargate consumer is deferred, these routes are inert until one
     // exists (claim-once makes consumers safe against each other).
@@ -247,6 +266,14 @@ export class BuyerApiStack extends Stack {
         '/chat/tasks/{task_id}',
         apigwv2.HttpMethod.GET,
       ),
+      integration: albIntegration,
+      authorizer: this.authorizer,
+    });
+    // Own traces (Plan 69 §D-H): same JWT authorizer, audience
+    // unchanged; owner scoping lives in the buyer app (sub from claims).
+    new apigwv2.HttpRoute(this, 'OwnTracesRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with('/traces', apigwv2.HttpMethod.GET),
       integration: albIntegration,
       authorizer: this.authorizer,
     });
