@@ -1,5 +1,6 @@
-// Favicon contract (Plan 58 §D5, node environment): index.html carries
-// exactly the inline SVG data-URI icon (dark tile), never an http icon.
+// Favicon contract (Plan 70 landing, node environment): index.html
+// references the vendored mark copy at /favicon.svg (master colors,
+// 512 viewBox), never a data URI or an A-tile fill.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -10,14 +11,25 @@ const html = readFileSync(
   "utf8",
 );
 
-describe("index.html favicon (Plan 58 §D5)", () => {
-  it("declares the inline SVG data-URI icon on the dark ground", () => {
+const favicon = readFileSync(
+  fileURLToPath(new URL("../public/favicon.svg", import.meta.url)),
+  "utf8",
+);
+
+describe("index.html favicon (Plan 70)", () => {
+  it("links the vendored /favicon.svg icon", () => {
     expect(html).toContain('rel="icon"');
-    expect(html).toContain("data:image/svg+xml");
-    expect(html).toContain("%2307090d");
+    expect(html).toContain('href="/favicon.svg"');
   });
 
-  it("has no external http icon href", () => {
-    expect(html).not.toMatch(/<link[^>]*rel="icon"[^>]*href="http/);
+  it("has no data URI and no A-tile percent-encoded fills", () => {
+    expect(html).not.toContain("data:");
+    expect(html).not.toContain("%23");
+  });
+
+  it("public/favicon.svg exists with master colors and 512 viewBox", () => {
+    expect(favicon).toContain("#2EA043");
+    expect(favicon).toContain("#D29922");
+    expect(favicon).toContain('viewBox="0 0 512 512"');
   });
 });

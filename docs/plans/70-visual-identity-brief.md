@@ -694,3 +694,58 @@ headline: dark-primary canon is evidence-forced today (AAA pairs);
       this brief freezes NOTHING — it makes the human's 16 answers
       quick, informed, and binding
 ```
+
+---
+
+## 6. Landing outcome (2026-12-14, slice/identity-tokens)
+
+Record 1 (§5) executed exactly: Q1–Q10, Q12–Q16 = A, Q11 = B (own mark).
+
+- **Canonical file:** `design/identity/tokens.css` is the ONLY file
+  allowed raw hex/`oklch()` — primitive/semantic/component/scale
+  tiers per §4.1, hex + OKLCH `@supports` parity at primitive level
+  (Q16=A), motion tokens verbatim (Q10=A), deck radii/glows/paths as
+  `--cmp-deck-*` component tokens (Q8=A). `design/identity/guidelines.md`
+  stub landed with the application laws.
+- **Consumption (Q15=A direct):** web `styles.css` line 1
+  `@import "../../../design/identity/tokens.css"` (local `:root`
+  copy deleted; Vite resolves outside-root import with zero config
+  change — build-proven); deck `deck.css` line 1 same relative
+  `@import` (works from `file://`; local `:root`/`@supports` deleted,
+  deck aliases `--ground/--serif/…` bound in tokens.css, every hard
+  literal tokenized). Anti-drift: `apps/web/src/tokens.test.ts`
+  asserts zero raw hex / zero `oklch(` in both consumers + exactly
+  one tokens import each — the mechanical kill for D-drift-1.
+- **Mark (Q11=B):** `design/identity/assets/logo.svg` byte-identical
+  to `docs/references/logo.svg` (cmp-verified); mono (black/white)
+  + reverse-mono (white/dark) derivations are recolor-only, geometry
+  unchanged (spec-sheet panels 02/03); `favicon-32.svg`/`favicon-16.svg`
+  cuts (width/height attrs, 512 viewBox, colors/geometry unchanged);
+  web tab icon now `/favicon.svg` (32 cut in `apps/web/public/`),
+  updated `favicon.test.ts` contract. Master colors stay artwork —
+  byte-identical regardless of tokens.
+- **Green (`#2EA043`) NOT adopted:** §5 Q2/Q3 never adopted it; §1.3.1
+  leaves it PROPOSAL. Gold `#e8b64c` keeps proof-only semantics
+  (Q3=A). Green lands ONLY as unused candidate `--state-verified`
+  (+ `--color-verified` primitive with OKLCH parity) — zero consumers
+  (grep-proven); adoption needs an explicit human say-so + pair
+  recompute (5.61:1 on `#0D1117` recorded in §1.3.1).
+- **Follow-ups NOT in this slice (recorded, not silently dropped):**
+  Q12=A title-pattern unification (deck `<title>` unchanged here —
+  out of landing-slice touch scope); Q9=A Lucide inline-SVG subset
+  vendoring (guidelines note; glyphs remain); projector-strengthening
+  human check (Q5=A token-option — `--border-strong` exposed in
+  tokens); chat-surface screenshot (login + deck-title evidence
+  captured pre/post; chat needs auth/backend — coordinator re-shoots
+  post-merge).
+- **Gauntlet evidence:** coder → cleaner (zero edits; duplication
+  FAIL diagnosed as preserved `.vite` artifact cache, resolved by
+  hygiene rerun) → QA independent PASS. Web: 15 files / 122 tests
+  green, typecheck 0, build 0, bundle secret grep NONE (real
+  secret-material patterns; broad `password=` false-positives on
+  minified Amplify). Python aggregate: `PASS test / lint /
+  complexity / deps / duplication (0.71%) / mutation`, exit 0.
+  Screenshots: login max pixel delta 5/255 (mean 0.005); deck
+  new-vs-original diff inside the original-vs-original
+  nondeterminism band (film grain/camera) — controlled comparison,
+  visually identical title station.
