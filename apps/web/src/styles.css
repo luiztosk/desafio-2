@@ -438,8 +438,10 @@ legend {
 /* --- Transcript / scroll container --- */
 
 .transcript {
-  max-height: min(72vh, 720px);
-  overflow-y: auto;
+  height: min(72vh, 720px);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   padding: var(--space-md);
@@ -447,17 +449,8 @@ legend {
   color: var(--text-primary);
 }
 
-.transcript > .bubble-row {
-  margin-top: 14px;
-}
-
-.bubble-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.transcript [data-slot="message-scroller"] {
+  min-height: 0;
 }
 
 .turn {
@@ -467,21 +460,6 @@ legend {
 }
 
 /* --- Bubbles --- */
-
-.bubble-row {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-
-.bubble-row-user {
-  flex-direction: row-reverse;
-  justify-content: flex-start;
-}
-
-.bubble-row-assistant {
-  justify-content: flex-start;
-}
 
 .avatar {
   flex: none;
@@ -495,30 +473,6 @@ legend {
   justify-content: center;
   font-size: 0.8125rem;
   font-weight: 700;
-}
-
-.bubble {
-  max-width: 85%;
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-bubble);
-  overflow-wrap: anywhere;
-  color: var(--text-primary);
-}
-
-.bubble-user {
-  background: var(--bubble-user-surface);
-  border-bottom-right-radius: 4px;
-}
-
-.bubble-assistant {
-  background: var(--bubble-assistant-surface);
-  border-bottom-left-radius: 4px;
-}
-
-.bubble-error {
-  background: var(--danger-surface);
-  border-color: var(--danger);
 }
 
 .bubble-meta {
@@ -539,29 +493,18 @@ legend {
 .bubble-text {
   margin: 0;
   white-space: pre-wrap;
-  font-size: 17px;
-  line-height: 1.65;
 }
 
 .error-text {
   margin: 0 0 8px;
 }
 
-.retry-button {
-  cursor: pointer;
-  background: var(--surface-card);
-  color: var(--text-primary);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  padding: 6px 12px;
-  font: inherit;
-}
-
 /* --- Thinking / pending --- */
 
-.bubble-thinking {
+.thinking-status {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-height: 20px;
 }
 
@@ -677,11 +620,6 @@ legend {
 }
 
 /* --- Assistant markdown (inside the assistant bubble only) --- */
-
-.bubble-markdown {
-  font-size: 17px;
-  line-height: 1.65;
-}
 
 .bubble-markdown p {
   margin: 0 0 8px;

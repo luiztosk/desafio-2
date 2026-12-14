@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import ChatPanel, { createConversation, projectHistory } from "./ChatPanel";
 import type { LocalConversation, LocalTurn } from "./ChatPanel";
 import type { ChatResponse, HistoryEntryView, SessionDetailView } from "../types";
+import { installMessageScrollerTestStubs } from "../test/messageScrollerStubs";
+
+installMessageScrollerTestStubs();
 
 afterEach(() => {
   cleanup();
@@ -56,6 +59,7 @@ function renderPanel(options: {
   turn?: LocalTurn;
   turns?: LocalTurn[];
   sending?: boolean;
+  thinkingStatusText?: string;
 } = {}) {
   const onSend = vi.fn();
   const onRetry = vi.fn();
@@ -72,21 +76,49 @@ function renderPanel(options: {
       onNewConversation={onNewConversation}
       onSend={onSend}
       onRetry={onRetry}
+      thinkingStatusText={options.thinkingStatusText}
     />,
   );
   return { ...utils, onSend, onRetry, onNewConversation, conversation };
 }
 
 describe("ChatPanel bubble interface", () => {
-  it("renders user text as plain text, escaping literal markup", () => {
+  it("ACC-108: renders user text as plain text in a muted end-aligned bubble", () => {
     const payload = "<script>alert(1)</script>";
     const { container } = renderPanel({
       turn: makeTurn({ userMessage: payload }),
     });
     expect(container.querySelector("script")).toBeNull();
     expect(container.textContent).toContain(payload);
-    const userBubble = container.querySelector(".bubble-user");
+    const userBubble = container.querySelector(
+      '[data-slot="bubble"][data-variant="muted"]',
+    );
     expect(userBubble?.textContent).toContain(payload);
+    expect(userBubble?.getAttribute("data-align")).toBe("end");
+    const userMessage = container.querySelector(
+      '[data-slot="message"][aria-label="Você"]',
+    );
+    expect(userMessage?.getAttribute("data-align")).toBe("end");
+    expect(userMessage?.querySelector(".avatar")?.textContent).toBe("V");
+    expect(userBubble?.textContent).toContain("Você");
+    expect(
+      userBubble?.querySelector('[data-slot="bubble-content"]'),
+    ).not.toBeNull();
+  });
+
+  // ACC-108 literal: markdown/HTML syntax in user text stays literal —
+  // a markdown-rendering mutant would build <b>/<strong> elements and
+  // drop the "**" markers while still containing the words.
+  it("ACC-108: user markdown syntax stays literal plain text (no elements built)", () => {
+    const payload = "<b>Olá</b> **negrito**";
+    const { container } = renderPanel({
+      turn: makeTurn({ userMessage: payload }),
+    });
+    const bubbleText = container.querySelector(".bubble-text");
+    expect(bubbleText?.textContent).toBe(payload);
+    expect(bubbleText?.querySelectorAll("*")).toHaveLength(0);
+    expect(bubbleText?.querySelector("b")).toBeNull();
+    expect(bubbleText?.querySelector("strong")).toBeNull();
   });
 
   it("renders a timestamp only when createdAt is present", () => {
@@ -96,6 +128,20 @@ describe("ChatPanel bubble interface", () => {
     expect(time?.getAttribute("dateTime")).toBe(
       new Date(FIXED_CREATED_AT).toISOString(),
     );
+    expect(time?.textContent).toBe(
+      new Date(FIXED_CREATED_AT).toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    );
+  });
+
+  it("renders no time element for a non-finite createdAt", () => {
+    const { container } = renderPanel({
+      turn: makeTurn({ createdAt: Number.NaN }),
+    });
+    expect(container.querySelector("time")).toBeNull();
+    expect(container.textContent).toContain("Olá");
   });
 
   it("renders no time element when createdAt is absent", () => {
@@ -135,7 +181,7 @@ describe("ChatPanel bubble interface", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("strong")?.textContent).toBe("negrito");
     expect(container.querySelectorAll("li").length).toBeGreaterThanOrEqual(2);
-    const link = container.querySelector(".bubble-assistant a");
+    const link = container.querySelector('[data-slot="message"][aria-label="Agente"] a');
     expect(link?.textContent).toBe("site");
     expect(link?.getAttribute("href")).toBe("https://example.com");
     expect(link?.getAttribute("target")).toBe("_blank");
@@ -155,7 +201,7 @@ describe("ChatPanel bubble interface", () => {
         }),
       }),
     });
-    const link = container.querySelector(".bubble-assistant a");
+    const link = container.querySelector('[data-slot="message"][aria-label="Agente"] a');
     // react-markdown's default urlTransform drops disallowed protocols;
     // either no anchor or an anchor without the javascript: href is safe.
     if (link !== null) {
@@ -271,17 +317,37 @@ describe("ChatPanel bubble interface", () => {
     expect(container.textContent).toContain("Cancelada");
   });
 
-  it("shows the pending bubble only while sending", () => {
+  it("ACC-110: shows the thinking status row only while sending", () => {
     const idle = renderPanel({ sending: false });
     expect(idle.container.textContent).not.toContain("Pensando…");
     idle.unmount();
 
     const sending = renderPanel({ sending: true });
     expect(sending.container.textContent).toContain("Pensando…");
-    expect(sending.container.querySelector(".bubble-thinking")).not.toBeNull();
+    expect(sending.container.querySelector(".bubble-thinking")).toBeNull();
+    expect(sending.container.querySelector(".thinking-status")).not.toBeNull();
+    const status = sending.container.querySelector('[role="status"]');
+    expect(status).not.toBeNull();
+    expect(status?.getAttribute("aria-label")).toBe("Pensando…");
+    // No thinkingStatusText prop: the default copy is the sr-only span.
     expect(
-      sending.container.querySelector('[role="status"]'),
-    ).not.toBeNull();
+      status?.querySelector(".sr-only")?.textContent,
+    ).toBe("Pensando…");
+  });
+
+  it("ACC-110: thinkingStatusText renders as the visible status text while sending", () => {
+    const { container } = renderPanel({
+      sending: true,
+      thinkingStatusText: "Buscando produtos…",
+    });
+    const row = container.querySelector(".thinking-status");
+    expect(row).not.toBeNull();
+    // Custom text replaces (not accompanies) the sr-only default and
+    // is itself visible: exact row text, no sr-only span anywhere.
+    expect(row?.textContent).toBe("Buscando produtos…");
+    expect(row?.querySelector(".sr-only")).toBeNull();
+    expect(row?.getAttribute("role")).toBe("status");
+    expect(row?.getAttribute("aria-label")).toBe("Pensando…");
   });
 
   it("calls onSend when a suggestion chip is clicked", () => {
@@ -299,18 +365,64 @@ describe("ChatPanel bubble interface", () => {
     expect(chip.disabled).toBe(true);
   });
 
-  it("shows the error bubble and calls onRetry with the turn id", () => {
+  it("ACC-112: shows the destructive error bubble and calls onRetry with the turn id", () => {
     const { container, onRetry } = renderPanel({
       turn: makeTurn({ response: null, failed: true }),
     });
-    expect(container.querySelector(".bubble-error")).not.toBeNull();
-    expect(container.textContent).toContain(
-      "Não foi possível enviar sua mensagem.",
+    const errorBubble = container.querySelector(
+      '[data-slot="bubble"][data-variant="destructive"]',
     );
-    const retry = screen.getByRole("button", { name: "Tentar novamente" });
+    expect(errorBubble).not.toBeNull();
+    expect(errorBubble?.getAttribute("data-align")).toBe("start");
+    expect(
+      errorBubble?.querySelector('[data-slot="bubble-content"]'),
+    ).not.toBeNull();
+    // Absent failureMessage: exact default copy (precedence baseline).
+    expect(container.querySelector(".error-text")?.textContent).toBe(
+      "Não foi possível enviar sua mensagem. Tente novamente.",
+    );
+    const retry = screen.getByRole("button", { name: "Tentar novamente" }) as HTMLButtonElement;
+    expect(retry.disabled).toBe(false);
+    expect(retry.closest('[data-slot="message-footer"]')).not.toBeNull();
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(onRetry).toHaveBeenCalledWith("turn-1");
+  });
+
+  it("ACC-112: retry is disabled while sending (and enabled otherwise)", () => {
+    const { onRetry } = renderPanel({
+      turn: makeTurn({ response: null, failed: true }),
+      sending: true,
+    });
+    const retry = screen.getByRole("button", { name: "Tentar novamente" }) as HTMLButtonElement;
+    expect(retry.disabled).toBe(true);
+    fireEvent.click(retry);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it("no error bubble when failed but a response is present", () => {
+    const { container } = renderPanel({
+      turn: makeTurn({ failed: true }),
+    });
+    expect(
+      container.querySelector('[data-slot="bubble"][data-variant="destructive"]'),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Tentar novamente" }),
+    ).toBeNull();
+    expect(container.textContent).toContain("Resposta do agente.");
+  });
+
+  it("no error bubble for a pending turn (not failed, no response yet)", () => {
+    const { container } = renderPanel({
+      turn: makeTurn({ response: null, failed: false }),
+    });
+    expect(
+      container.querySelector('[data-slot="bubble"][data-variant="destructive"]'),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Tentar novamente" }),
+    ).toBeNull();
   });
 
   // Plan 63 §20 pin 5: poll-terminal copy wins over the default bubble
@@ -324,7 +436,9 @@ describe("ChatPanel bubble interface", () => {
           "Algo deu errado ao concluir sua mensagem. Tente novamente.",
       }),
     });
-    expect(container.querySelector(".bubble-error")).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="bubble"][data-variant="destructive"]'),
+    ).not.toBeNull();
     expect(container.textContent).toContain(
       "Algo deu errado ao concluir sua mensagem. Tente novamente.",
     );
@@ -340,10 +454,178 @@ describe("ChatPanel bubble interface", () => {
     );
   });
 
-  it("keeps the transcript as a polite live region", () => {
+  it("ACC-114: keeps the transcript content as a polite busy-marked log region", () => {
+    // Idle: aria-busy false. A hardcoded-false mutant survives this
+    // half alone, so the sending half pins the true state too.
+    const idle = renderPanel({ turn: makeTurn(), sending: false });
+    const idleContent = idle.container.querySelector(
+      '[data-slot="message-scroller-content"]',
+    );
+    expect(idleContent?.getAttribute("role")).toBe("log");
+    expect(idleContent?.getAttribute("aria-live")).toBe("polite");
+    expect(idleContent?.getAttribute("aria-relevant")).toBe("additions");
+    expect(idleContent?.getAttribute("aria-busy")).toBe("false");
+    expect(
+      idle.container
+        .querySelector('[data-slot="message-scroller"]')
+        ?.getAttribute("aria-live"),
+    ).toBe("polite");
+    idle.unmount();
+
+    const sending = renderPanel({ turn: makeTurn(), sending: true });
+    const sendingContent = sending.container.querySelector(
+      '[data-slot="message-scroller-content"]',
+    );
+    expect(sendingContent?.getAttribute("role")).toBe("log");
+    expect(sendingContent?.getAttribute("aria-relevant")).toBe("additions");
+    expect(sendingContent?.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("ACC-109: assistant outcome is bare content (no Bubble) with avatar and Agente meta", () => {
     const { container } = renderPanel({ turn: makeTurn() });
-    const transcript = container.querySelector(".transcript");
-    expect(transcript?.getAttribute("aria-live")).toBe("polite");
+    const assistant = container.querySelector(
+      '[data-slot="message"][aria-label="Agente"]',
+    );
+    expect(assistant).not.toBeNull();
+    expect(assistant?.getAttribute("data-align")).toBe("start");
+    expect(assistant?.querySelector('[data-slot="bubble"]')).toBeNull();
+    expect(assistant?.querySelector(".avatar")?.textContent).toBe("A");
+    expect(assistant?.textContent).toContain("Agente");
+    expect(assistant?.textContent).toContain("Resposta do agente.");
+  });
+
+  it("ACC-111: completion replaces the thinking row with the outcome", () => {
+    const pending = makeConversation([makeTurn({ response: null })]);
+    const utils = render(
+      <ChatPanel
+        conversations={[pending]}
+        activeConversation={pending}
+        sending={true}
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        onSend={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      utils.container.querySelector(".thinking-status"),
+    ).not.toBeNull();
+    const completed = makeConversation([makeTurn()]);
+    utils.rerender(
+      <ChatPanel
+        conversations={[completed]}
+        activeConversation={completed}
+        sending={false}
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        onSend={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(utils.container.querySelector(".thinking-status")).toBeNull();
+    expect(utils.container.textContent).toContain("Resposta do agente.");
+  });
+
+  it("ACC-113: scroller slots render turns and switching conversation swaps them", () => {
+    const convA: LocalConversation = {
+      ...makeConversation([makeTurn({ userMessage: "primeira conv" })]),
+      id: "conv-a",
+    };
+    const convB: LocalConversation = {
+      ...makeConversation([
+        makeTurn({ id: "turn-9", userMessage: "segunda conv" }),
+      ]),
+      id: "conv-b",
+    };
+    const utils = render(
+      <ChatPanel
+        conversations={[convA, convB]}
+        activeConversation={convA}
+        sending={false}
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        onSend={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      utils.container.querySelector('[data-slot="message-scroller"]'),
+    ).not.toBeNull();
+    expect(
+      utils.container.querySelector(
+        '[data-slot="message-scroller-viewport"]',
+      )?.getAttribute("aria-label"),
+    ).toBe("Mensagens");
+    expect(
+      utils.container.querySelectorAll('[data-slot="message-scroller-item"]'),
+    ).toHaveLength(1);
+    expect(utils.container.textContent).toContain("primeira conv");
+    utils.rerender(
+      <ChatPanel
+        conversations={[convA, convB]}
+        activeConversation={convB}
+        sending={false}
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        onSend={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(utils.container.textContent).toContain("segunda conv");
+    expect(utils.container.textContent).not.toContain("primeira conv");
+  });
+
+  // The primitive stamps scrollAnchor/messageId as data attributes, so
+  // a dropped scrollAnchor or messageId on a turn Item is observable
+  // in jsdom without any geometry. The thinking row is NOT an anchor.
+  it("ACC-113: every turn item is a scroll anchor carrying its turn id; thinking is not", () => {
+    const { container } = renderPanel({
+      turns: [
+        makeTurn({ id: "turn-1" }),
+        makeTurn({ id: "turn-2", userMessage: "segunda" }),
+      ],
+      sending: true,
+    });
+    const items = container.querySelectorAll(
+      '[data-slot="message-scroller-item"]',
+    );
+    expect(items).toHaveLength(3);
+    expect(items[0].getAttribute("data-scroll-anchor")).toBe("true");
+    expect(items[0].getAttribute("data-message-id")).toBe("turn-1");
+    expect(items[1].getAttribute("data-scroll-anchor")).toBe("true");
+    expect(items[1].getAttribute("data-message-id")).toBe("turn-2");
+    expect(items[2].getAttribute("data-scroll-anchor")).toBe("false");
+    expect(items[2].getAttribute("data-message-id")).toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="message-scroller-viewport"]')
+        ?.className,
+    ).toContain("scroll-fade-b");
+  });
+
+  it("ACC-113: the empty-state welcome item is not a scroll anchor", () => {
+    const { container } = renderPanel();
+    const item = container.querySelector(
+      '[data-slot="message-scroller-item"]',
+    );
+    expect(item?.getAttribute("data-scroll-anchor")).toBe("false");
+    expect(item?.getAttribute("data-message-id")).toBeNull();
+  });
+
+  it("ACC-113: jump-to-end button points end with the authored label", () => {
+    const { container } = renderPanel({ turn: makeTurn() });
+    const button = container.querySelector(
+      '[data-slot="message-scroller-button"]',
+    );
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute("data-direction")).toBe("end");
+    expect(button?.getAttribute("type")).toBe("button");
+    expect(button?.querySelector(".sr-only")?.textContent).toBe(
+      "Ir para o fim",
+    );
+    // Dropping the authored children falls back to the primitive's
+    // English default copy.
+    expect(button?.textContent).not.toContain("Scroll to end");
   });
 
   it("labels user and assistant bubbles for assistive tech", () => {
@@ -420,6 +702,77 @@ describe("ChatPanel bubble interface", () => {
     const { container } = renderPanel({ turn: makeTurn() });
     expect(container.textContent).toContain("Olá");
     expect(container.textContent).toContain("Resposta do agente.");
+  });
+});
+
+describe("ChatPanel composer (ACC-116)", () => {
+  function composer() {
+    return screen.getByLabelText("Mensagem") as HTMLTextAreaElement;
+  }
+  function sendButton() {
+    return screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement;
+  }
+
+  it("Enter sends the trimmed draft once and clears it", () => {
+    const { onSend } = renderPanel();
+    fireEvent.change(composer(), { target: { value: "  olá mundo  " } });
+    // Enter is preventDefaulted (no newline insertion / form post).
+    expect(fireEvent.keyDown(composer(), { key: "Enter" })).toBe(false);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith("olá mundo");
+    expect(composer().value).toBe("");
+  });
+
+  it("Shift+Enter inserts a newline instead of sending", () => {
+    const { onSend } = renderPanel();
+    fireEvent.change(composer(), { target: { value: "linha um" } });
+    expect(
+      fireEvent.keyDown(composer(), { key: "Enter", shiftKey: true }),
+    ).toBe(true);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(composer().value).toBe("linha um");
+  });
+
+  it("non-Enter keys never send", () => {
+    const { onSend } = renderPanel();
+    fireEvent.change(composer(), { target: { value: "abc" } });
+    fireEvent.keyDown(composer(), { key: "x" });
+    fireEvent.keyDown(composer(), { key: "Escape" });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("empty and whitespace drafts send nothing and keep Enviar disabled", () => {
+    const { onSend } = renderPanel();
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    fireEvent.change(composer(), { target: { value: "   " } });
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("clicking Enviar sends the trimmed draft through the form path", () => {
+    const { onSend } = renderPanel();
+    fireEvent.change(composer(), { target: { value: "  via botão  " } });
+    expect(sendButton().disabled).toBe(false);
+    fireEvent.click(sendButton());
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith("via botão");
+    expect(composer().value).toBe("");
+  });
+
+  it("while sending the composer is disabled and Enter sends nothing", () => {
+    const { onSend } = renderPanel({ sending: true });
+    expect(composer().disabled).toBe(true);
+    fireEvent.change(composer(), { target: { value: "não enviar" } });
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("while idle the composer textarea is enabled", () => {
+    renderPanel({ sending: false });
+    expect(composer().disabled).toBe(false);
   });
 });
 

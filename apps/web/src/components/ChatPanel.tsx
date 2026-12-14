@@ -1,17 +1,48 @@
 // Chat panel (Plan 30 §2.1, Plan 55 slice B, Plan 54 P1-1/P1-2 slice C):
-// bubble transcript (user right / assistant left), thinking bubble,
-// suggestion chips, autosizing textarea composer (Enter submits,
-// Shift+Enter newline), follow-bottom scrolling, and the in-memory
-// session list. Conversation state lives in App; this panel sends
-// through callbacks. User text stays plain text; only assistant text
-// (inside TurnOutcomeView) goes through the safe markdown renderer.
+// bubble transcript (user right / assistant left), thinking status
+// row, suggestion chips, autosizing textarea composer (Enter submits,
+// Shift+Enter newline), MessageScroller-owned scrolling, and the
+// in-memory session list. Conversation state lives in App; this panel
+// sends through callbacks. User text stays plain text; only assistant
+// text (inside TurnOutcomeView) goes through the safe markdown renderer.
 
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent, ReactNode } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import type { ChatResponse, SessionDetailView, TurnStatus } from "../types";
 import { TURN_STATUSES } from "../types";
 import TurnOutcomeView from "./TurnOutcomeView";
+import { Bubble, BubbleContent } from "./ui/bubble";
 import { Button } from "./ui/button";
+import { Message, MessageContent, MessageFooter } from "./ui/message";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "./ui/message-scroller";
+
+// Arrow-down icon as authored inline SVG subset (Plan 70 vendored-SVG
+// pattern for authored chrome; the icon package stays confined to ui/**).
+function ScrollDownIcon() {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 5v14" />
+      <path d="m19 12-7 7-7-7" />
+    </svg>
+  );
+}
 
 export interface LocalTurn {
   id: string;
@@ -122,6 +153,12 @@ interface ChatPanelProps {
   onNewConversation: () => void;
   onSend: (message: string) => void;
   onRetry: (turnId: string) => void;
+  /**
+   * Optional thinking-row text (Plan 78 S3.5 S5c seam, unwired in P2:
+   * App does not pass it). When present and sending, it renders as the
+   * visible status text instead of the sr-only default.
+   */
+  thinkingStatusText?: string;
 }
 
 // Starter prompts for the empty state (pt-BR user-facing copy). Clicking
@@ -134,7 +171,6 @@ const SUGGESTION_PROMPTS: string[] = [
 ];
 
 const COMPOSER_MAX_HEIGHT_PX = 160;
-const FOLLOW_BOTTOM_SLACK_PX = 48;
 
 function formatTimestamp(createdAt: number): { iso: string; label: string } | null {
   const date = new Date(createdAt);
@@ -150,41 +186,10 @@ function formatTimestamp(createdAt: number): { iso: string; label: string } | nu
   };
 }
 
-// Shared shell for every assistant-side bubble (outcome, error, thinking):
-// assistant row + "A" avatar + bubble div + "Agente" author meta. Only the
-// bubble class/role and the body differ per call site.
-function AssistantBubble({
-  children,
-  bubbleClassName = "bubble bubble-assistant",
-  showAuthor = true,
-  role,
-  ariaLabel,
-}: {
-  children: ReactNode;
-  bubbleClassName?: string;
-  showAuthor?: boolean;
-  role?: "status";
-  ariaLabel?: string;
-}) {
-  return (
-    <article className="bubble-row bubble-row-assistant" aria-label="Agente">
-      <span className="avatar" aria-hidden="true">
-        A
-      </span>
-      <div className={bubbleClassName} role={role} aria-label={ariaLabel}>
-        {showAuthor ? (
-          <div className="bubble-meta">
-            <span className="bubble-author">Agente</span>
-          </div>
-        ) : null}
-        {children}
-      </div>
-    </article>
-  );
-}
-
-// One transcript turn: the user's bubble plus, when present, the
-// assistant outcome bubble or the retryable-error bubble.
+// One transcript turn inside its scroller Item: the user's muted
+// end-aligned bubble plus, when present, the assistant outcome (bare
+// in MessageContent, no Bubble chrome) or the destructive error
+// bubble with its footer retry.
 function TurnBubble({
   turn,
   sending,
@@ -198,47 +203,71 @@ function TurnBubble({
     turn.createdAt !== undefined ? formatTimestamp(turn.createdAt) : null;
   const showErrorBubble = turn.failed && turn.response === null;
   return (
-    <li className="turn">
-      <article className="bubble-row bubble-row-user" aria-label="Você">
+    <div className="turn">
+      <Message align="end" aria-label="Você">
         <span className="avatar" aria-hidden="true">
           V
         </span>
-        <div className="bubble bubble-user">
-          <div className="bubble-meta">
-            <span className="bubble-author">Você</span>
-            {timestamp !== null ? (
-              <time dateTime={timestamp.iso}>{timestamp.label}</time>
-            ) : null}
-          </div>
-          {/* Plain React text children: user input is
-              never parsed as markdown or HTML. */}
-          <p className="bubble-text">{turn.userMessage}</p>
-        </div>
-      </article>
+        <MessageContent>
+          <Bubble align="end" variant="muted">
+            <BubbleContent>
+              <div className="bubble-meta">
+                <span className="bubble-author">Você</span>
+                {timestamp !== null ? (
+                  <time dateTime={timestamp.iso}>{timestamp.label}</time>
+                ) : null}
+              </div>
+              {/* Plain React text children: user input is
+                  never parsed as markdown or HTML. */}
+              <p className="bubble-text">{turn.userMessage}</p>
+            </BubbleContent>
+          </Bubble>
+        </MessageContent>
+      </Message>
 
       {turn.response !== null ? (
-        <AssistantBubble>
-          <TurnOutcomeView response={turn.response} />
-        </AssistantBubble>
+        <Message aria-label="Agente">
+          <span className="avatar" aria-hidden="true">
+            A
+          </span>
+          <MessageContent>
+            <div className="bubble-meta">
+              <span className="bubble-author">Agente</span>
+            </div>
+            <TurnOutcomeView response={turn.response} />
+          </MessageContent>
+        </Message>
       ) : null}
 
       {showErrorBubble ? (
-        <AssistantBubble bubbleClassName="bubble bubble-assistant bubble-error">
-          <p className="error-text">
-            {turn.failureMessage ??
-              "Não foi possível enviar sua mensagem. Tente novamente."}
-          </p>
-          <button
-            type="button"
-            className="retry-button"
-            onClick={() => onRetry(turn.id)}
-            disabled={sending}
-          >
-            Tentar novamente
-          </button>
-        </AssistantBubble>
+        <Message aria-label="Agente">
+          <span className="avatar" aria-hidden="true">
+            A
+          </span>
+          <MessageContent>
+            <Bubble variant="destructive">
+              <BubbleContent>
+                <p className="error-text">
+                  {turn.failureMessage ??
+                    "Não foi possível enviar sua mensagem. Tente novamente."}
+                </p>
+              </BubbleContent>
+              <MessageFooter>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onRetry(turn.id)}
+                  disabled={sending}
+                >
+                  Tentar novamente
+                </Button>
+              </MessageFooter>
+            </Bubble>
+          </MessageContent>
+        </Message>
       ) : null}
-    </li>
+    </div>
   );
 }
 
@@ -246,8 +275,6 @@ export default function ChatPanel(props: ChatPanelProps) {
   const { conversations, activeConversation, sending } = props;
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const transcriptRef = useRef<HTMLDivElement>(null);
-  const pinnedToBottomRef = useRef(true);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -271,34 +298,6 @@ export default function ChatPanel(props: ChatPanelProps) {
     const nextHeight = Math.min(element.scrollHeight, COMPOSER_MAX_HEIGHT_PX);
     element.style.height = `${nextHeight}px`;
   }, [draft]);
-
-  // Follow-bottom tracking: scrolling up yields (pinned = false);
-  // returning near the bottom re-pins. Switching conversations restarts
-  // pinned so the new transcript opens at its latest turn.
-  useEffect(() => {
-    pinnedToBottomRef.current = true;
-  }, [activeConversation.id]);
-
-  useEffect(() => {
-    if (!pinnedToBottomRef.current) {
-      return;
-    }
-    const element = transcriptRef.current;
-    if (!element) {
-      return;
-    }
-    element.scrollTop = element.scrollHeight;
-  }, [activeConversation.turns, sending, activeConversation.id]);
-
-  const handleTranscriptScroll = () => {
-    const element = transcriptRef.current;
-    if (!element) {
-      return;
-    }
-    const distanceFromBottom =
-      element.scrollHeight - element.scrollTop - element.clientHeight;
-    pinnedToBottomRef.current = distanceFromBottom <= FOLLOW_BOTTOM_SLACK_PX;
-  };
 
   const submitDraft = () => {
     const message = draft.trim();
@@ -369,58 +368,84 @@ export default function ChatPanel(props: ChatPanelProps) {
         </nav>
 
         <div className="chat-main">
-          <div
-            ref={transcriptRef}
-            className="transcript"
-            aria-live="polite"
-            onScroll={handleTranscriptScroll}
-          >
-            {isEmpty ? (
-              <div className="welcome-bubble">
-                <p>Olá! Envie uma mensagem para começar.</p>
-                <ul className="suggestion-chips">
-                  {SUGGESTION_PROMPTS.map((prompt) => (
-                    <li key={prompt}>
-                      <button
-                        type="button"
-                        className="suggestion-chip"
-                        onClick={() => handleSuggestionClick(prompt)}
-                        disabled={sending}
-                      >
-                        {prompt}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <ol className="bubble-list">
-                {activeConversation.turns.map((turn) => (
-                  <TurnBubble
-                    key={turn.id}
-                    turn={turn}
-                    sending={sending}
-                    onRetry={props.onRetry}
-                  />
-                ))}
-              </ol>
-            )}
+          <div className="transcript">
+            <MessageScrollerProvider
+              key={activeConversation.id}
+              autoScroll
+              defaultScrollPosition="last-anchor"
+            >
+              <MessageScroller aria-live="polite">
+                <MessageScrollerViewport aria-label="Mensagens">
+                  <MessageScrollerContent
+                    role="log"
+                    aria-live="polite"
+                    aria-relevant="additions"
+                    aria-busy={sending}
+                  >
+                    {isEmpty ? (
+                      <MessageScrollerItem>
+                        <div className="welcome-bubble">
+                          <p>Olá! Envie uma mensagem para começar.</p>
+                          <ul className="suggestion-chips">
+                            {SUGGESTION_PROMPTS.map((prompt) => (
+                              <li key={prompt}>
+                                <button
+                                  type="button"
+                                  className="suggestion-chip"
+                                  onClick={() => handleSuggestionClick(prompt)}
+                                  disabled={sending}
+                                >
+                                  {prompt}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </MessageScrollerItem>
+                    ) : (
+                      activeConversation.turns.map((turn) => (
+                        <MessageScrollerItem
+                          key={turn.id}
+                          messageId={turn.id}
+                          scrollAnchor
+                        >
+                          <TurnBubble
+                            turn={turn}
+                            sending={sending}
+                            onRetry={props.onRetry}
+                          />
+                        </MessageScrollerItem>
+                      ))
+                    )}
 
-            {sending ? (
-              <AssistantBubble
-                bubbleClassName="bubble bubble-assistant bubble-thinking"
-                showAuthor={false}
-                role="status"
-                ariaLabel="Pensando…"
-              >
-                <span className="sr-only">Pensando…</span>
-                <span className="thinking-dots" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
-              </AssistantBubble>
-            ) : null}
+                    {sending ? (
+                      <MessageScrollerItem>
+                        <div
+                          className="thinking-status"
+                          role="status"
+                          aria-label="Pensando…"
+                        >
+                          {props.thinkingStatusText ? (
+                            <span>{props.thinkingStatusText}</span>
+                          ) : (
+                            <span className="sr-only">Pensando…</span>
+                          )}
+                          <span className="thinking-dots" aria-hidden="true">
+                            <span />
+                            <span />
+                            <span />
+                          </span>
+                        </div>
+                      </MessageScrollerItem>
+                    ) : null}
+                  </MessageScrollerContent>
+                </MessageScrollerViewport>
+                <MessageScrollerButton direction="end">
+                  <ScrollDownIcon />
+                  <span className="sr-only">Ir para o fim</span>
+                </MessageScrollerButton>
+              </MessageScroller>
+            </MessageScrollerProvider>
           </div>
 
           <form className="composer" onSubmit={handleSubmit}>

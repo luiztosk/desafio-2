@@ -27,7 +27,15 @@ const componentsJson = JSON.parse(read("../components.json")) as {
 };
 
 const RAW_HEX = /#[0-9a-fA-F]{3,8}\b/;
-const UI_ITEMS = ["button", "sheet", "collapsible", "dropdown-menu"] as const;
+const UI_ITEMS = [
+  "button",
+  "sheet",
+  "collapsible",
+  "dropdown-menu",
+  "bubble",
+  "message",
+  "message-scroller",
+] as const;
 const EXACT_PINNED = [
   "tailwindcss",
   "@tailwindcss/vite",
@@ -36,6 +44,7 @@ const EXACT_PINNED = [
   "class-variance-authority",
   "clsx",
   "tailwind-merge",
+  "@shadcn/react",
 ] as const;
 
 describe("index.css token bridge (Plan 72 §5.3)", () => {
@@ -63,6 +72,80 @@ describe("index.css token bridge (Plan 72 §5.3)", () => {
   it("does not import shadcn/tailwind.css (vendored files need none of it)", () => {
     expect(indexCss).not.toContain('@import "shadcn/tailwind.css"');
   });
+
+  it("replicates only scroll-fade-b from shadcn tailwind.css (Plan 78 S2.2)", () => {
+    expect(indexCss).toContain("@property --scroll-fade-b");
+    expect(indexCss).toContain("@property --scroll-fade-mask");
+    expect(indexCss).toContain("@keyframes scroll-fade-reveal-b");
+    expect(indexCss).toContain("@utility scroll-fade-b");
+    expect(indexCss).toContain("black calc(100% - var(--scroll-fade-b, 0px))");
+    // The declarations that make the utility actually paint the fade:
+    // a dropped mask/composite/animation line leaves a dead utility.
+    expect(indexCss).toContain("initial-value: 0px;");
+    expect(indexCss).toContain("--scroll-fade-b: 0px;");
+    expect(indexCss).toContain("transparent 100%");
+    expect(indexCss).toContain("-webkit-mask-image: var(--scroll-fade-mask);");
+    expect(indexCss).toContain("mask-image: var(--scroll-fade-mask);");
+    expect(indexCss).toContain("mask-composite: intersect;");
+    expect(indexCss).toContain("mask-repeat: no-repeat;");
+    expect(indexCss).toContain("animation-timeline: scroll(self y);");
+    // ONLY the bottom utility is replicated, never its siblings.
+    expect(indexCss).not.toContain("@utility scroll-fade-t");
+    expect(indexCss).not.toContain("@utility scroll-fade-l");
+    expect(indexCss).not.toContain("@utility scroll-fade-r");
+  });
+});
+
+// ChatPanel scroller Provider props have no DOM footprint once settled
+// in jsdom (no data-pending-scroll/autoscrolling attributes survive
+// act; verified by probe), so — like the vite/index.css pins above —
+// they are pinned at source-contract level. Geometry/live-edge follow
+// behavior stays browser-probe territory (ACC-113), never faked here.
+describe("ChatPanel scroller provider contract (Plan 78, ACC-113)", () => {
+  const chatPanelSource = read("./components/ChatPanel.tsx");
+
+  it("remounts the scroller per conversation (Provider key)", () => {
+    expect(chatPanelSource).toContain("key={activeConversation.id}");
+  });
+
+  it("autoscrolls from the last anchor by default", () => {
+    expect(chatPanelSource).toMatch(
+      /<MessageScrollerProvider[\s\S]{0,200}autoScroll/,
+    );
+    expect(chatPanelSource).toContain(
+      'defaultScrollPosition="last-anchor"',
+    );
+    expect(chatPanelSource).not.toContain('defaultScrollPosition="end"');
+    expect(chatPanelSource).not.toContain('defaultScrollPosition="start"');
+  });
+});
+
+describe("styles.css scroller retirements (Plan 78)", () => {
+  const stylesCss = read("./styles.css");
+
+  it("keeps the transcript a fixed-height scroller host, not a scroll container", () => {
+    expect(stylesCss).toContain("\n  height: min(72vh, 720px);");
+    expect(stylesCss).not.toContain("max-height: min(72vh, 720px)");
+    expect(stylesCss).toContain(
+      '.transcript [data-slot="message-scroller"]',
+    );
+  });
+
+  it("leaves the retired bubble/chrome selectors retired", () => {
+    for (const retired of [
+      ".bubble-row",
+      ".bubble-list",
+      ".bubble-user",
+      ".bubble-assistant",
+      ".bubble-error",
+      ".bubble-thinking",
+      ".bubble-markdown {",
+      ".retry-button",
+    ]) {
+      expect(stylesCss, retired).not.toContain(retired);
+    }
+    expect(stylesCss).toContain(".thinking-status {");
+  });
 });
 
 describe("exact dependency pins (Plan 72 §5.2)", () => {
@@ -71,6 +154,11 @@ describe("exact dependency pins (Plan 72 §5.2)", () => {
       const version = packageJson.dependencies[name];
       expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
     }
+  });
+
+  it("pins @shadcn/react at 0.3.1 exactly as the sole new dependency", () => {
+    expect(packageJson.dependencies["@shadcn/react"]).toBe("0.3.1");
+    expect(packageJson.dependencies["cn"]).toBeUndefined();
   });
 
   it("pins the shadcn CLI devDependency at 4.24.1 exactly", () => {
