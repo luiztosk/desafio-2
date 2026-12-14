@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// UserWidget contract (Plan 70 §D1/§D6): email or active-session
+// UserWidget contract (Plan 71 §D1/§D6): email or active-session
 // fallback, initials avatar, Administrador badge iff admin, and the
 // aria-expanded / aria-controls toggle wiring to the side panel.
 

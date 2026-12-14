@@ -1,4 +1,4 @@
-// User widget (Plan 70 §D1): header identity button that toggles the
+// User widget (Plan 71 §D1): header identity button that toggles the
 // side panel. The email comes from UNVERIFIED claims and is cosmetic
 // display only — never sent, logged, or used for any gate.
 

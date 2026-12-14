@@ -90,7 +90,7 @@ async function enterDevToken(token: string) {
 
 async function expectTracePanelAbsent() {
   await waitFor(() => {
-    // Plan 70 §D2 removes the "Conta" collapsible toggle (AccountPanel
+    // Plan 71 §D2 removes the "Conta" collapsible toggle (AccountPanel
     // renders directly inside the side panel); the always-present
     // Configurações toggle proves the authenticated shell mounted.
     // The side panel starts hidden, so role queries need hidden:true.
@@ -146,10 +146,10 @@ describe("App trace panel visibility by claims (Plan 64 §D1/§D6)", () => {
   });
 });
 
-// Plan 70 §D2/§D6: the sole Sair button lives inside #side-panel
+// Plan 71 §D2/§D6: the sole Sair button lives inside #side-panel
 // (mounted while hidden, never duplicated), no Conta collapsible panel
 // remains, and the header widget toggles the panel open/closed.
-describe("App side panel and sign-out placement (Plan 70 §D2)", () => {
+describe("App side panel and sign-out placement (Plan 71 §D2)", () => {
   it("renders the single Sair inside #side-panel and toggles visibility", async () => {
     await enterDevToken(
       makeToken({ sub: "user-sub", email: "root@example.com" }),

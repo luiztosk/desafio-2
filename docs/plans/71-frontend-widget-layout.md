@@ -1,4 +1,4 @@
-# 70 — Frontend widget/layout: user widget + collapsible side panel, Nova conversa dedupe, chat readability
+# 71 — Frontend widget/layout: user widget + collapsible side panel, Nova conversa dedupe, chat readability
 
 > **Status: FROZEN by human direction relayed 2026-12-13/14 (spec-lite,
 > this document). Human direction verbatim substance:** the frontend is
@@ -270,12 +270,12 @@ before/after layout post-merge; verdicts recorded verbatim.
 ## Handoff (spec boundary — filled by the specifier)
 
 ```
-goal: Plan 70 — user widget + collapsible side panel, Nova conversa
+goal: Plan 71 — user widget + collapsible side panel, Nova conversa
       dedupe, chat readability (apps/web/** only)
 acceptance: §D6 binary checklist; zero Gherkin delta (features/
       untouched, ACC ids unchanged); human direction 2026-12-13/14 is
       the frozen acceptance for this slice
-diff: docs/plans/70-frontend-widget-layout.md only (spec); coder diff
+diff: docs/plans/71-frontend-widget-layout.md only (spec); coder diff
       must be apps/web/** + this plan
 gates: N/A at spec time; coder exit = §D6 (vitest + typecheck + build
       + bundle grep + Python check.sh after hygiene)
@@ -319,3 +319,10 @@ before/after screenshot check post-merge by coordinator is not a gate
 claim. Coordinator note (R4): external e2e selecting conversations by
 the old `Nova conversa` list label must switch to the
 `Abrir conversa:` accessible name.
+
+Renumbering note (2026-12-14, coordinator merge-gate): this spec was
+written and delivered as Plan 70, then renumbered to Plan 71 because
+the Plan 70 number was taken by the visual-identity brief
+(`docs/plans/70-visual-identity-brief.md`, merged in PR #95). All
+self-references now read Plan 71; references to other plans
+(58/54/55/64…) are unchanged.

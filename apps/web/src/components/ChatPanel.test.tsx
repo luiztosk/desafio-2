@@ -331,7 +331,7 @@ describe("ChatPanel bubble interface", () => {
     expect(container.querySelector('[aria-label="Agente"]')).not.toBeNull();
   });
 
-  // Plan 70 §D3/§D6: "Nova conversa" dedupe — the canonical action is the
+  // Plan 71 §D3/§D6: "Nova conversa" dedupe — the canonical action is the
   // only button with that exact accessible name, history items are
   // distinctly labelled and classed, and the empty label changed.
   it("has exactly one button with accessible name Nova conversa", () => {
