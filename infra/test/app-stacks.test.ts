@@ -291,6 +291,15 @@ describe('buyer-api stack (D6.3)', () => {
       'PUT /settings',
     ]);
     assert.equal(countOfType(template, 'AWS::SQS::Queue'), 2);
+    // Plan 63 §17: Fargate queue names are the distinct -fargate literals
+    // (the Lambda-path pair lives in BuyerLambdaStack).
+    const queueNames = resourcesOfType(template, 'AWS::SQS::Queue')
+      .map(([, r]) => r.Properties?.QueueName)
+      .sort();
+    assert.deepEqual(queueNames, [
+      'buyer-chat-tasks-fargate-dlq.fifo',
+      'buyer-chat-tasks-fargate.fifo',
+    ]);
   });
 
   it('binds a JWT authorizer to the Cognito issuer with Authorization identity source', () => {
@@ -411,11 +420,29 @@ describe('buyer-api stack (D6.3)', () => {
       'SELLER_API_URL',
       'X402_KMS_KEY_ID',
     ]);
-    // Plan 63 S2: same-stack queue URL intrinsic (Ref to the queue).
+    // Plan 63 §17: same-stack queue URL intrinsic (Ref/GetAtt to the own
+    // -fargate queue logical id, never an Fn::ImportValue).
     assert.equal(
       typeof env.CHAT_TASK_QUEUE_URL,
       'object',
       'CHAT_TASK_QUEUE_URL must be the same-stack queue URL intrinsic',
+    );
+    const fargateMainQueue = resourcesOfType(template, 'AWS::SQS::Queue').find(
+      ([, r]) => r.Properties?.QueueName === 'buyer-chat-tasks-fargate.fifo',
+    );
+    assert.ok(
+      fargateMainQueue,
+      'buyer-chat-tasks-fargate.fifo queue must exist in BuyerApiStack',
+    );
+    const chatQueueJson = JSON.stringify(env.CHAT_TASK_QUEUE_URL ?? {});
+    assert.ok(
+      chatQueueJson.includes(fargateMainQueue[0]),
+      `CHAT_TASK_QUEUE_URL must ref own-stack queue ${fargateMainQueue[0]}, got ${chatQueueJson}`,
+    );
+    assert.equal(
+      chatQueueJson.includes('Fn::ImportValue'),
+      false,
+      `CHAT_TASK_QUEUE_URL must be same-stack, not an import, got ${chatQueueJson}`,
     );
     assert.equal(env.LEDGER_BACKEND, 'dynamo');
     assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');

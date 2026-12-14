@@ -1,4 +1,4 @@
-import { ArnFormat, CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
@@ -20,6 +20,13 @@ export interface BuyerApiStackProps extends StackProps {
   sellerAddressSecret: Secret;
   sellerApiUrl: string;
 }
+
+// Plan 63 §17: the Fargate-path chat-task queue pair carries distinct
+// -fargate names so both stacks coexist in one account (the Lambda-path
+// pair lives in BuyerLambdaStack). Single-sourced here; the jest
+// suites and the KmsStack literal grants pin the exact literals.
+const FARGATE_CHAT_TASK_QUEUE_NAME = 'buyer-chat-tasks-fargate.fifo';
+const FARGATE_CHAT_TASK_DLQ_NAME = 'buyer-chat-tasks-fargate-dlq.fifo';
 
 // Buyer API: Fargate service behind an ALB, fronted by an HTTP API with a
 // JWT authorizer bound to the Cognito pool (Plan 31 D1–D3). The landed
@@ -46,20 +53,19 @@ export class BuyerApiStack extends Stack {
   constructor(scope: Construct, id: string, props: BuyerApiStackProps) {
     super(scope, id, props);
 
-    // Async chat-task queue + DLQ (Plan 63 S2 §15): FIFO, visibility
-    // 660s (worker timeout 600s + 60s grace), 14-day retention,
-    // redrive to the DLQ after 3 receives. Created before the Fargate
-    // service so the container env can carry the queue URL. This stack
-    // always exists in the default synth, so the queue ownership here
-    // keeps the lambda-hosting branch a pure consumer (main.ts wiring).
+    // Async chat-task queue + DLQ (Plan 63 S2 §15 numbers, §17 names):
+    // FIFO, visibility 660s, 14-day retention, redrive to the DLQ after
+    // 3 receives. Created before the Fargate service so the container
+    // env can carry the queue URL. This stack's fields stay own-stack
+    // accessors only — nothing cross-stack consumes them (§17).
     this.chatTaskDlq = new sqs.Queue(this, 'ChatTaskDlq', {
-      queueName: 'buyer-chat-tasks-dlq.fifo',
+      queueName: FARGATE_CHAT_TASK_DLQ_NAME,
       fifo: true,
       visibilityTimeout: Duration.seconds(660),
       retentionPeriod: Duration.days(14),
     });
     this.chatTaskQueue = new sqs.Queue(this, 'ChatTaskQueue', {
-      queueName: 'buyer-chat-tasks.fifo',
+      queueName: FARGATE_CHAT_TASK_QUEUE_NAME,
       fifo: true,
       visibilityTimeout: Duration.seconds(660),
       retentionPeriod: Duration.days(14),
@@ -111,25 +117,11 @@ export class BuyerApiStack extends Stack {
     dynamodb.Table.fromTableName(this, 'UserSettingsTable', 'user-settings')
       .grantReadWriteData(this.taskDefinition.taskRole);
 
-    // Async chat enqueue (Plan 63 S2 §15): SendMessage on the main
-    // queue ARN only, on the shared buyer-payment task role (the
-    // statement synthesizes into the KmsStack role policy). The ARN
-    // is built from pseudo-parameters, not the queue token: a token
-    // grant would make KmsStack depend on this stack while this
-    // stack already depends on KmsStack (key/role) — a cycle CDK
-    // rejects at synth. Same literal-ARN pattern as fromTableName.
-    props.kmsStack.buyerPaymentRole.addToPolicy(
-      new iam.PolicyStatement({
-        actions: ['sqs:SendMessage'],
-        resources: [
-          Stack.of(this).formatArn({
-            service: 'sqs',
-            resource: 'buyer-chat-tasks.fifo',
-            arnFormat: ArnFormat.NO_RESOURCE_NAME,
-          }),
-        ],
-      }),
-    );
+    // Async chat SQS grants (§17): the shared buyer-payment role's
+    // SendMessage + consume statements for BOTH queue ARNs live on
+    // KmsStack as literals (no queue tokens into KmsStack — a token
+    // grant would cycle through the key/role dependency). No SQS
+    // statement is added here.
 
     // Admin invites (Plan 55 §D5.2): exactly the three Cognito admin
     // actions on the pool ARN, attached to the shared buyer-payment
