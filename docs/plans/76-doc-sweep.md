@@ -142,10 +142,17 @@ quickstarts) all `curl -I` → 200; live S3 web URL → 200. No
 amazonaws/API endpoint is cited in the in-scope files; no
 credentialed calls were made.
 
-Residual (flagged, not fixed — outside brief scope): docs/README
-still lacks register rows for plans 42–72 (except 65); registering
-them was not in this sweep's brief (73–76 only). Landed plan bodies
-were not rewritten (append-only rule kept).
+Residual — resolved by coordinator loop-back (1 cause, same branch,
+second commit): the 30 missing register rows for plans 42–72
+(except 65, already present; two distinct Plan 66 files each rowed)
+were added to `docs/README.md` §2 in numeric order, Content derived
+from each plan file and Status from landed reality (merged PRs /
+research-complete records in the files themselves). Link checker
+re-run after the addition: `CHECKED 158 refs … HITS 0` (128 → 158 =
++30 rows). Final completeness statement: all 75 files in
+`docs/plans/` have a §2 register row (plus the intentional Plan 06
+`Missing` row, whose file does not exist), in non-decreasing numeric
+order. Landed plan bodies were not rewritten (append-only rule kept).
 
 ### Check 3 — language
 

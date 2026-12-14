@@ -51,7 +51,37 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 | `39-local-shim-removal.md` | LocalDynamoClientAdapter shim removal; stack re-verified on production composition | Landed via PR #29 (2026-12-12) |
 | `40-facilitator-wiring.md` | Facilitator wiring: contract asset + domain extra, buyer refusals, script-local EIP-712 signer, ACC-026/032 freeze delta | Landed via PR #30 (2026-12-12) |
 | `41-wrap-up-status.md` | Wrap-up record 2026-12-12: merged state, gates, next steps 1–7, caveats register, resume instructions | Landed via PR #31 (2026-12-12) |
+| `42-cdp-facilitator.md` | CDP facilitator switch: env-selected CDP config in the seller adapter (working spec) | Landed via PR #34 (2026-12-12) |
+| `43-dotenvx-research.md` | dotenvx adoption research: would switching be painless (defer-until-trigger verdict) | Research record via PR #32 (2026-12-12) — no implementation |
+| `44-secret-scan-hook.md` | Secret-scan pre-push hook (gitleaks) extending `.githooks/pre-push`; SS-001…011 acceptance | Landed via PR #33 (2026-12-12) |
+| `45-runtime-packaging.md` | Production container images/entrypoints, web upload wiring, pinned CDK CLI (Plan 31 deferrals closed) | Landed via PR #39 (2026-12-12) — working spec approved at human gate |
+| `46-lint-complexity-burndown-2.md` | Lint/complexity burndown II: benchmarks slice (behavior-preserving) | Landed via PR #36 (2026-12-12) |
+| `47-seller-gate-logging.md` | Seller gate logging: facilitator discard reasons to structured logs | Landed via PR #37 (2026-12-12) |
+| `48-desafio1-stack-research.md` | Desafio-1 stack inventory mapped onto the desafio-2 deploy (read-only) | Research complete (2026-12-12) |
+| `50-agent-toolkit-aws-research.md` | AWS Agent Toolkit for AWS evaluation for desafio-2 (read-only) | Research complete (2026-12-13) |
+| `51-benchmark-cost-estimate.md` | Benchmark cost estimate: Claude Haiku 4.5 on Bedrock token costs (read-only) | Research complete (2026-12-13) |
+| `52-lambda-hosting-variant.md` | Lambda + HTTP API hosting variant for seller/buyer under the fellowship SCP (ELB/CloudFront denied) | Landed via PR #44 (2026-12-13) — live shape in this account |
+| `53-unit-economics.md` | Unit economics/cost report: facilitator+gas economics, hosting variants, break-even volumes | Research record (2026-12-13) |
+| `54-frontend-reevaluation.md` | Frontend re-evaluation of the deployed buyer chat; verdict keep-and-harden | Research record (2026-12-13) |
+| `55-cognito-login-invites.md` | Cognito login + email invites + root-admin bootstrap spec (slices A/B) | Landed via PRs #47/#51/#54 (2026-12-13) — spec approved at human gate |
+| `56-model-profile-fix.md` | Model profile fix: live 500 on authenticated `/chat` (Bedrock model ID/ARN grants) | Landed (2026-12-13) — post-QA outcomes in file (PRs #57/#58 evidence) |
+| `57-browser-e2e-report.md` | Browser E2E verification report on the deployed S3 bubble UI (functional GO; favicon defect) | Report (2026-12-13) — no code changed |
+| `58-frontend-redesign.md` | Frontend redesign spec: branding tokens, collapsible panels, spend-cap copy, favicon | Landed via PR #65 (2026-12-13) |
+| `59-trace-panel-backend.md` | Trace panel backend spec: `GET /admin/traces` + new-user default cap 0.05 USDC | Landed via PR #68 (2026-12-13) |
+| `60-per-store-pricing.md` | Per-store product pricing + best-offer presentation working spec (S1–S4, ACC-079…090) | Landed via PRs #69/#76/#80/#92 (2026-12-13/14) |
+| `61-haiku-toolcall-leak.md` | Haiku 4.5 `<function_calls>` leak root-cause research (issue #70) | Research complete (2026-12-13) |
+| `62-config-load-investigation.md` | Config-load investigation: settings never load after login (issues #73/#74 filed) | Investigation complete (2026-12-13) — research-only |
+| `63-async-chat-turns.md` | Async chat turns spec: option A 202 + SQS-FIFO worker + owner-only poll (S0–S5) | Landed in slices via PRs #104/#107/#113/#115 (2026-12-14); S4 outcome §21 |
+| `64-trace-panel-ui.md` | Trace panel UI: admin frontend consumption of `GET /admin/traces` | Landed via PR #84 (2026-12-14) |
 | `65-overnight-wrapup-2026-12-14.md` | Overnight wrap-up 2026-12-14 at `main` `cee0944` (successor to Plan 41): merged + deployed state, numbered human queue, caveats register, resume instructions | Wrap-up record (2026-12-14) |
+| `66-cloudfront-gaps-no-cloudfront.md` | CloudFront gaps: running the frontend without CloudFront (manual S3 REST; CORS/CSP gaps) | Landed via PR #86 (2026-12-14); manual post-merge deploy noted in file |
+| `66-frontend-skills-gauntlet.md` | Frontend skills × gauntlet compatibility study (research-only) | Research record (2026-12-13/14) |
+| `67-ws-streaming-research.md` | WebSocket streaming research-only evaluation: progress-push option A2 over Plan 63 backbone | Research record via PR #87 (2026-12-14); human gate answered in §12 |
+| `68-s0-durable-stores.md` | S0 durable stores spec: `DynamoSessionStore` + task-record claim layer | Landed via PRs #93/#97 (2026-12-14) |
+| `69-session-persistence.md` | Session persistence spec: own-scope session list/detail restore + own traces | Landed via PR #100 (2026-12-14) |
+| `70-visual-identity-brief.md` | Visual identity brief: root design tokens decision record (16 paths frozen, human mark) | Landed via PR #103 (2026-12-14) — tokens landed (§6 outcome) |
+| `71-frontend-widget-layout.md` | Frontend widget/layout spec-lite: user widget + collapsible side panel, chat readability | Landed via PR #96 (2026-12-14) |
+| `72-shadcn-chat-research.md` | shadcn chat options ranked study (Plan 66 Q4 reopened) + P0+P1 outcome | Research via PR #99 (2026-12-14); P0+P1 landed via PR #108 |
 | `73-pause-state-2026-12-14.md` | Coordinator pause state 2026-12-14: main-session merge authority, deployed-stack inventory, in-flight session map, resume checklist | Pause record (2026-12-14) — landed by the Plan 76 sweep |
 | `74-mutation-metrics.md` | Mutation-testing metrics record: slice-by-slice found/killed counts, worked signer example (§3.2), sourcing rule (recorded gate/PR figures only) | Research record (2026-12-14) |
 | `75-mutation-presentation-notes.md` | Distilled mutation-testing slide notes (bullets + speaker text + evidence pointers), companion to Plan 74 | Presentation notes (2026-12-14) |
