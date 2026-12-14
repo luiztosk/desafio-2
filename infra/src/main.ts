@@ -15,6 +15,7 @@ import { SellerApiStack } from './stacks/seller-api';
 import { BuyerApiStack } from './stacks/buyer-api';
 import { SellerLambdaStack } from './stacks/seller-lambda';
 import { BuyerLambdaStack } from './stacks/buyer-lambda';
+import { BuyerWsStack } from './stacks/buyer-ws';
 import { WebStack } from './stacks/web';
 
 // Deploy is always manual: npx cdk deploy --all (CI/CD never deploys).
@@ -100,6 +101,10 @@ if (lambdaHosting) {
     kmsStack,
     sellerAddressSecret: secretsStack.sellerAddressSecret,
     sellerApiUrl: sellerLambdaStack.apiUrl,
+  });
+  new BuyerWsStack(app, 'BuyerWsStack', {
+    cognitoStack,
+    kmsStack,
   });
 }
 app.synth();

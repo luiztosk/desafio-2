@@ -755,3 +755,252 @@ yes"; coordinator confirm same day, PR #87 merged at `0b994be`):
 Next gauntlet step: coordinator marshals S0 specifier dispatch
 in its own slice session (Plan 19); S0 still needs its own
 spec→freeze→coder sequence per ADR 0005.
+
+## 13. S5a freeze: WS infra + connections storage (2026-12-14, draft)
+
+Status: **draft** for human freeze review (ADR 0005). This section
+freezes S5a only: `infra/**` implementation + synth tests + this
+freeze. No worker emitter (S5b), no frontend WS client (S5c), no
+deploy in this slice (the main coordinator deploys after merge).
+The `$default` route is a stub-only placeholder ack; S5b owns
+`$default` semantics. Desafio-1 precedent (§3.2/§5) is copied for
+bookkeeping shape only (connections table, query-string token,
+`postToConnection` helper shape), explicitly **not** for D1's
+execution shape (`$default` sync-invoke of a chat Lambda).
+
+Gate restated (§12, CONFIRMED 2026-12-14): Q9 = A2 now;
+Q10 = pt-BR worker copy (S5b); Q11 = connections storage frozen
+in S5a, dedicated-lean; Q12 = pointer+poll terminal (S5b/S5c).
+Coordinator live facts (coordinator evidence, 2026-12-14):
+WebSocket API creation **succeeds** under the fellowship SCP
+(probe created+deleted); SQS is allowed.
+
+### 13.1 Connections storage: dedicated table (Q11 confirmed)
+
+Decision: a **dedicated** table, **not** task-ledger `CONN#` items.
+
+Evidence: (a) Access patterns — `$connect` `PutItem` by
+connection_id; `$disconnect` `DeleteItem` by connection_id only
+(the event carries only `connectionId`); the S5b worker holds
+`task_id → user_id` from the TASK record (Plan 63 §6.1) and needs
+the **inverse** lookup `user_id → all live connection_ids`
+(`Query` on the GSI), then `PostToConnection` each, with
+410 Gone ⇒ `DeleteItem`. No pattern needs `task_id` on the
+connection item; no pattern needs `Scan`. (b) Task-ledger posture:
+the pk/sk ledger table carries TASK/LEDGER/TRACE/SESSION items
+with **no TTL deliberately** (Plans 59/63); enabling TTL on that
+table couples connection retention to ledger retention and risks
+expiry-attribute accidents on task items. (c) Least privilege:
+connect/disconnect Lambdas are granted **only** this table
+(single `PutItem` / `DeleteItem` actions); on the task-ledger
+they would need table-wide grants exposing message/outcome items.
+(d) D1 precedent: a dedicated `conexoes` table.
+
+Schema pinned: `tableName` `ws-connections`; pk `connection_id`
+(S); `PAY_PER_REQUEST`; AWS_MANAGED encryption;
+`RemovalPolicy.RETAIN`; GSI `user_id-index` (pk `user_id` S,
+sk `connection_id` S); TTL attribute `expires_at` (Number, epoch
+seconds) **ENABLED**. Item shape: `{connection_id: string (pk,
+equals the API Gateway connectionId), user_id: string (Cognito
+sub), connected_at: number (epoch s), expires_at: number (epoch s
+= connected_at + 9000)}`. TTL 9000s = 2h maximum WS connection
+lifetime + 30min grace; it sweeps rows whose `$disconnect` never
+fired. RETAIN + PAY_PER_REQUEST matches the task-ledger /
+user-settings precedent in `infra/src/main.ts`.
+
+### 13.2 Auth: custom Lambda REQUEST authorizer on `$connect` only
+
+JWT authorizers are **unavailable for WebSocket APIs**: pinned
+venv botocore `apigatewayv2` service model (probed 2026-12-14)
+documents `AuthorizerType` "Specify JWT to use JSON Web Tokens
+(supported only for HTTP APIs)" and `JwtConfiguration` "Supported
+only for HTTP APIs"; CDK 2.279 has no WebSocket JWT authorizer
+construct (coder verifies at synth). IAM/SigV4 handshake auth is
+unusable from browsers, and browsers **cannot** set an
+`Authorization` header on `new WebSocket(url)` (§2.1/§5), so the
+token rides the query string (D1 precedent:
+`queryStringParameters.token`). Single token source frozen:
+`?token=<Cognito ID token>`; non-browser clients use the same
+form; **no header fallback path in v1**.
+
+Authorizer contract (frozen):
+
+- Reads **only** `event.queryStringParameters.token`;
+  missing/empty ⇒ Deny.
+- Verifies RS256 against Cognito JWKS
+  `https://cognito-idp.{AWS_REGION}.amazonaws.com/{userPoolId}/.well-known/jwks.json`
+  (kid match; JWKS cached at module scope; Node stdlib
+  `createPublicKey`/`verify` only, no external dependencies):
+  alg RS256, `iss` == issuer for the configured pool, `aud` ==
+  configured user-pool client id, `token_use` == `id`,
+  `exp > now` (leeway 0), `sub` non-empty string. **Any** failure
+  (including JWKS fetch failure) ⇒ Deny policy. Fail closed.
+- Allow: `{Version:'2012-10-17', Statement:[{Action:'execute-api:Invoke', Effect:'Allow', Resource: methodArn}]}`,
+  `principalId` = sub, `context` = `{sub}`.
+- Deny: same shape, `Effect:'Deny'`, `principalId:'anonymous'`.
+  Never throws with token content; **never logs the token or the
+  raw query string anywhere** (authorizer, handlers, stage
+  access logs).
+- Authorizer result caching **disabled** (TTL 0) if the CDK
+  construct exposes it (coder verifies at synth;
+  `AuthorizerResultTtlInSeconds` exists in the botocore model);
+  the handshake re-validates per connect.
+- Handshake-only semantics: token expiry does not close an
+  established connection (≤2h maximum lifetime); reconnect
+  requires a fresh token (S5c owns reconnect).
+
+`$connect` reads `sub` from the authorizer context and fails
+closed (missing/empty sub ⇒ non-200 rejection, no registry
+write). **Exact frozen path** in the `$connect` Lambda event:
+`event.requestContext.authorizer.sub` (flattened — the
+authorizer's `context` map keys land directly under
+`requestContext.authorizer`; `event.requestContext.authorizer.principalId`
+also equals sub). Citations: WS Lambda REQUEST authorizer page
+(`$connect`-only authorizer, `methodArn` ending `/$connect`,
+query-string input, `principalId`/`policyDocument`/`context`
+output) https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-lambda-auth.html ;
+authorizer-output page ("calling
+`$event.requestContext.authorizer.{{key}}`") https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-lambda-authorizer-output.html ;
+WS mapping-template reference (`$context.authorizer.principalId`,
+`$context.authorizer.{{property}}`) https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-mapping-template-reference.html ;
+`$connect`/`$disconnect` page (auth performed only at connection
+time) https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-route-keys-connect-disconnect.html .
+This one path is the contract S5b/S5c inherit. Defence in depth:
+the `$connect` route is unreachable without an Allow, so the
+context is trustworthy only because the authorizer set it; the
+handler must never derive `user_id` from client-supplied message
+bodies or query parameters.
+
+### 13.3 Infra shape: `BuyerWsStack` (acceptance for the coder)
+
+- New stack `BuyerWsStack` in `infra/src/stacks/buyer-ws.ts`
+  (style mirrors `buyer-lambda.ts`); props `{cognitoStack,
+  kmsStack}` like `BuyerLambdaStackProps` minus seller fields.
+  The `ws-connections` table is created **inside** this stack
+  (not `Challenge2Stack`): self-contained and standalone-
+  synthable (gated stacks carry their own resources;
+  seller/buyer Lambda stacks are the precedent).
+- `WebSocketApi` + exactly one `WebSocketStage`, pinned
+  `stageName` `prod`, `autoDeploy` true (D1 stage precedent;
+  deterministic stage literal for the S5b worker endpoint
+  contract `https://{domain}/prod`). Access logs **minimal and
+  token-safe**: the stage access-log format MUST NOT contain
+  query-string or header fields; the coder implements it via a
+  CDK-supported mechanism and the synth test pins the rendered
+  format (no `querystring`, no `header`, case-insensitive); log
+  group retention ONE_WEEK if a log group is created.
+- Routes exactly: `$connect` (Lambda authorizer + connect
+  integration), `$disconnect` (integration, **no** authorizer),
+  `$default` (stub integration, **no** authorizer). Integrations:
+  `WebSocketLambdaIntegration`.
+- Four Node.js 20.x zip-asset functions from
+  `infra/runtime/ws/` (256MB, 10s timeout, x86_64; one shared
+  asset, distinct handler strings, separate roles per function):
+  authorizer (`authorizer.handler`; env exactly
+  `COGNITO_USER_POOL_ID` + `COGNITO_USER_POOL_CLIENT_ID` imported
+  from CognitoStack exports; no Dynamo/AWS grants beyond basic
+  execution); connect (`handlers.connect`; env exactly
+  `DYNAMODB_WS_CONNECTIONS_TABLE`; IAM exactly
+  `dynamodb:PutItem` on the table ARN); disconnect
+  (`handlers.disconnect`; env exactly
+  `DYNAMODB_WS_CONNECTIONS_TABLE`; IAM exactly
+  `dynamodb:DeleteItem` on the table ARN); default stub
+  (`handlers.defaultMessage`; **no env**, no
+  Dynamo/execute-api/lambda:Invoke grants beyond basic
+  execution).
+- Handler behaviours frozen: connect — `connectionId` from
+  `event.requestContext.connectionId`, `sub` from the path in
+  §13.2 (fail closed), `PutItem {connection_id, user_id,
+  connected_at: nowSec, expires_at: nowSec+9000}` (idempotent
+  overwrite), **never** posts to the connection during `$connect`
+  (D1 410 lesson), returns 200. disconnect — `DeleteItem
+  {connection_id}` only, always 200 (missing row is success).
+  default stub — ignores the body entirely (no execution, no
+  echo/reflection of client content, no `postToConnection`, no
+  invocation of any buyer function), returns 200 with body
+  `{"type":"ack","route":"$default","status":"stub"}`.
+- SDK assumption (explicit coder-verifiable pin): handlers use
+  AWS SDK v3 DynamoDB DocumentClient `PutItemCommand` /
+  `DeleteItemCommand`, on the assumption that the nodejs20.x
+  managed runtime ships SDK v3. If the coder documents a
+  different stdlib-only mechanism instead, it must be called out
+  in the handoff as a deviation for architect review.
+- Worker grant: `buyerPaymentRole` (`kmsStack.buyerPaymentRole`)
+  gets exactly `execute-api:ManageConnections` scoped to this
+  API's execute ARN at the connections route
+  (`{wsApiArn}/prod/POST/@connections/*` shape via
+  `wsApi.grantManageConnections(role)` or an equivalent explicit
+  statement) — no wildcards beyond the connections-path suffix,
+  no other execute-api actions. For the future S5b worker (same
+  role); S5a adds the grant only.
+- CORS: **none** (WS has no CORS preflight). Outputs: a
+  `CfnOutput` for the WS stage URL/endpoint (name pinned by
+  coder+test, intrinsic value asserted) for the S5b endpoint
+  contract.
+- No other resources: no ELB/ECS/EC2/CloudFront/VpcLink/REST/HTTP
+  API; exactly 1 Api (`ProtocolType` WEBSOCKET), exactly 1 Stage,
+  exactly 3 routes, exactly 1 Authorizer (REQUEST type on
+  `$connect`), exactly 1 DynamoDB table.
+- `main.ts` wiring: `BuyerWsStack` instantiated **only** inside
+  the existing `if (lambdaHosting)` gate
+  (`LAMBDA_HOSTING==='1'`), after `BuyerLambdaStack`, props
+  `{cognitoStack, kmsStack}`. Default synth (7 templates,
+  KmsStack byte-identical) MUST be unchanged by this slice.
+
+### 13.4 Synth acceptance: `infra/test/buyer-ws.test.ts`
+
+New file (`node:test` + Template harness mirroring
+`lambda-stacks.test.ts` helpers locally). Pins: counts/routes/
+authorizer placement as above (`$disconnect`/`$default` carry no
+`AuthorizerId`); table (`ws-connections`, pk HASH
+`connection_id` S, GSI `user_id-index` user_id HASH /
+connection_id RANGE, TTL enabled on `expires_at`, `PAY_PER_REQUEST`,
+SSE AWS_MANAGED); IAM exactness (exactly one statement carrying
+`dynamodb:PutItem` on the table, exactly one carrying
+`dynamodb:DeleteItem`; zero `dynamodb:*`/`*` actions in the WS
+stack template; authorizer+default roles carry no
+DynamoDB/execute-api statements; exactly one
+`execute-api:ManageConnections` statement, in the KmsStack
+template of the standalone test App, whose Resource references
+the WsApi and contains `/prod/POST/@connections` with no bare
+`*` resource and no `execute-api:*`); env pins (authorizer env
+exactly the 2 Cognito keys importing CognitoStack exports, pool
+id vs client id distinguished; connect/disconnect env exactly
+`DYNAMODB_WS_CONNECTIONS_TABLE`; default env empty; no reserved
+Lambda env keys on any of the 4 functions — same reserved-set
+discipline as `lambda-stacks.test.ts`); function pins (Runtime
+`nodejs20.x`, Handler set exactly `{authorizer.handler,
+handlers.connect, handlers.disconnect, handlers.defaultMessage}`,
+MemorySize 256, Timeout 10); stage pins (StageName `prod`,
+AutoDeploy true, rendered access-log format contains neither
+`querystring` nor `header`, case-insensitive); forbidden sweep
+(zero ELB/ECS/EC2/CloudFront/VpcLink types; Api has no
+CorsConfiguration and `ProtocolType` WEBSOCKET; output
+intrinsic). One intentional difference from
+`lambda-stacks.test.ts`: tables per stack == 1 here (that helper
+forbids tables in Lambda stacks; do not edit that file).
+
+### 13.5 Gates and out-of-scope
+
+Gates: `npm test --prefix infra` green (new file included) +
+repo gates `./scripts/gates/check.sh` exit 0. No changes under
+`apps/**`, `packages/**`, `features/**`, or any existing infra
+stack/test file except `infra/src/main.ts` gated wiring
+(`infra/package.json` untouched — no new deps). **No deploy in
+this slice.** Explicit non-goals: worker emitter +
+`postToConnection` call sites (S5b), frontend WS client /
+reconnect / ping cadence (S5c), ping/pong semantics on
+`$default` (the stub acks everything; S5b/S5c define), outcome
+frames (Q12 pointer+poll, S5b/S5c).
+
+### 13.6 Handoff
+
+```
+goal: S5a freeze — WS infra + connections storage (docs/plans/67-ws-streaming-research.md §13)
+acceptance: synth pins §13.4 (infra/test/buyer-ws.test.ts) + gates §13.5; decisions §13.1-§13.3 verbatim
+diff: docs/plans/67-ws-streaming-research.md only (spec slice; no code, no features/**, no DONT-MODIFY)
+gates: N/A (docs slice; coder gates are §13.5)
+loops: 1 (specifier step-cap in first dispatch; no decision changed)
+pending: human freeze review of §13 draft → coder implements §13 exactly in infra/** (BuyerWsStack + runtime/ws + buyer-ws.test.ts + main.ts gated wiring)
+risks: authorizer-context path is flattened (requestContext.authorizer.sub, not .context.sub) — coder verifies against live $connect event · SDK-v3-in-managed-runtime assumption (PutItemCommand/DeleteItemCommand; deviation ⇒ architect review) · access-log format mechanism must render token-safe (no querystring/header) via a CDK-supported path · AuthorizerResultTtlInSeconds TTL-0 exposure in CDK construct to verify at synth · JWKS fetch failure must Deny, never throw/log token
+```
