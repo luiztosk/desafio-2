@@ -3,8 +3,8 @@
 > **Status: ANSWERED — human decision record 1 frozen (2026-12-14,
 > §5): all 16 recommended paths taken, with Q11 = B (own mark provided:
 > `logo.svg` + `logo_design.jpeg` spec sheet uploaded to
-> `docs/references/` in the main checkout; asset transfer to this
-> branch via coordinator pending at time of writing). Docs-only — no
+> `docs/references/`; assets transferred to this branch 2026-12-14 via
+> coordinator, inventory in §1.3). Docs-only — no
 > token file, no CSS, no code is created by this document.** Human
 > direction (2026-12-14): **Plan 66 Q7 = YES — land root identity tokens
 > BEFORE any `frontend-design` skill pilot (E1)**, so skill output maps
@@ -130,12 +130,50 @@ heading, not poster display); focus-visible ring 2px `--accent-text`.
 |---|---|
 | `design/identity/` | **Does not exist.** No root tokens file, no `assets-inbox/`, no `guidelines.md` (branding §5 Phase 5 pending; Plan 58 §Follow-ups) |
 | Deck assets | `presentation/slides/assets/{deck.css, deck.js}` only. No favicon `<link>`, no logo `<img>`, no vendored fonts (`presentation/slides/index.html:3-9`) |
-| Web favicon | Inline SVG data URI, `apps/web/index.html:3`: 64×64 tile `rx=14`, fill `%2307090d` (= ground), serif italic `A` 38px Georgia, fill `%23f5d78a` (= proof-soft). Typographic fallback (branding §5 Phase 2) — **no symbol yet** |
+| Web favicon | Inline SVG data URI, `apps/web/index.html:3`: 64×64 tile `rx=14`, fill `%2307090d` (= ground), serif italic `A` 38px Georgia, fill `%23f5d78a` (= proof-soft). Typographic fallback (branding §5 Phase 2) — superseded decision-wise by human mark Q11=B (§1.3.1); tile remains shipped until landing slice wires the mark |
 | Presentation assets | `presentation/assets/{README.md, uncle-bob-pajamas.jpg, uncle-bob-pajamas-source.md}`. `README.md` is the enunciate "Plano B" capture list (5 planned shots/video) — slots named, captures not yet dropped |
 | Vendored fonts | **None.** Both surfaces are system-stack-only (metric lottery across machines, foundations §1.5) |
+| **Human mark (Q11=B, in branch now)** | `docs/references/logo.svg` (1,075 B, 512 viewBox master) + `docs/references/logo_design.jpeg` (521 KB spec sheet, 4 panels). Inventory §1.3.1 below; landing home `design/identity/assets/` (§4.1) |
 | Icon set | **None.** No SVG icon files anywhere. Web UI copy contains **zero emoji** (scan of `apps/web/src` 2026-12-14: no emoji codepoints in `.ts/.tsx`); iconography today is text glyphs only — `⌄` chevron (`CollapsiblePanel.tsx:36`), deck `✓` checks / `→` arrows. Avatars are initial-letter circles (`.avatar`, `styles.css:402-414`) |
 | Project names in tabs | Two names, one project: deck `<title>Agentic Payments — Apresentação</title>` vs web `<title>desafio-2 — Agente x402</title>` (branding §1.2, still true) |
 | Motion inventory | Deck: camera 1.5s bezier, fragments 0.55s/14px, bars 1.2s. Web: panel chevron `120ms ease-in-out` (`styles.css:201`), thinking dots `1.2s ease-in-out infinite` staggered 0/.2/.4s (lines 482–515). **No `--motion-*` tokens exist yet** — durations are literals in each file |
+
+#### 1.3.1 Human mark inventory (inspected 2026-12-14)
+
+Spec sheet title: *AUTONOMOUS AI AGENTIC PAYMENTS & CLOUD SYSTEMS
+ENGINEERING — DESIGN SPECIFICATION & SYSTEMS MATRIX | STATE MACHINE &
+SECURE PAYMENT ROUTING*. Four panels:
+
+| Panel | What it shows | File exists? |
+|---|---|---|
+| 01 · SVG MASTER / DARK TECHNICAL | Full-color mark on dark: octagon-frame structure with horizontal flow line entering left, green rotated-diamond "verified state" gate center-frame, flow line + arrowhead exiting right, amber checkpoint dot at center. Legend: `#0D1117` Background · `#E6EDF3` Structure · `#2EA043` Verified State / Flow · amber Checkpoint Gate | **Yes — `logo.svg`** (512×512 viewBox; bg rect `#0D1117`; structure stroke `#E6EDF3` 18px; flow `#2EA043`; dot `#D29922` r14; bg-colored gap rects at crossings) |
+| 02 · MONOCHROME (LIGHT) | All-black mark on white card | JPEG rendering only — **no mono SVG file** |
+| 03 · REVERSE MONO (DARK) | All-white mark on dark card | JPEG rendering only — **no reverse SVG file** |
+| 04 · LOW-RES & FAVICON SCALING | 32×32 cut and 16×16 cut renderings + note "Optimized geometry maintains structural legibility at micro favicon dimensions" | JPEG mock only — **no separate 16/32 SVG cuts** |
+
+Findings for the landing slice (recorded, not decided here):
+
+1. **Background converges:** mark bg `#0D1117` is exactly deck
+   `--ground-2`. The mark sits natively on the identity ground.
+2. **Mark palette is artwork, distinct from tokens:** structure
+   `#E6EDF3` (16.02:1 on its bg — near deck paper `#e8e6df`, not equal),
+   flow green `#2EA043` (**new hue** — "Verified State / Flow"; 5.61:1
+   on `#0D1117`, AA as text but it is a graphic; candidate home = the
+   state tier's verified/success step, PROPOSAL at landing with pair
+   recompute), gate amber `#D29922` (7.50:1 — darker cousin of deck
+   proof `#e8b64c` at 10.65:1, **not** the same value). Default rule:
+   master used byte-identical; recoloring to token values only by
+   explicit human say-so at landing (branding pointer A7 pattern).
+3. **No wordmark/lockup in the sheet** (symbol only) and **no
+   clearspace/min-size spec** beyond the 16/32 favicon note. Header
+   lockup = mark + existing title text (Q12 pattern); clearspace rule
+   is a landing-slice guideline, not invented here. Sheet title reads
+   as a descriptive engineering label, not a wordmark — primary name
+   stays `desafio-2` per Q12=A unless the human says otherwise.
+4. **Derivations owed at landing** (mechanical, from master geometry):
+   mono + reverse SVGs (recolor-only), true 16/32 favicon cuts
+   (simplified strokes; legibility asserted by rendered evidence),
+   deck title-station placement. None are created by this docs slice.
 
 ### 1.4 Drift points (what the root file must kill)
 
@@ -466,7 +504,7 @@ else is labeled PROPOSAL.*
 ```
 design/identity/
   tokens.css        ← ONLY file allowed raw hex / oklch() values
-  assets/           ← human-provided marks/icons (§3 Q9/Q11 fills), when they arrive
+  assets/           ← human mark (Q11=B: logo.svg master + spec-sheet variations, §1.3.1) + Q9 icon subset, when landing slice creates them
   guidelines.md     ← application rules; created with the landing slice
 ```
 
@@ -607,7 +645,7 @@ notes / verbatim quotes: ____
 | Q8 | A — take recommended path | 2026-12-14 | keep web ladder; deck radii as component tokens |
 | Q9 | A — take recommended path | 2026-12-14 | vendored-pinned inline SVG set (Lucide subset candidate); no emoji in chrome |
 | Q10 | A — take recommended path | 2026-12-14 | tokenize today's motion literals verbatim; reduced-motion mandatory |
-| Q11 | **B — own mark provided** (overrides recommended A) | 2026-12-14 | `logo.svg` + `logo_design.jpeg` spec sheet uploaded by human to `docs/references/` (main checkout). Landing slice wires provided mark to favicon/header/deck per spec-sheet variations; no symbol invented. Asset transfer to this branch pending coordinator |
+| Q11 | **B — own mark provided** (overrides recommended A) | 2026-12-14 | `logo.svg` master + `logo_design.jpeg` spec sheet (4 panels: dark master / mono-light / reverse-dark / 16+32 favicon cuts — inventory §1.3.1) transferred to this branch via `docs/references/` 2026-12-14; landing home `design/identity/assets/`. Landing slice derives mono/reverse SVGs + favicon cuts from master; mark used byte-identical unless human says recolor |
 | Q12 | A — take recommended path | 2026-12-14 | unify title pattern; exact deck title string frozen in landing spec |
 | Q13 | A — take recommended path | 2026-12-14 | comfortable density kept |
 | Q14 | A — take recommended path | 2026-12-14 | AA binding floor + AAA-target identity tokens |
@@ -640,10 +678,11 @@ gates: N/A (docs-only brief; claims anchored to in-tree files read
       favicon/titles, emoji scan zero hits in apps/web/src)
 loops: 0
 questionnaire count: 16 (Q1-Q16; taste-critical ★: Q1, Q3, Q6, Q11, Q13)
-pending: decision record 1 FROZEN (all-A + Q11=B own mark) -> coordinator
-      transfers logo.svg/logo_design.jpeg from main-checkout
-      docs/references/ to this branch (design/identity/assets/ at
-      landing) -> specifier landing-slice spec ->
+pending: decision record 1 FROZEN (all-A + Q11=B own mark; assets in
+      branch via docs/references/, landing home design/identity/assets/)
+      -> specifier landing-slice spec (incl. §1.3.1 derivations: mono/
+      reverse SVGs, 16/32 favicon cuts, green verified-state token
+      PROPOSAL + pair recompute) ->
       coder tokens.css slice (Q15=A direct consumption) -> cleaner/
       architect/hardender/qa on gate output -> Plan 66 E1 pilot unblocked
 risks: R4 copy-drift grows with every new writer until landing
