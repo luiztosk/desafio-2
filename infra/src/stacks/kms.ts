@@ -6,7 +6,7 @@ import {
   ServicePrincipal,
 } from 'aws-cdk-lib/aws-iam';
 import { Key, KeySpec, KeyUsage } from 'aws-cdk-lib/aws-kms';
-import { CfnOutput, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
+import { ArnFormat, CfnOutput, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 
 // Asymmetric signing key + the buyer-payment task role (Plan 31 D1).
@@ -17,10 +17,22 @@ import { Construct } from 'constructs';
 // the standard root-enable statement, not a Sign grant added by this code.
 // allowLambdaSign (Plan 52 D5, default false) additionally trusts the
 // Lambda principal so the same deployed role can execute the buyer
-// Lambda; the default synth stays byte-identical to the Fargate-only shape.
+// Lambda. Plan 63 §17: the buyer-payment role's SQS statements below
+// are unconditional (both queue ARNs in both modes — the Fargate path
+// needs its grant even when the Lambda stacks are absent), so only
+// the trust principal differs across the flag; there is no longer a
+// byte-identical default-mode KmsStack template.
 export interface KmsStackProps extends StackProps {
   allowLambdaSign?: boolean;
 }
+
+// Plan 63 §17 queue-move literals: the Lambda-path queue (owned by
+// BuyerLambdaStack) and the Fargate-path queue (owned by BuyerApiStack
+// under distinct -fargate names). Literal pseudo-parameter ARNs only —
+// never queue tokens — so no grant here can cycle through the
+// key/role dependency. The jest suites pin both literals exactly.
+const BUYER_CHAT_TASK_QUEUE_NAME = 'buyer-chat-tasks.fifo';
+const BUYER_CHAT_TASK_FARGATE_QUEUE_NAME = 'buyer-chat-tasks-fargate.fifo';
 
 export class KmsStack extends Stack {
   public readonly key: Key;
@@ -85,6 +97,41 @@ export class KmsStack extends Stack {
             region: 'us-west-2',
           }),
         ],
+      }),
+    );
+
+    // Async chat SQS grants (Plan 63 §17): the exact 6-action set split
+    // as SendMessage + the consume 5, each statement scoped to BOTH
+    // queue ARNs exactly (Lambda-path + Fargate-path literals, no
+    // wildcards, no DLQ ARNs). Unconditional in both allowLambdaSign
+    // modes; literal pseudo-parameter ARNs on this stack's own role —
+    // no queue tokens, no cross-stack refs, so no dependency cycle.
+    const chatTaskQueueArns = [
+      BUYER_CHAT_TASK_QUEUE_NAME,
+      BUYER_CHAT_TASK_FARGATE_QUEUE_NAME,
+    ].map((queueName) =>
+      Stack.of(this).formatArn({
+        service: 'sqs',
+        resource: queueName,
+        arnFormat: ArnFormat.NO_RESOURCE_NAME,
+      }),
+    );
+    this.buyerPaymentRole.addToPolicy(
+      new PolicyStatement({
+        actions: ['sqs:SendMessage'],
+        resources: chatTaskQueueArns,
+      }),
+    );
+    this.buyerPaymentRole.addToPolicy(
+      new PolicyStatement({
+        actions: [
+          'sqs:ReceiveMessage',
+          'sqs:DeleteMessage',
+          'sqs:ChangeMessageVisibility',
+          'sqs:GetQueueAttributes',
+          'sqs:GetQueueUrl',
+        ],
+        resources: chatTaskQueueArns,
       }),
     );
 

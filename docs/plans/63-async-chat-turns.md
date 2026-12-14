@@ -993,3 +993,108 @@ loops: coder-cap 1, test-gate 1, cleaner-cap 1, architect-cap 1, mutation 1; QA 
 pending: human freeze ACC-091…096 (external) → MAIN-coordinator merge gate → S2 (set CHAT_TASK_QUEUE_URL + queue/worker infra; SQS-FIFO) ∥ S3 spec must pin whether worker stores outcome.status (see risks); S4 consumes task_status for non-terminal polls
 risks: completed-poll status falls back to "completed" when stored outcome lacks status (S3 must store it for clarification fidelity) · failed blocked literal "enqueue_failed" is S1-specific (worker failures use §6.1 execution_failed sketch) · endpoints-before-S2-env deploy would fail closed 500 (honest, sequenced by coordinator) · duplication margin 0.71% vs 0.8 ceiling — watch next slices
 ```
+
+## 17. S2 queue-move fix freeze (2026-12-14, LIVE deploy failure)
+
+**Failure (main coordinator deploy 2026-12-13, twice):**
+`cdk deploy BuyerLambdaStack` pulls `SellerApiStack` as a dependency
+because the queue ARN is owned by `BuyerApiStack` and
+`BuyerApiStack` consumes `SellerApiStack`'s URL export
+(chain `SellerApiStack → BuyerApiStack → BuyerLambdaStack`), so
+deploy hits `CREATE_FAILED elasticloadbalancing:DescribeTargetGroups`
+(explicit SCP deny). The Fargate path can **never** deploy in this
+fellowship account, so the Lambda variant must stand alone:
+dependency-free of both `SellerApiStack` **and** `BuyerApiStack`.
+This appendix supersedes the §15 ownership contract only; every
+§15 number (names, 660s, 14d, redrive 3, batch 1, window 0,
+worker 600s/1024/reserved 10, 9-key env, routes) is unchanged
+except as listed below. Human authorization discharged by the
+fork-async-ownership coordinator relay (2026-12-14); merges route
+to the MAIN coordinator only; **no deploy in this slice** (main
+redeploys `BuyerLambdaStack` on top after merge; `SellerApiStack`
+is `ROLLBACK_COMPLETE` auto-rolled — do not touch it).
+
+| Item | Frozen value | Owner stack |
+|---|---|---|
+| Lambda-path queue | `buyer-chat-tasks.fifo` + `buyer-chat-tasks-dlq.fifo`; FIFO; visibility 660s; retention 14d; `ContentBasedDeduplication=false`; redrive `maxReceiveCount` 3 | `BuyerLambdaStack` |
+| Fargate queue | `buyer-chat-tasks-fargate.fifo` + `buyer-chat-tasks-fargate-dlq.fifo`; same numbers; redrive 3 | `BuyerApiStack` |
+| Env | `CHAT_TASK_QUEUE_URL` = the owning stack's own queue URL (API Lambda, worker Lambda, Fargate container; 9 keys each) | both |
+| ESM | `EventSourceArn` = `BuyerLambdaStack`'s own queue (same-stack Ref, never an import) | `BuyerLambdaStack` |
+| Props | required `chatTaskQueue` prop **removed** from `BuyerLambdaStackProps`; `main.ts` drops the one wiring line (flagged necessary consequence of the prop removal — the only out-of-listed-scope touch) | `BuyerLambdaStack` / `main.ts` |
+| IAM | `KmsStack` buyer-payment role grants scoped to **both** queue ARNs exactly (literal `buyer-chat-tasks.fifo` + literal `buyer-chat-tasks-fargate.fifo`), same exact 6-action set (`SendMessage` + consume 5), no wildcards, no DLQ ARNs | `KmsStack` |
+| Exports | `BuyerApiStack` exports nothing the Lambda path consumes; no cross-stack ref from `BuyerLambdaStack` to `BuyerApiStack`/`SellerApiStack` anywhere (env, ESM, grants) | `BuyerLambdaStack` |
+
+Sidereal notes the coder must honor:
+
+- **No CDK cycle.** Grants on the shared `KmsStack` role must stay
+  literal-ARN (pseudo-parameter `formatArn`), never the queue
+  token — a token grant from `BuyerLambdaStack`/`BuyerApiStack`
+  into `KmsStack` for a queue owned by the granting stack would
+  cycle through the key/role dependency. The `KmsStack`-owned
+  grants use the same literal pattern on its own stack.
+- **Co-pin requirement.** Queue-name literals exist in (at least)
+  four places post-fix: `buyer-lambda.ts`, `buyer-api.ts`,
+  `kms.ts`, and the jest suites. Each stack file single-sources
+  its own name as a module constant; `kms.ts` carries both
+  literals (its grants cover both queues — see the 3rd point
+  below). The jest suites pin the exact literals, so a rename in
+  any one place fails a template assertion somewhere. A
+  duplicated literal that can drift silently is a cleaner bounce.
+- The bye `chatTaskQueue` prop also removes the standalone
+  throwaway-queue-Stack test scaffolding in
+  `lambda-stacks.test.ts` (the queue now exists inside
+  `BuyerLambdaStack` itself) and the `chatTaskQueue` construction
+  byte in `cognito-invites.test.ts` (mechanical drop; that suite's
+  assertions are untouched).
+
+Jest acceptance (coder scope, extends §15):
+
+- `BuyerLambdaStack` template asserts **zero dependency** on
+  `SellerApiStack`/`BuyerApiStack`: scan the whole synthesized
+  template JSON for `Fn::ImportValue` referencing either stack
+  (assert absent) — this is the dependency assertion the live
+  failure demands; plus positive pins: own queue + DLQ present
+  with §15 attrs, ESM `EventSourceArn` refs the own queue logical
+  id, `CHAT_TASK_QUEUE_URL` refs the own queue (Ref/GetAtt, not
+  an import), routes ×2 present.
+- `BuyerApiStack` template asserts its queue names are the
+  distinct `-fargate` literals (count 2 queues, names pinned) so
+  both stacks coexist in one account without collision.
+- Default synth (`LAMBDA_HOSTING` unset) still yields 7 templates
+  valid; gated synth (`LAMBDA_HOSTING=1`) includes both queue
+  pairs correctly. Default-synth byte-identical claim for
+  `KmsStack` softens to: KMS template gains the two literal SQS
+  statements in both modes (grants are unconditional in
+  `KmsStack` — the Fargate path needs its grant even when the
+  Lambda stacks are absent, and a role grant on a not-yet-created
+  queue ARN string is harmless). The coder updates any
+  byte-identical wording the evidence falsifies and pins the
+  new shape instead of deleting the claim silently.
+- Shared-role SQS assertion updated: both ARNs present exactly,
+  action set still exactly the 6, no `sqs:*`, no `*` resources,
+  no DLQ ARNs.
+
+Rollback / risks (one line each): queue move is additive —
+rollback restores §15 wiring without touching sync paths;
+`BuyerApiStack` queue rename means a redeploy of that stack
+replaces its queue (Fargate path never deployed here — accepted,
+recorded); default synth gains the KMS SQS statements (§ above).
+
+Scope (hard): `infra/src/stacks/{buyer-lambda,buyer-api,kms}.ts`,
+`infra/test/**`, this §17 append, plus the single `main.ts`
+wiring-line drop flagged above. **Nothing under `apps/**`.**
+Gates: `npm test --prefix infra` green +
+`./scripts/gates/check.sh` exit 0 (hygiene; TS is outside the
+Python mutation/complexity scope). QA required with synth
+dependency evidence; no deploy, no merge.
+
+```
+goal: S2 queue-move fix freeze (Plan 63 §17) — BuyerLambdaStack owns its queue; Fargate queue renamed distinct; KMS dual-ARN grants
+acceptance: this §17 + §15 numbers unchanged (ADR 0005 item 3 — human authorization via coordinator relay 2026-12-14; no .feature touched)
+diff: freeze slice = docs/plans/63-async-chat-turns.md §17 append only; coder diff bounded to infra/src/stacks/{buyer-lambda,buyer-api,kms}.ts, infra/src/main.ts (one wiring line), infra/test/** 
+gates: coder gates = npm test --prefix infra green + ./scripts/gates/check.sh exit 0; synth dependency assertion (zero Fn::ImportValue to SellerApiStack/BuyerApiStack in BuyerLambdaStack template)
+loops: 0
+pending: coordinator code gate → S2 coder → cleaner → architect → hardender → qa → PR to MAIN coordinator (no deploy, no merge)
+risks: BuyerApiStack queue rename replaces its queue on redeploy (Fargate never deployed here) · KmsStack gains unconditional SQS statements in default synth (byte-identical claim softens, pinned not deleted) · literal co-pin across 4 places must not drift
+```
+

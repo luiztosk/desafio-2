@@ -1,4 +1,4 @@
-import { ArnFormat, CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as authorizers from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
@@ -17,10 +17,16 @@ export interface BuyerLambdaStackProps extends StackProps {
   kmsStack: KmsStack;
   sellerAddressSecret: Secret;
   sellerApiUrl: string;
-  // Main chat-task queue owned by BuyerApiStack (Plan 63 S2 §15);
-  // required so the standalone shape never silently drops the queue.
-  chatTaskQueue: sqs.Queue;
 }
+
+// Plan 63 §17: this stack owns its Lambda-path chat-task queue pair (the
+// Fargate pair lives in BuyerApiStack under distinct -fargate names, and
+// the KmsStack role grants carry both literals) so BuyerLambdaStack is
+// dependency-free of SellerApiStack and BuyerApiStack. Single-sourced
+// here; the jest suites pin the exact literals, so a drift fails a
+// template assertion.
+const LAMBDA_CHAT_TASK_QUEUE_NAME = 'buyer-chat-tasks.fifo';
+const LAMBDA_CHAT_TASK_DLQ_NAME = 'buyer-chat-tasks-dlq.fifo';
 
 // Buyer API on Lambda + HTTP API (Plan 52 D1/D5/D6): a dedicated Lambda
 // image (Plan 52 §9 — public.ecr.aws/lambda/python base with the Runtime
@@ -37,6 +43,8 @@ export interface BuyerLambdaStackProps extends StackProps {
 export class BuyerLambdaStack extends Stack {
   public readonly lambdaFunction: lambda.Function;
   public readonly workerFunction: lambda.Function;
+  public readonly chatTaskQueue: sqs.Queue;
+  public readonly chatTaskDlq: sqs.Queue;
   public readonly httpApi: apigwv2.HttpApi;
   public readonly authorizer: authorizers.HttpJwtAuthorizer;
   public readonly apiUrl: string;
@@ -63,24 +71,32 @@ export class BuyerLambdaStack extends Stack {
     dynamodb.Table.fromTableName(this, 'UserSettingsTable', 'user-settings')
       .grantReadWriteData(role);
 
-    // Literal main-queue ARN for the enqueue + consume grants below:
-    // pseudo-params, not the queue token, to avoid a
-    // KmsStack<->BuyerApiStack dependency cycle (see buyer-api.ts).
-    const chatTaskQueueArn = Stack.of(this).formatArn({
-      service: 'sqs',
-      resource: 'buyer-chat-tasks.fifo',
-      arnFormat: ArnFormat.NO_RESOURCE_NAME,
+    // Async chat-task queue + DLQ (Plan 63 S2 §15 numbers, §17 ownership):
+    // FIFO, visibility 660s (worker timeout 600s + 60s grace), 14-day
+    // retention, redrive to the DLQ after 3 receives. Owned here so the
+    // Lambda variant never depends on BuyerApiStack/SellerApiStack.
+    // Created before the functions so the env and the ESM can reference
+    // the own-stack queue intrinsically (same-stack Ref, never an
+    // import). The shared-role SQS grants (SendMessage + consume set on
+    // both queue ARNs) live on KmsStack as literals — a token grant into
+    // KmsStack for a queue owned by the granting stack would cycle.
+    this.chatTaskDlq = new sqs.Queue(this, 'ChatTaskDlq', {
+      queueName: LAMBDA_CHAT_TASK_DLQ_NAME,
+      fifo: true,
+      visibilityTimeout: Duration.seconds(660),
+      retentionPeriod: Duration.days(14),
     });
-
-    // Async chat enqueue (Plan 63 S2 §15): standalone parity with
-    // BuyerApiStack's identical grant on the shared role (Plan 59
-    // duplicate-grant precedent); worker consume rights below.
-    role.addToPolicy(
-      new iam.PolicyStatement({
-        actions: ['sqs:SendMessage'],
-        resources: [chatTaskQueueArn],
-      }),
-    );
+    this.chatTaskQueue = new sqs.Queue(this, 'ChatTaskQueue', {
+      queueName: LAMBDA_CHAT_TASK_QUEUE_NAME,
+      fifo: true,
+      visibilityTimeout: Duration.seconds(660),
+      retentionPeriod: Duration.days(14),
+      contentBasedDeduplication: false,
+      deadLetterQueue: {
+        queue: this.chatTaskDlq,
+        maxReceiveCount: 3,
+      },
+    });
 
     // Admin invites (Plan 55 §D5.2): exactly the three Cognito admin
     // actions on the pool ARN on the shared buyer-payment role (same
@@ -109,7 +125,7 @@ export class BuyerLambdaStack extends Stack {
       COGNITO_USER_POOL_CLIENT_ID:
         props.cognitoStack.userPoolClient.userPoolClientId,
       SELLER_ADDRESS_SECRET_ARN: props.sellerAddressSecret.secretArn,
-      CHAT_TASK_QUEUE_URL: props.chatTaskQueue.queueUrl,
+      CHAT_TASK_QUEUE_URL: this.chatTaskQueue.queueUrl,
     };
 
     this.lambdaFunction = new lambda.Function(this, 'Function', {
@@ -153,24 +169,11 @@ export class BuyerLambdaStack extends Stack {
     // ESM consume (Plan 63 S2 §15): batch size 1 (one turn per
     // invocation), batching window 0 (no low-traffic delay; FIFO
     // forces 0 and CDK 2.279 rejects the L2 window prop there, so
-    // the mapping is the L1 construct). SqsEventSource's implicit
-    // token grant to the shared KmsStack role would cycle (above),
-    // so the grantConsumeMessages action set is granted explicitly
-    // on the literal queue ARN (main queue only, no DLQ).
-    role.addToPolicy(
-      new iam.PolicyStatement({
-        actions: [
-          'sqs:ReceiveMessage',
-          'sqs:DeleteMessage',
-          'sqs:ChangeMessageVisibility',
-          'sqs:GetQueueAttributes',
-          'sqs:GetQueueUrl',
-        ],
-        resources: [chatTaskQueueArn],
-      }),
-    );
+    // the mapping is the L1 construct). EventSourceArn is this
+    // stack's own queue (same-stack Ref, never an import — §17).
+    // The worker consume rights live on KmsStack as literals (above).
     new lambda.CfnEventSourceMapping(this, 'WorkerEventSource', {
-      eventSourceArn: props.chatTaskQueue.queueArn,
+      eventSourceArn: this.chatTaskQueue.queueArn,
       functionName: this.workerFunction.functionArn,
       batchSize: 1,
       maximumBatchingWindowInSeconds: 0,

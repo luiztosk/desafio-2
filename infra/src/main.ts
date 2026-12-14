@@ -74,8 +74,8 @@ new Challenge2Stack(app, 'Challenge2Stack');
 const secretsStack = new SecretsManagerStack(app, 'SecretsManagerStack');
 const cognitoStack = new CognitoStack(app, 'CognitoStack');
 // Plan 52 D8: Lambda hosting is opt-in (LAMBDA_HOSTING=1 exactly);
-// the default synth keeps the honest 7 templates with KmsStack
-// byte-identical (allowLambdaSign defaults false).
+// the default synth keeps the honest 7 templates (§17: KmsStack SQS
+// grants are unconditional; only the trust principal follows the flag).
 const lambdaHosting = process.env.LAMBDA_HOSTING === '1';
 const kmsStack = new KmsStack(app, 'KmsStack', {
   allowLambdaSign: lambdaHosting,
@@ -101,7 +101,6 @@ if (lambdaHosting) {
     kmsStack,
     sellerAddressSecret: secretsStack.sellerAddressSecret,
     sellerApiUrl: sellerLambdaStack.apiUrl,
-    chatTaskQueue: buyerApiStack.chatTaskQueue,
   });
   new BuyerWsStack(app, 'BuyerWsStack', {
     cognitoStack,
