@@ -1004,3 +1004,471 @@ loops: 1 (specifier step-cap in first dispatch; no decision changed)
 pending: human freeze review of §13 draft → coder implements §13 exactly in infra/** (BuyerWsStack + runtime/ws + buyer-ws.test.ts + main.ts gated wiring)
 risks: authorizer-context path is flattened (requestContext.authorizer.sub, not .context.sub) — coder verifies against live $connect event · SDK-v3-in-managed-runtime assumption (PutItemCommand/DeleteItemCommand; deviation ⇒ architect review) · access-log format mechanism must render token-safe (no querystring/header) via a CDK-supported path · AuthorizerResultTtlInSeconds TTL-0 exposure in CDK construct to verify at synth · JWKS fetch failure must Deny, never throw/log token
 ```
+
+## 14. S5b freeze: worker WS progress emitter (2026-12-14, draft)
+
+Status: **draft** for human freeze review (ADR 0005). This section
+freezes S5b only: the worker-side progress emitter in
+`apps/buyer-api/**` + its tests + root mirrors + this freeze. No
+infra edits (report only, §14.7), no frontend WS client (S5c), no
+terminal pointer frame (§14.1), no deploy in this slice. Gate
+restated (§12, CONFIRMED 2026-12-14): Q9 = A2 now; Q10 =
+worker-owned pt-BR copy (this slice pins the literals); Q12 =
+pointer+poll direction (S5b emits progress frames only; the
+terminal pointer decision is explicitly deferred, §14.1). S5a is
+merged (verified by the principal 2026-12-14): dedicated
+`ws-connections` table (pk `connection_id`, GSI `user_id-index`,
+TTL `expires_at`); `execute-api:ManageConnections` on
+`buyerPaymentRole`; `BuyerWsUrl` output
+`{apiId}.execute-api.{region}.{urlSuffix}/prod` with **no scheme**.
+The worker env/grants delta is **out of S5b scope** (§14.7
+coordinator follow-up); until it lands the production emitter
+degrades to a no-op (§14.5) and poll remains the only truth.
+
+### 14.1 Frame schema: exact wire contract (coder acceptance)
+
+Every frame posted in S5b is one JSON object with **exactly these
+7 keys, no others** (key order on the wire is not contractual;
+tests compare parsed objects):
+
+```json
+{"type": "progress", "seq": 1, "task_id": "<task_id>", "tool": "shipping_quotes", "phase": "start", "message": "Consultando as opções de entrega...", "ts": "2026-12-14T20:17:39+00:00"}
+```
+
+| Key | JSON type | Frozen value |
+|---|---|---|
+| `type` | string | always `"progress"` in S5b |
+| `seq` | integer | per-task monotonic counter starting at 1 (§5); increments only when a frame is emitted |
+| `task_id` | string | the TASK record id (via `invocation_state`) |
+| `tool` | string | observed tool name, verbatim (machine telemetry only, §14.2) |
+| `phase` | string | `"start"` \| `"done"` \| `"blocked"` (§14.3) |
+| `message` | string | pt-BR copy from the §14.2 table (tool+phase, or generic fallback) |
+| `ts` | string | ISO-8601 UTC, producer format `datetime.now(UTC).isoformat()` (`+00:00` offset, never `Z`-rewritten); the core accepts an injectable `now_fn` (worker `now_fn` precedent) so tests pin exact values |
+
+This schema supersedes the research sketches (`status` wording in
+§4.2/§5): the field names are `tool` + `phase` + `message`; there
+is no `status` key. Forbidden content (DECIDED): **no** user/chat
+message text; **no** tool results or payloads; **no** tokens or
+credentials; **no** emails and **no** `user_id` key or value; **no**
+amounts, prices, cap, or spend figures. A frame carries
+tool+phase+copy only; amounts stay in the poll outcome (S1 shape,
+Q12 pointer+poll). The emitter computes no price (oracle
+untouched; `commit_order` carries no prices — a frame structurally
+cannot carry one).
+
+Terminal pointer frame: **explicitly OUT of S5b scope.** No
+`completed`/`failed`/`error` frame is emitted by this slice; poll
+remains the terminal truth and S5c/a follow-up decides the
+terminal pointer. Recorded honestly: §4.2 sketched a terminal
+pointer inside A2 and §12 Q12 approved the pointer+poll direction;
+S5b cuts terminal emission, it does not silently omit it.
+
+### 14.2 pt-BR copy table: frozen literals (coder copies verbatim)
+
+User-facing pt-BR copy is AGENTS.md exception 2; everything else
+in this section is English. The frontend renders `message`
+verbatim; the raw `tool` name is machine telemetry and is **never**
+rendered as status. Ellipsis style, exact: every `start` string
+ends with exactly three ASCII full stops `...` (U+002E ×3, no
+space before them, no other ellipsis glyph); every `done` and
+`blocked` string ends with a single `.`. The coder copies the 21
+strings below byte-for-byte (accents included); tests assert them
+as independent literals (§14.6), never by importing the impl map
+as its own expected value.
+
+| Tool | start | done | blocked |
+|---|---|---|---|
+| `aggregator_coupons` | `Buscando cupons em todas as lojas...` | `Cupons encontrados.` | `Não foi possível buscar os cupons.` |
+| `store_applicable_coupons` | `Verificando cupons aplicáveis...` | `Cupons aplicáveis verificados.` | `Não foi possível verificar os cupons aplicáveis.` |
+| `shipping_quotes` | `Consultando as opções de entrega...` | `Opções de entrega consultadas.` | `Não foi possível consultar as opções de entrega.` |
+| `get_checkout_context` | `Consultando seu contexto de compra...` | `Contexto de compra consultado.` | `Não foi possível consultar seu contexto de compra.` |
+| `commit_order` | `Confirmando sua escolha...` | `Escolha confirmada.` | `Não foi possível confirmar sua escolha.` |
+| `clear_product_lock` | `Limpando a seleção atual...` | `Seleção limpa.` | `Não foi possível limpar a seleção atual.` |
+| generic fallback (unknown tool) | `Processando...` | `Etapa concluída.` | `Não foi possível concluir esta etapa.` |
+
+The paid trio is `aggregator_coupons`,
+`store_applicable_coupons`, `shipping_quotes`; the free trio is
+`get_checkout_context`, `commit_order`, `clear_product_lock`
+(model tools today; `catalog_product` is internal-only, never a
+model tool, and gets no copy row — if it ever fires a hook it
+takes the generic fallback). Generic fallback applies when the
+observed tool name is a string absent from the table; the frame's
+`tool` field still carries the observed name verbatim.
+
+### 14.3 Hook semantics: BudgetGuard seam reused, no model progress calls
+
+Progress comes from worker-native lifecycle hooks only — there is
+**no** model-emitted progress tool-call (§2.3 stands: the model is
+silent during exactly the long seller waits). The pattern mirrors
+`BudgetGuard` (`hooks.py:135-164`): a strands-free core
+(`ProgressCore` in the new `progress.py`) plus a thin lazy strands
+adapter built by a cached-class factory (`create_progress_hook`,
+mirroring `create_budget_guard`/`_make_budget_guard_class`,
+`hooks.py:117-172`); importing `progress.py` never imports
+`strands`. Registration order is frozen: `BudgetGuard` first,
+progress adapter after it (`build_agent` hooks list, §14.4), so
+at `BeforeToolCall` time the budget guard has already run.
+
+Mapping (frozen):
+
+- `BeforeToolCall` → phase `"start"`, **except** when
+  `event.cancel_tool` is truthy (the budget guard already
+  cancelled the tool; the progress callback runs after it) →
+  phase `"blocked"` and **no** start frame for that tool call.
+- `AfterToolCall` → `"done"` on success; `"blocked"` when an
+  exception is present **or** the tool was cancelled
+  (`duration is None`), mirroring the settle precedent at
+  `hooks.py:156-157` (`was_cancelled = event.duration is None`;
+  `success = event.exception is None and not was_cancelled`).
+  I.e. done ⟺ `exception is None and duration is not None`.
+- The `AfterToolCall` result payload is **never inspected**: the
+  adapter/core must not read `event.result`, and `blocked`-result
+  dicts returned as ordinary tool results by the paid executor
+  are not re-interpreted. Honest consequence, frozen: a paid tool
+  returning `{"blocked": …}` with no exception and a duration set
+  emits `"done"` (execution completed; the outcome truth stays in
+  the poll body). The strands result shape is unknown offline and
+  S5b does not guess it.
+- Extraction mirrors `BudgetGuard`: tool name from
+  `event.tool_use["name"]`; `task_id`/`user_id` from
+  `event.invocation_state` (the dict the worker built from the
+  TASK record). Missing/empty/non-string `task_id` or `user_id`
+  (or a missing/non-string tool name) → skip the emit silently:
+  no frame, no seq consumption, never crash the tool call.
+  Adapter/core callbacks never raise into tool execution.
+- Adapter construction is per Agent/turn: `build_agent` calls the
+  factory once per construction when a sink is provided, and the
+  fresh adapter+core owns the seq counter (starting at 0,
+  pre-incremented per emitted frame). The delivery sink (§14.5)
+  is stateless re seq, so reusing one production sink across
+  turns still resets seq to 1 per task/turn.
+- No model-boundary frames in S5b: `BeforeModelCall`/
+  `AfterModelCall` are not subscribed (tool boundaries only).
+
+### 14.4 Wiring seams (`apps/buyer-api` only)
+
+- New module `apps/buyer-api/src/buyer_api/progress.py`,
+  strands-free and boto3-free at top level (stdlib only). Frozen
+  public names: copy maps `PROGRESS_COPY` (tool → phase → string)
+  and `GENERIC_PROGRESS_COPY` (phase → string) holding the §14.2
+  literals; sink classes `WsProgressEmitter` (production) and
+  `DisabledProgressEmitter` (no-op); resolver
+  `resolve_progress_emitter(environ=None)`; core `ProgressCore`;
+  factory `create_progress_hook(emitter)`. Internal sink
+  contract: `emit(*, user_id: str, frame: dict) -> None`, never
+  raises (§14.5); `user_id` is a separate internal argument and
+  is never copied into `frame`.
+- `ChatTaskWorker.__init__` gains optional keyword
+  `progress_emitter=None` appended after the existing parameters
+  (existing constructor calls unchanged); stored as-is.
+  `_run_claimed` passes it onto the `TurnRequest` (explicit
+  `None` when unset). `_build_default_worker` resolves the
+  production sink from env — `resolve_progress_emitter(environ)`
+  with the `environ` it already threads — and passes it as
+  `progress_emitter=`; the `progress` import there is lazy,
+  inside the builder with the other heavy imports.
+- `TurnRequest` gains a trailing field `progress_emitter: Any =
+  None` (dataclass default; existing constructions unchanged).
+- `StrandsTurnRunner.run` reads
+  `getattr(request, "progress_emitter", None)` (duck-typed fake
+  requests without the attribute behave as unset) and adds
+  `progress=<sink>` to the `agent_factory` kwargs **only when
+  set**. Unset → kwargs byte-identical to pre-S5b (no `progress`
+  key), so the sync `POST /chat` path (`main.py` untouched,
+  never sets the field) and existing fake `agent_factory`s are
+  byte-unchanged.
+- `build_agent(..., progress=None)` gains the optional parameter
+  (appended after `paid_tools`); `create_progress_hook` is
+  imported at agent top level from `.progress` (strands-free,
+  mirroring the `create_budget_guard` import). Hooks list:
+  `[create_budget_guard(ledger)]` plus
+  `[create_progress_hook(progress)]` **iff** `progress is not
+  None` — BudgetGuard first, progress second; the factory is not
+  called when unset.
+- Import hygiene (frozen): importing `buyer_api`,
+  `buyer_api.worker`, `buyer_api.turn_runner`, `buyer_api.agent`,
+  `buyer_api.progress`, or `buyer_api.main` constructs **no**
+  boto3 client/resource and imports **no** `strands` (lazy
+  patterns mirror `enqueue.py`/`hooks.py`). `__init__.py` is
+  **zero-diff** in S5b (no new lazy exports). `tools.py`,
+  `paid.py`, `signer.py`, `main.py` and every other buyer module
+  are wire-unchanged; tool bodies never learn about progress.
+
+### 14.5 Delivery semantics (production sink)
+
+- Env (frozen names): `WS_API_ENDPOINT` and
+  `DYNAMODB_WS_CONNECTIONS_TABLE`, **both** required.
+  `resolve_progress_emitter(environ=None)` reads the given
+  mapping or `os.environ`; a value that is missing, not a string,
+  or empty after stripping counts as unset. Either unset →
+  `DisabledProgressEmitter`: `emit` is a no-op returning `None`,
+  zero boto3 construction (resolution and emit import no boto3),
+  and the turn proceeds exactly as today (degrade-to-no-op).
+- Endpoint normalization (frozen): strip whitespace; strip a
+  leading `http://`/`https://` scheme (case-insensitive) if
+  present; strip trailing `/`; the management client is built
+  with `endpoint_url = "https://" + <rest>`. The S5a `BuyerWsUrl`
+  value carries no scheme, so production normalizes to
+  `https://{apiId}.execute-api.{region}.{urlSuffix}/prod`.
+- `WsProgressEmitter(endpoint, table_name, *, table=None,
+  management_client=None, region_name=None)` mirrors the
+  `SqsTaskEnqueuer` lazy pattern (`enqueue.py:42-67`): injected
+  fakes bypass boto3 entirely; otherwise the DynamoDB table
+  resource
+  (`boto3.resource("dynamodb", …).Table(table_name)`) and the
+  `apigatewaymanagementapi` client
+  (`boto3.client("apigatewaymanagementapi", endpoint_url=…, …)`)
+  are built **lazily on first need inside emit** (`boto3`
+  imported inside the builders only; `Key` likewise at emit
+  time) and cached. The management client is built only when at
+  least one connection exists to post to.
+- Per-frame flow (frozen, sequential, fire-and-forget):
+  1. One GSI lookup: `table.query(IndexName="user_id-index",
+     KeyConditionExpression=Key("user_id").eq(user_id))` —
+     `user_id` arrives internally from the TASK record via
+     `invocation_state` (§14.3), never from the frame. Exactly
+     one Query per emit, no pagination in v1 (per-user
+     connection counts are tab/device-scale; TTL sweeps stale
+     rows — recorded limit). Items without a non-empty string
+     `connection_id` are skipped; order is the returned order.
+  2. Serialize once: `json.dumps(frame, ensure_ascii=False)
+     .encode("utf-8")`; the same bytes go to every connection.
+  3. For each connection id, in order:
+     `post_to_connection(ConnectionId=<id>, Data=<bytes>)` via
+     the management client.
+- 410 Gone handling (frozen detection shapes; any one matches):
+  `getattr(exc, "status_code", None) == 410` (fake-friendly);
+  or a botocore-shaped `exc.response` dict with
+  `Error.Code == "GoneException"`; or
+  `ResponseMetadata.HTTPStatusCode == 410`. Detection never
+  raises on odd exception shapes. On a 410 post:
+  `table.delete_item(Key={"connection_id": <id>})` for **that**
+  connection only, then continue the fan-out.
+- All other faults swallow: lookup failure, lazy-build failure,
+  non-410 post failure, and delete failure after a 410 each
+  produce exactly **one** generic log line per fault occurrence
+  — `logger.warning("ws progress delivery failed")` on logger
+  `buyer_api.progress`, with no ids, no `user_id`, no frame/
+  message text, and no exception text interpolated — then
+  execution continues (next connection, or return for
+  lookup/build faults). `emit` never raises, never fails or
+  blocks the turn/tool, and there are no retries, sleeps,
+  threads, queues, or buffering anywhere in the sink.
+
+### 14.6 Test acceptance (coder; fake-only, no AWS)
+
+New apps suite `apps/buyer-api/tests/test_progress.py` plus a
+root hardening mirror `tests/test_buyer_worker_progress_hardening.py`
+following the `tests/test_buyer_worker_hardening.py` precedent
+(mutmut collects root `tests/` only, so the mirror re-pins the
+killing predicates with its own doubles and independent expected
+literals — never importing expected copy from `buyer_api.progress`).
+Additive edits to existing apps test files are allowed; no
+existing assertion may be weakened. The coder pins, at minimum:
+
+1. start/done/blocked frames for every §14.2 tool (paid trio +
+   free trio), driven through the hook core/adapter mapping.
+2. Exact pt-BR copy equality per tool+phase against the §14.2
+   literals, plus the three generic-fallback strings for an
+   unknown tool name (frame `tool` still the observed name).
+3. Exact frame key set `{type, seq, task_id, tool, phase,
+   message, ts}` and forbidden-content absence: with sentinel
+   user text, tool-result content, token, email, `user_id`
+   value, and amount strings planted in fake events/results/
+   invocation extras, the serialized frame contains none of
+   them and has no `user_id` key.
+4. `seq` increments 1, 2, 3 across emitted frames of one task
+   and resets to 1 for a fresh adapter/core (per turn); a
+   skipped missing-id emit consumes no seq.
+5. 410 → `delete_item` called for that connection only and the
+   remaining connections still posted, in order — parametrized
+   over all three §14.5 detection shapes (status_code attr,
+   `GoneException` code, HTTPStatusCode 410).
+6. Non-410 post failure swallowed: emit returns, the turn-level
+   caller completes, exactly the generic log line (no sentinel/
+   exception text), and later connections are still posted.
+7. Delete failure after a 410 swallowed (generic line; fan-out
+   continues); lookup (Query) failure swallowed (zero posts,
+   generic line); lazy-build failure swallowed the same way.
+8. Zero connections → zero post/delete calls and no failure log;
+   with counting fake builders the management client is never
+   constructed.
+9. Env unset parametrized (endpoint missing/empty × table
+   missing/empty): resolver returns the disabled no-op sink,
+   emit does nothing, and zero boto3 client/resource
+   construction occurs (counting fakes/patches prove it).
+10. Endpoint normalization: no-scheme, `https://`, `http://`,
+    trailing-slash, and padded values all build the management
+    client with the single frozen `https://…/prod` endpoint_url.
+11. Hook-core mapping with fake events (no Agent constructed;
+    importing `strands.hooks` for the lazy adapter class is
+    allowed, constructing `strands.Agent`/`BedrockModel` is
+    not): normal Before → start; Before with truthy
+    `cancel_tool` → single blocked frame, no start; After
+    success → done; After with exception → blocked; After with
+    `duration is None` → blocked; After whose result is a
+    `blocked`-dict sentinel with exception `None` and duration
+    set → done, sentinel absent from frame and logs; missing
+    `task_id`/`user_id` on `invocation_state` → no frame.
+12. `build_agent` wiring via the existing fake-Agent capture
+    precedent (`test_agent.py` `_CapturingAgent`/`monkeypatch`
+    on `strands.Agent`): with a sink, captured hooks are exactly
+    [BudgetGuard, progress adapter] in that order; without,
+    exactly [BudgetGuard] and the progress factory is never
+    called.
+13. Runner wiring: emitter set → fake `agent_factory` receives
+    `progress=<the sink>` exactly; unset (`None`, and a
+    duck-typed request lacking the attribute) → factory kwargs
+    carry no `progress` key (byte-identical to pre-S5b).
+14. Worker integration: the real `ChatTaskWorker` claimed path
+    (fake stores/runner) puts the injected sink on the
+    `TurnRequest`; core/adapter driven with the TASK record's
+    `invocation_state` proves the sink is invoked with the TASK
+    `user_id` (internal argument) and frame `task_id`; the sync
+    path with emitter unset emits nothing (item 13 arm).
+15. Import hygiene: importing `buyer_api.progress` (and worker/
+    agent/turn_runner/main per existing suites) imports no
+    `strands` and constructs no boto3 client/resource, proven
+    with the existing fresh-import/counting precedents.
+16. Regression: S3 worker suites (apps `test_worker.py` + root
+    hardening) green and unchanged in behaviour; `features/**`
+    zero-delta (frozen suite unaffected — sync path
+    byte-unchanged, §14.8: no `.feature` edited, no ACC id
+    proposed by this slice).
+
+Gates: `./scripts/gates/check.sh` exit 0 (behavior + lint +
+complexity CRAP < 10 + deps + duplication + mutation per
+ADR 0005). **No live AWS, no live LLM, no real boto3 calls, no
+`strands.Agent` construction in gates** — injected fake table/
+management client/runner/agent-factory only. Copy literals,
+phase branches, gone shapes, both-env-required, kwargs-only-
+when-set, and hook order are explicit mutation targets.
+
+### 14.7 Infra delta REPORT (coordinator follow-up; NOT S5b coder scope)
+
+Verified against merged S5a (2026-12-14), reported for the MAIN
+coordinator — **no stack edits in S5b, no deploy in this slice**:
+
+- Worker env missing both vars: `buyer-lambda.ts`
+  `functionEnvironment` (9 keys, shared by the API and worker
+  Functions) contains neither `WS_API_ENDPOINT` nor
+  `DYNAMODB_WS_CONNECTIONS_TABLE`. (Coordinator decision:
+  worker-only env vs the shared 9-key map — S5b takes no side.)
+- `buyerPaymentRole` missing DynamoDB grants on
+  `ws-connections`: it needs `dynamodb:Query` on the table ARN
+  **and** the `user_id-index` index ARN, plus
+  `dynamodb:DeleteItem` on the table ARN. (The S5a
+  `execute-api:ManageConnections` grant on the same role already
+  exists and is sufficient for `postToConnection`; the
+  connect/disconnect function roles' own Put/Delete grants do
+  not cover the payment role.)
+- `BuyerWsUrl` lives in `BuyerWsStack`
+  (`{apiId}.execute-api.{region}.{urlSuffix}/prod`, no scheme),
+  so wiring it (and the table name) into the worker env is a
+  `main.ts` coordinator infra follow-up. Until then the
+  production emitter no-ops safely (§14.5 degrade) and poll is
+  the only progress truth.
+- State merges route to the MAIN coordinator `ses_d94ba993`
+  only. **NO deploy in S5b.**
+
+### 14.8 Scope fence
+
+Touch **only**: `apps/buyer-api/**` (`progress.py` new;
+`worker.py`, `turn_runner.py`, `agent.py`; `hooks.py` seam only
+if the coder documents necessity — expectation: zero diff,
+BudgetGuard behaviour byte-unchanged either way; tests) +
+`tests/` root mirrors (`test_buyer_worker_progress_hardening.py`
+new) + this §14. Zero diff expected in `infra/**` — including
+`infra/runtime/buyer-worker/app.py`: the delegating handler is
+unchanged because composition needs no change (`handler` →
+`buyer_api.worker._build_default_worker`, which resolves the
+emitter; unset env disables it safely). No `apps/web`, no
+seller-api, no `packages/**`, **no `features/**`** (zero-delta;
+no new ACC ids proposed or frozen by S5b — any future Gherkin
+delta needs its own human freeze), no `DONT-MODIFY` edit.
+Explicit non-goals: terminal pointer frame (§14.1), frontend WS
+client/ping/reconnect (S5c), `$default` semantics beyond the S5a
+stub, heartbeat frames during long tool silence, Query
+pagination, replay log, model-boundary frames.
+
+### 14.9 Handoff
+
+```
+goal: S5b freeze — worker WS progress emitter (docs/plans/67-ws-streaming-research.md §14)
+acceptance: §14.1-§14.6 pins verbatim (exact 7-key frame + forbidden content, §14.2 pt-BR copy literals, BudgetGuard-seam hook mapping, wiring seams, GSI/postToConnection delivery + 410 cleanup, fake-only test list); infra delta §14.7 reported not coded; draft pending human freeze, no .feature touched
+diff: docs/plans/67-ws-streaming-research.md only (spec slice; no code, no features/**, no DONT-MODIFY)
+gates: N/A (docs slice; coder gates are §14.6 — ./scripts/gates/check.sh exit 0, fake-only, no live AWS/LLM/boto3/strands-Agent)
+loops: 0
+pending: human freeze review of §14 draft → coder implements §14 exactly in apps/buyer-api/** + tests/ root mirror (zero infra diff) → MAIN coordinator ses_d94ba993 owns §14.7 env/grants wiring + merges + deploy; terminal pointer frame decided in S5c/follow-up
+risks: live strands Before/After firing/cancel sequencing unverified offline (cancel_tool→blocked and duration-None→blocked pinned with fake events; first real-Agent firing order is post-deploy smoke, never a gate) · production emitter no-ops until §14.7 env/grants land (safe degrade; poll remains truth) · paid-executor blocked-result dicts emit done at the hook layer by the frozen never-inspect rule (outcome truth stays in poll) · one Query per frame, no pagination (per-user connections tab/device-scale by construction)
+```
+
+## 15. S5b outcome: worker WS progress emitter (2026-12-14)
+
+> Executed 2026-12-14 on the S5b slice branch under the coordinator
+> relay (merges route to the MAIN coordinator only; no deploy here).
+
+**Delivered (per §14):**
+- New `apps/buyer-api/src/buyer_api/progress.py`: strands-free `ProgressCore` + lazy
+  strands adapter mirroring the `BudgetGuard` `create_*` pattern; `WsProgressEmitter`
+  does one GSI `user_id`-index `Query` per frame → `postToConnection` fan-out,
+  410→`DeleteItem` + continue, all other faults swallowed + single generic log
+  `"ws progress delivery failed"`, fire-and-forget, no retries. Both env vars
+  (`WS_API_ENDPOINT`, `DYNAMODB_WS_CONNECTIONS_TABLE`) required, else
+  `DisabledProgressEmitter` no-op, zero boto3 construction (lazy on first emit).
+- Wiring: trailing `TurnRequest.progress_emitter` default; `StrandsTurnRunner` passes
+  `progress` kwarg only when set; `build_agent(progress=...)` appends adapter after
+  `BudgetGuard` only when provided; `ChatTaskWorker` optional emitter +
+  `_build_default_worker` lazy `resolve_progress_emitter(environ)`. Sync `/chat`
+  unchanged (`main.py` zero-diff).
+- Frame = exactly §14.1's 7 keys; no `user_id`/amounts/payloads; `event.result` never
+  read; no terminal frame (deferred §14.1); pt-BR copy is §14.2 (referenced, not
+  reprinted). Tests: new `apps/buyer-api/tests/test_progress.py` + root mirror
+  `tests/test_buyer_worker_progress_hardening.py` (independent literals, §14.6 list).
+
+**Sequence/loops:** specifier §14 freeze → coder (step-cap ×2 dispatches; substantively
+complete, mechanical remainder closed by cleaner) → cleaner (lint 9 fixed, serialize
+equivalent-restructure, mirror cache-reset fixture; 2 dispatches) → architect
+PASS-with-notes (deps/contracts/§14/scope/reserved-words clean; 3 minor notes,
+non-blocking) → hardener (1 killable survivor killed by mirror missing-duration pin;
+8 true equivalents declared) → coder loop-back 1 (mutation: construction retirements —
+module-level `_PROGRESS_DUMPS_KWARGS` unpack, direct attr access in adapter try,
+`cancel_tool` omit-kwarg branch; wire-bytes identical) → QA PASS (8 independent
+public-interface probes; frozen suite 80 passed/20 skipped/0 failed, zero features
+delta). No cause hit the 2-loop cap — coder step-cap ×2 is a cap, not a gate failure.
+
+**Gates (principal re-run verbatim):** `check.sh` exit 0 — PASS test/lint/complexity/
+deps/duplication (0.72% < 0.8)/mutation (survived=0 unchecked=0; 6509 killed, 3
+pre-existing timeouts uncounted).
+
+**Infra delta STILL PENDING (§14.7; coordinator follow-up, zero infra diff here):**
+worker env lacks `WS_API_ENDPOINT` + `DYNAMODB_WS_CONNECTIONS_TABLE`; `buyerPaymentRole`
+lacks `dynamodb:Query`/`DeleteItem` on `ws-connections` (+GSI); `BuyerWsUrl`→worker-env
+wiring is a `main.ts`/buyer-lambda follow-up owned by MAIN coordinator `ses_d94ba993`.
+Until then production emitter no-ops safely, poll remains truth. NO deploy in this slice
+(main deploys worker after merge + re-probe).
+
+**Diff scope:** `apps/buyer-api` (`progress.py` new; agent/turn_runner/worker seams;
+`test_progress.py` new) + `tests/test_buyer_worker_progress_hardening.py` + this plan
+(§14+§15). Zero `infra/**`, `apps/web`, seller/packages, `features/**`, `hooks.py`/
+`main.py`/`__init__.py`.
+
+**Risks:** live strands firing/cancel ordering unverified offline (fake-event pins; first
+real-Agent firing is post-deploy smoke, never a gate) · production delivery disabled
+until §14.7 infra lands (safe degrade) · paid-executor blocked-result dicts emit `done`
+at hook layer by frozen never-inspect rule (poll outcome stays truth) · one Query per
+frame, no pagination (per-user connection scale) · duplication 0.72% vs 0.8 — watch next
+slices.
+
+### 15.1 Handoff
+
+```
+goal: Plan 67 §15 S5b outcome — worker WS progress emitter per frozen §14 (progress.py + wiring seams, sync /chat unchanged); docs-only append, no deploy
+acceptance: §14.1–§14.6 verified (exact 7-key frame, §14.2 copy by reference, GSI Query/postToConnection + 410 cleanup, disabled-no-op env degrade); frozen features zero-delta (QA 80 passed/20 skipped/0 failed, no .feature touched, no ACC id proposed)
+diff: apps/buyer-api (progress.py new; agent/turn_runner/worker seams; test_progress.py new) + tests/test_buyer_worker_progress_hardening.py + this plan §14+§15; zero infra/**, apps/web, seller/packages, features/**, hooks.py/main.py/__init__.py
+gates: check.sh exit 0 — PASS test/lint/complexity/deps/duplication (0.72% < 0.8)/mutation (survived=0 unchecked=0; 6509 killed, 3 pre-existing timeouts uncounted), principal re-run verbatim
+loops: coder step-cap ×2 (substantively complete, remainder closed by cleaner) + coder mutation loop-back 1; cleaner 2 dispatches; architect PASS-with-notes, hardener PASS, QA PASS; no cause hit the 2-loop escalation cap
+pending: §14.7 infra follow-up owned by MAIN coordinator ses_d94ba993 (worker env WS_API_ENDPOINT + DYNAMODB_WS_CONNECTIONS_TABLE, buyerPaymentRole Query/DeleteItem on ws-connections + GSI, BuyerWsUrl→worker-env wiring in main.ts/buyer-lambda) → main merge + deploy + re-probe; until then emitter no-ops safely, poll is truth
+risks: live strands firing/cancel ordering unverified offline (post-deploy smoke, never a gate) · production delivery disabled until §14.7 lands (safe degrade) · blocked-result dicts emit done by the never-inspect rule (poll stays truth) · one Query per frame, no pagination (per-user connection scale) · duplication margin 0.72% vs 0.8 — watch next slices
+```
+

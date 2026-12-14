@@ -213,6 +213,7 @@ class ChatTaskWorker:
         monotonic_fn=None,
         deadline_seconds: float = TURN_DEADLINE_SECONDS,
         stale_after_seconds: float = STALE_AFTER_SECONDS,
+        progress_emitter=None,
     ) -> None:
         self.task_store = task_store
         self.session_store = session_store
@@ -224,6 +225,7 @@ class ChatTaskWorker:
         self.monotonic_fn = monotonic_fn if monotonic_fn is not None else time.monotonic
         self.deadline_seconds = float(deadline_seconds)
         self.stale_after_seconds = stale_after_seconds
+        self.progress_emitter = progress_emitter
 
     def handle(self, event, context=None) -> dict:
         """Handle one queue event; claim faults raise for SQS
@@ -348,6 +350,7 @@ class ChatTaskWorker:
             ledger=self.ledger,
             agent_state=agent_state,
             settings_snapshot=_settings_from_record(record, cap_usdc),
+            progress_emitter=self.progress_emitter,
         )
         started = self.monotonic_fn()
         try:
@@ -609,6 +612,7 @@ def _build_default_worker(environ=None) -> ChatTaskWorker:
         _resolve_task_store,
         _resolve_trace_store,
     )
+    from .progress import resolve_progress_emitter
     from .turn_runner import StrandsTurnRunner
 
     ledger, table = _resolve_ledger_and_table(environ=environ)
@@ -623,6 +627,7 @@ def _build_default_worker(environ=None) -> ChatTaskWorker:
         trace_store=traces,
         turn_runner=runner,
         finalize_turn=_finalize_turn,
+        progress_emitter=resolve_progress_emitter(environ),
     )
 
 

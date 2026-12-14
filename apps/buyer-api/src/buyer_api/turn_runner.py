@@ -50,6 +50,7 @@ class TurnRequest:
     ledger: Any
     agent_state: MutableMapping
     settings_snapshot: AccountSettings
+    progress_emitter: Any = None
 
 
 @dataclass
@@ -179,6 +180,9 @@ class StrandsTurnRunner:
         }
         if self._model is not None:
             kwargs["model"] = self._model
+        progress = getattr(request, "progress_emitter", None)
+        if progress is not None:
+            kwargs["progress"] = progress
         agent = self._agent_factory(**kwargs)
         # benchmarks/run.py:90 — agent(message, invocation_state=...).
         result = agent(request.message, invocation_state=request.invocation_state)
