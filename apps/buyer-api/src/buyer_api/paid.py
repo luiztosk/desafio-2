@@ -60,6 +60,10 @@ class TransportRequest:
     json_body: dict[str, Any] | None = None
 
 
+class SellerTimeoutError(Exception):
+    """Seller call timed out (translated at the httpx boundary)."""
+
+
 class SellerTransport(Protocol):
     """Seller HTTP seam (buyer talks to the seller over HTTP only)."""
 
@@ -70,6 +74,7 @@ class SellerTransport(Protocol):
         params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
+        timeout: float | None = None,
     ) -> TransportResponse: ...
 
 
@@ -82,6 +87,18 @@ def _dict_json_body(response: Any) -> dict[str, Any] | None:
     return body if isinstance(body, dict) else None
 
 
+# Timeout budget (frozen TMO spec): the HTTP API ~30s cap and the buyer
+# Lambda 29s budget (Plan 52 D7/R2) bound the whole turn, model calls
+# included. read=25s is sized to the coordinator-measured 24.7s cold seller
+# invoke (secrets fetch + imports + CDP verify/settle); a FIRST paid call
+# against a cold seller can eat nearly all of it on ONE of the unsigned /
+# signed-retry invokes, so multi-paid-tool turns can still be
+# gateway-truncated (the caller then sees a gateway error, not the
+# structured blocked dict). Warm settles take seconds — 25s is cold
+# headroom, not a promise. connect/write/pool 5/10/5 are generous for small
+# JSON to one endpoint and should never bind. The 2s pre-warm on this same
+# client only triggers/overlaps cold start; it never completes a 24.7s
+# cold invoke, and its result is ignored.
 class HttpxSellerTransport:
     """Production transport over ``httpx`` (lazy import, cached client)."""
 
@@ -93,7 +110,12 @@ class HttpxSellerTransport:
         if self._client is None:
             import httpx  # lazy: production adapter only
 
-            self._client = httpx.Client(base_url=self.base_url)
+            self._client = httpx.Client(
+                base_url=self.base_url,
+                timeout=httpx.Timeout(
+                    connect=5.0, read=25.0, write=10.0, pool=5.0
+                ),
+            )
         return self._client
 
     def request(
@@ -103,10 +125,23 @@ class HttpxSellerTransport:
         params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
+        timeout: float | None = None,
     ) -> TransportResponse:
-        response = self._http_client().request(
-            method, path, params=params, json=json_body, headers=headers
-        )
+        import httpx  # lazy: production adapter only
+
+        kwargs: dict[str, Any] = {
+            "params": params,
+            "json": json_body,
+            "headers": headers,
+        }
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        try:
+            response = self._http_client().request(method, path, **kwargs)
+        except httpx.TimeoutException as exc:
+            # Message from str(exc) only: never touch exc.request (unset on
+            # bare timeout exceptions, where access raises RuntimeError).
+            raise SellerTimeoutError(str(exc)) from exc
         json_body = _dict_json_body(response)
         return TransportResponse(
             status_code=response.status_code,
@@ -316,6 +351,19 @@ class PaidCallExecutor:
             tool_name, task_id, tool_use_id, success=success, was_cancelled=False
         )
 
+    def _timeout_result(
+        self, tool_name: str, task_id: str, tool_use_id: str
+    ) -> dict[str, Any]:
+        self._settle(tool_name, task_id, tool_use_id, success=False)
+        return {"blocked": "timeout", "tool": tool_name}
+
+    def warm_seller(self) -> None:
+        """Best-effort pre-warm: free route, never raises, no spend."""
+        try:
+            self.transport.request("GET", "/offers", None, None, None, timeout=2.0)
+        except Exception:  # noqa: BLE001  (pre-warm is strictly best-effort)
+            return
+
     def _error_result(
         self,
         tool_name: str,
@@ -348,7 +396,10 @@ class PaidCallExecutor:
 
         reserved = Decimal(str(reservation["price"]))
 
-        unsigned = self._send(request)
+        try:
+            unsigned = self._send(request)
+        except SellerTimeoutError:
+            return self._timeout_result(tool_name, task_id, tool_use_id)
         if unsigned.status_code != 402:
             return self._error_result(tool_name, task_id, tool_use_id, unsigned)
 
@@ -368,13 +419,16 @@ class PaidCallExecutor:
         proof = self.signer.build_x402_header(
             tool_name, reserved, accepts, payer=self.payer
         )
-        retry = self._send(
-            request,
-            headers={
-                PAYMENT_SIGNATURE_HEADER: proof,
-                X_PAYMENT_HEADER: proof,
-            },
-        )
+        try:
+            retry = self._send(
+                request,
+                headers={
+                    PAYMENT_SIGNATURE_HEADER: proof,
+                    X_PAYMENT_HEADER: proof,
+                },
+            )
+        except SellerTimeoutError:
+            return self._timeout_result(tool_name, task_id, tool_use_id)
         if retry.status_code != 200:
             return self._error_result(tool_name, task_id, tool_use_id, retry)
         self._settle(tool_name, task_id, tool_use_id, success=True)
