@@ -83,7 +83,7 @@ const sellerApiStack = new SellerApiStack(app, 'SellerApiStack', {
   sellerAddressSecret: secretsStack.sellerAddressSecret,
   cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
 });
-new BuyerApiStack(app, 'BuyerApiStack', {
+const buyerApiStack = new BuyerApiStack(app, 'BuyerApiStack', {
   cognitoStack,
   kmsStack,
   sellerAddressSecret: secretsStack.sellerAddressSecret,
@@ -100,6 +100,7 @@ if (lambdaHosting) {
     kmsStack,
     sellerAddressSecret: secretsStack.sellerAddressSecret,
     sellerApiUrl: sellerLambdaStack.apiUrl,
+    chatTaskQueue: buyerApiStack.chatTaskQueue,
   });
 }
 app.synth();

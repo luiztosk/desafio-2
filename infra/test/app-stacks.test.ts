@@ -274,21 +274,23 @@ describe('buyer-api stack (D6.3)', () => {
     );
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
-    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 5);
+    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 7);
   });
 
-  it('exposes exactly GET /admin/traces, GET /settings, POST /admin/invites, POST /chat and PUT /settings, no /tasks anywhere', () => {
+  it('exposes exactly GET /admin/traces, GET /chat/tasks/{task_id}, GET /settings, POST /admin/invites, POST /chat, POST /chat/tasks and PUT /settings (Plan 63 S2)', () => {
     const routeKeys = resourcesOfType(template, 'AWS::ApiGatewayV2::Route')
       .map(([, r]) => r.Properties?.RouteKey)
       .sort();
     assert.deepEqual(routeKeys, [
       'GET /admin/traces',
+      'GET /chat/tasks/{task_id}',
       'GET /settings',
       'POST /admin/invites',
       'POST /chat',
+      'POST /chat/tasks',
       'PUT /settings',
     ]);
-    assert.equal(JSON.stringify(template).includes('/tasks'), false);
+    assert.equal(countOfType(template, 'AWS::SQS::Queue'), 2);
   });
 
   it('binds a JWT authorizer to the Cognito issuer with Authorization identity source', () => {
@@ -374,7 +376,7 @@ describe('buyer-api stack (D6.3)', () => {
     }
   });
 
-  it('pins the D4 env table (8 keys incl. COGNITO_* and DYNAMODB_USER_SETTINGS_TABLE), asset image and SELLER_ADDRESS as secret only', () => {
+  it('pins the D4 env table (9 keys incl. COGNITO_*, DYNAMODB_USER_SETTINGS_TABLE and CHAT_TASK_QUEUE_URL), asset image and SELLER_ADDRESS as secret only', () => {
     const container = containerOf(template);
     assert.equal(container.Name, 'buyer-api');
     // Lib 2.279.0 fromAsset publishes to the bootstrap container-assets
@@ -400,6 +402,7 @@ describe('buyer-api stack (D6.3)', () => {
     const env = envMap(container);
     assert.deepEqual(Object.keys(env).sort(), [
       'AWS_REGION',
+      'CHAT_TASK_QUEUE_URL',
       'COGNITO_USER_POOL_CLIENT_ID',
       'COGNITO_USER_POOL_ID',
       'DYNAMODB_TASK_LEDGER_TABLE',
@@ -408,6 +411,12 @@ describe('buyer-api stack (D6.3)', () => {
       'SELLER_API_URL',
       'X402_KMS_KEY_ID',
     ]);
+    // Plan 63 S2: same-stack queue URL intrinsic (Ref to the queue).
+    assert.equal(
+      typeof env.CHAT_TASK_QUEUE_URL,
+      'object',
+      'CHAT_TASK_QUEUE_URL must be the same-stack queue URL intrinsic',
+    );
     assert.equal(env.LEDGER_BACKEND, 'dynamo');
     assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');
     assert.equal(env.DYNAMODB_USER_SETTINGS_TABLE, 'user-settings');
@@ -696,11 +705,15 @@ describe('secrets stack (D6.7)', () => {
 });
 
 describe('cross-cutting (D6.8)', () => {
-  it('no template carries secret values, /tasks routes, placeholder image or VPC lookup context keys', () => {
+  it('no template carries secret values, placeholder image or VPC lookup context keys; /tasks banned outside buyer (Plan 63 S2)', () => {
     for (const [name, template] of Object.entries(templates)) {
       const json = JSON.stringify(template);
       assert.equal(json.includes('SecretString'), false, `${name}: SecretString`);
-      assert.equal(json.includes('/tasks'), false, `${name}: /tasks`);
+      // Plan 63 S2: the buyer template legitimately carries /chat/tasks
+      // routes; every other template stays banned from /tasks.
+      if (name !== 'buyer') {
+        assert.equal(json.includes('/tasks'), false, `${name}: /tasks`);
+      }
       assert.equal(json.includes('amazonlinux'), false, `${name}: amazonlinux`);
       assert.equal(json.includes('vpc-id'), false, `${name}: vpc-id context`);
       assert.equal(

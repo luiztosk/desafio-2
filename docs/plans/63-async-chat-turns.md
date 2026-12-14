@@ -791,3 +791,115 @@ loops: 0
 pending: human gate Q1-Q8 (§10) → S0 spec → S1/S2 (parallel-safe) → S3 → S4 per §12; R1 SQS-SCP check gates S2 (fallback = option C seam swap)
 risks: R1 SCP unknown · R2 session prerequisite · R3 crash-after-settle partial spend (never double-charge ≠ never partial-spend) · R4 orphan queued task · headline: ledger idempotency is per-tool_use_id within one run — queue retries must be claim-once or paid turns double-charge
 ```
+
+## 15. S2 freeze (2026-12-14, coordinator-approved numbers)
+
+Human gate discharged per Plan 67 §12 (Q1 = yes, SQS SCP verified;
+Q6 numbers approved). This appendix freezes the coordinator's S2
+numbers verbatim and **supersedes** the §6.6 sketch and the §12 S2/S3
+rows where noted below; §6.6/§12 bodies are unedited. S2 is infra
+synth only — no deploy, no AWS calls. S1 owns the app-side enqueue
+contract; S3 owns worker logic, ack semantics (§6.3), and the
+in-worker deadline.
+
+| Item | Frozen value | Owner stack |
+|---|---|---|
+| Main queue | `buyer-chat-tasks.fifo`; FIFO `true`; `VisibilityTimeout` 660s; `MessageRetentionPeriod` 1209600s (14 days); `ContentBasedDeduplication` `false`; `RedrivePolicy` → DLQ, `maxReceiveCount` 3 | `BuyerApiStack` |
+| DLQ | `buyer-chat-tasks-dlq.fifo`; FIFO `true`; `VisibilityTimeout` 660s; `MessageRetentionPeriod` 1209600s (14 days) | `BuyerApiStack` |
+| Worker Function | Image `infra/runtime/buyer-worker/Dockerfile`; CDK cmd override `['app.worker_handler']`; memory 1024; timeout 600s; `x86_64`; `ReservedConcurrentExecutions` 10 | `BuyerLambdaStack` |
+| Event source | `SqsEventSource` on main queue: `BatchSize` 1, `MaximumBatchingWindowInSeconds` 0; partial-batch reporting **not** enabled in S2 | `BuyerLambdaStack` |
+| Queue env | `CHAT_TASK_QUEUE_URL` = main queue URL on API Lambda, Fargate buyer container, and worker Lambda (9 keys each) | both |
+| Routes | `POST /chat/tasks`, `GET /chat/tasks/{task_id}` (§6.2 spelling) under the existing JWT authorizer | both |
+| Wiring | No new stack; required `chatTaskQueue: sqs.Queue` prop; `main.ts` wires `buyerApiStack.chatTaskQueue`; default synth template count unchanged (Plan 52 D8) | `BuyerLambdaStack` / `main.ts` |
+
+Contract:
+
+- **Ownership.** `BuyerApiStack` owns the FIFO queue + DLQ and is
+  always deployed in the default synth (constructed before
+  `BuyerLambdaStack` in `main.ts` and in both Jest harnesses); it
+  exposes `chatTaskQueue` (and the DLQ if useful).
+  `BuyerLambdaStack` receives the queue via the new required props
+  field (cross-stack intrinsic) and owns the worker Function + ESM.
+  `ContentBasedDeduplication=false` because the dedup id is
+  `task_id` per §6.2, applied app-side in S1.
+- **Worker image + stub.** NEW `infra/runtime/buyer-worker/Dockerfile`
+  — a variant of `buyer-lambda/Dockerfile` (same pinned base image,
+  same COPY closure) carrying a stub `app.py` instead of the API
+  `app.py` copy. CDK cmd `['app.worker_handler']` **supersedes**
+  §6.6's sketch `['worker.handler']`. `infra/runtime/buyer-worker/app.py`
+  defines `worker_handler(event, context=None)`; inside the function
+  it lazily imports `buyer_api.worker.handler` (the S3 contract name,
+  frozen here) and delegates if importable, otherwise returns a
+  structured not-implemented event dict containing at least `status`
+  and the record count. The stub must **not** import `buyer_api` at
+  module top level (signer env-at-import, Plan 52 D4); S3 owns
+  `buyer_api.worker` logic and replaces/augments this delegation.
+- **Env parity.** `CHAT_TASK_QUEUE_URL` is a new frozen name (no
+  prior contract exists in `apps/**`). Worker env = current API
+  Lambda env set (8 keys) + `CHAT_TASK_QUEUE_URL` = 9 keys; Fargate
+  buyer container env (8 keys) + `CHAT_TASK_QUEUE_URL` = 9 keys.
+- **Roles / IAM.** Reuse the shared buyer-payment role
+  (`KmsStack.buyerPaymentRole`) for API Lambda + worker Lambda +
+  Fargate task — it is already a single role object, so grants land
+  as a union on every principal of that role; a per-function split
+  would need a new role and is out of S2 scope, recorded honestly.
+  API grant: `sqs:SendMessage` on the main queue ARN only. Worker
+  consume: CDK `grantConsumeMessages` set (`sqs:ReceiveMessage`,
+  `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility`,
+  `sqs:GetQueueAttributes`, `sqs:GetQueueUrl`) scoped to the queue
+  ARN, plus whatever synth shows for the DLQ — the coder probes and
+  pins the actual statements, no wildcards. No `sqs:*` actions, no
+  `*` SQS resources anywhere.
+- **CORS correction.** The peer-brief premise `[POST,PUT,OPTIONS]`
+  is stale: both stacks already pin `[GET,POST,PUT,OPTIONS]`
+  (`buyer-lambda.ts`, `buyer-api.ts`,
+  `lambda-stacks.test.ts` `EXPECTED_BUYER_CORS_CONFIGURATION`).
+  S2 makes **no** CORS change.
+- **SCP sweep.** No ELB/CloudFront resources are introduced; SQS
+  queue/DLQ (`AWS::SQS::Queue`) and `AWS::Lambda::EventSourceMapping`
+  types are explicitly allowed in the sweep assertions.
+
+Jest acceptance (coder scope): extend `infra/test/lambda-stacks.test.ts`;
+minimal count/env/route updates in `infra/test/app-stacks.test.ts`
+(buyer Fargate routes 5→7, env 8→9 keys, `/tasks` assertions rescoped
+to non-buyer templates). Assertions: queue attrs (FIFO, visibility
+660, retention 1209600, `RedrivePolicy` `maxReceiveCount` 3 targeting
+the DLQ), DLQ FIFO, ESM `BatchSize` 1 + window 0 + `EventSourceArn`
+refs queue, worker timeout 600 + cmd `app.worker_handler` + reserved
+10, API function still 29s/`app.handler`, routes ×2 stacks with JWT
+on every route, IAM scoping (`SendMessage` scoped, no `sqs:*`
+wildcard actions, no `*` SQS resources — scan the KmsStack-synthesized
+role policies, where the shared-role statements land), env sets exact
+(API 9, worker 9, Fargate container 9), CloudFront count 0 in both
+buyer stacks, ELB count in `BuyerLambdaStack` 0, queues only in
+`BuyerApiStack` (count 2), ESM only in `BuyerLambdaStack` (count 1),
+no reserved Lambda env keys on any function.
+
+Existing-test fallout the coder must handle: `lambdaFunction()` /
+`onlyResource` helpers assume exactly 1 Lambda function in
+`BuyerLambdaStack` (now 2 — distinguish by `ImageConfig.Command`);
+`assertLambdaRoutes` must target the API integration only;
+cross-cutting `/tasks` bans rescoped; the standalone
+`BuyerLambdaStack` grant test must supply a queue.
+
+S3 handoff correction: S3 implements `buyer_api.worker.handler` and
+adjusts the buyer-worker stub/`Dockerfile` — **not**
+`infra/runtime/buyer-lambda/Dockerfile` as §12 sketched.
+
+Rollback / risks (one line each): queue + routes are additive —
+rollback removes them without touching sync paths; default synth
+(`LAMBDA_HOSTING` unset) gains queues + routes in `BuyerApiStack`
+but no worker/ESM; shared-role union grants (above) are S2's
+accepted least-privilege ceiling; DLQ consume grant is pinned from
+actual synth at code time, not assumed here.
+
+```
+goal: S2 infra freeze for async chat turns (Plan 63 option A) — docs/plans/63-async-chat-turns.md §15
+acceptance: this §15 frozen numbers + Jest assertions above (ADR 0005 item 3 — coder codes against this freeze; no coder started by this specifier slice)
+diff: specifier slice = docs/plans/63-async-chat-turns.md §15 append only; coder diff bounded to infra/src/stacks/{buyer-api,buyer-lambda}.ts, infra/src/main.ts, infra/runtime/buyer-worker/{Dockerfile,app.py}, infra/test/{lambda-stacks,app-stacks}.test.ts
+gates: coder gates = ./scripts/gates/check.sh exit 0 + npm test --prefix infra green, synth only (no deploy, no AWS calls); specifier slice gates N/A (docs-only append)
+loops: 0
+pending: coordinator code gate → S2 coder; S3 implements buyer_api.worker.handler on the frozen stub contract
+risks: shared buyer-payment role = union grants across API/worker/Fargate (split needs new role) · DLQ grant pinned from synth, not pre-assumed · §6.6 worker.handler sketch superseded by app.worker_handler
+```
+

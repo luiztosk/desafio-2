@@ -1,10 +1,11 @@
-import { CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
+import { ArnFormat, CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as authorizers from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import { CognitoStack } from './cognito';
@@ -16,6 +17,9 @@ export interface BuyerLambdaStackProps extends StackProps {
   kmsStack: KmsStack;
   sellerAddressSecret: Secret;
   sellerApiUrl: string;
+  // Main chat-task queue owned by BuyerApiStack (Plan 63 S2 §15);
+  // required so the standalone shape never silently drops the queue.
+  chatTaskQueue: sqs.Queue;
 }
 
 // Buyer API on Lambda + HTTP API (Plan 52 D1/D5/D6): a dedicated Lambda
@@ -29,8 +33,10 @@ export interface BuyerLambdaStackProps extends StackProps {
 // kms:Sign grant and the Plan 45 ledger grant cover this path unchanged.
 // SELLER_API_URL points at the Lambda seller (Plan 52 D1), never the
 // Fargate ALB. JWT authorizer mirrors BuyerApiStack verbatim.
+// The async chat worker (Plan 63 S2) is the second Function below.
 export class BuyerLambdaStack extends Stack {
   public readonly lambdaFunction: lambda.Function;
+  public readonly workerFunction: lambda.Function;
   public readonly httpApi: apigwv2.HttpApi;
   public readonly authorizer: authorizers.HttpJwtAuthorizer;
   public readonly apiUrl: string;
@@ -57,6 +63,25 @@ export class BuyerLambdaStack extends Stack {
     dynamodb.Table.fromTableName(this, 'UserSettingsTable', 'user-settings')
       .grantReadWriteData(role);
 
+    // Literal main-queue ARN for the enqueue + consume grants below:
+    // pseudo-params, not the queue token, to avoid a
+    // KmsStack<->BuyerApiStack dependency cycle (see buyer-api.ts).
+    const chatTaskQueueArn = Stack.of(this).formatArn({
+      service: 'sqs',
+      resource: 'buyer-chat-tasks.fifo',
+      arnFormat: ArnFormat.NO_RESOURCE_NAME,
+    });
+
+    // Async chat enqueue (Plan 63 S2 §15): standalone parity with
+    // BuyerApiStack's identical grant on the shared role (Plan 59
+    // duplicate-grant precedent); worker consume rights below.
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['sqs:SendMessage'],
+        resources: [chatTaskQueueArn],
+      }),
+    );
+
     // Admin invites (Plan 55 §D5.2): exactly the three Cognito admin
     // actions on the pool ARN on the shared buyer-payment role (same
     // cross-stack pattern as the secret grant above; no AdminGetUser).
@@ -70,6 +95,22 @@ export class BuyerLambdaStack extends Stack {
         resources: [props.cognitoStack.userPool.userPoolArn],
       }),
     );
+
+    // Shared env for the API and worker functions (Plan 63 S2 §15:
+    // 9 keys each, CHAT_TASK_QUEUE_URL on both). AWS_REGION stays out:
+    // the Lambda runtime injects it (reserved key, see below).
+    const functionEnvironment = {
+      X402_KMS_KEY_ID: props.kmsStack.key.keyId,
+      LEDGER_BACKEND: 'dynamo',
+      DYNAMODB_TASK_LEDGER_TABLE: 'task-ledger',
+      DYNAMODB_USER_SETTINGS_TABLE: 'user-settings',
+      SELLER_API_URL: props.sellerApiUrl,
+      COGNITO_USER_POOL_ID: props.cognitoStack.userPool.userPoolId,
+      COGNITO_USER_POOL_CLIENT_ID:
+        props.cognitoStack.userPoolClient.userPoolClientId,
+      SELLER_ADDRESS_SECRET_ARN: props.sellerAddressSecret.secretArn,
+      CHAT_TASK_QUEUE_URL: props.chatTaskQueue.queueUrl,
+    };
 
     this.lambdaFunction = new lambda.Function(this, 'Function', {
       // Lib 2.279.0: see seller-lambda.ts — AssetImageCode is the
@@ -86,17 +127,53 @@ export class BuyerLambdaStack extends Stack {
       memorySize: 1024,
       timeout: Duration.seconds(29),
       architecture: lambda.Architecture.X86_64,
-      environment: {
-        X402_KMS_KEY_ID: props.kmsStack.key.keyId,
-        LEDGER_BACKEND: 'dynamo',
-        DYNAMODB_TASK_LEDGER_TABLE: 'task-ledger',
-        DYNAMODB_USER_SETTINGS_TABLE: 'user-settings',
-        SELLER_API_URL: props.sellerApiUrl,
-        COGNITO_USER_POOL_ID: props.cognitoStack.userPool.userPoolId,
-        COGNITO_USER_POOL_CLIENT_ID:
-          props.cognitoStack.userPoolClient.userPoolClientId,
-        SELLER_ADDRESS_SECRET_ARN: props.sellerAddressSecret.secretArn,
-      },
+      environment: functionEnvironment,
+    });
+
+    // Async chat worker (Plan 63 S2 §15): same buyer image family via
+    // the buyer-worker variant, second Function on the shared role.
+    // Timeout 600s < queue visibility 660s; reserved concurrency 10
+    // caps runaway fan-out. Partial-batch reporting stays disabled.
+    this.workerFunction = new lambda.Function(this, 'WorkerFunction', {
+      code: new lambda.AssetImageCode(REPO_ROOT, {
+        file: 'infra/runtime/buyer-worker/Dockerfile',
+        exclude: RUNTIME_ASSET_EXCLUDES,
+        cmd: ['app.worker_handler'],
+      }),
+      runtime: lambda.Runtime.FROM_IMAGE,
+      handler: lambda.Handler.FROM_IMAGE,
+      role,
+      memorySize: 1024,
+      timeout: Duration.seconds(600),
+      architecture: lambda.Architecture.X86_64,
+      reservedConcurrentExecutions: 10,
+      environment: functionEnvironment,
+    });
+
+    // ESM consume (Plan 63 S2 §15): batch size 1 (one turn per
+    // invocation), batching window 0 (no low-traffic delay; FIFO
+    // forces 0 and CDK 2.279 rejects the L2 window prop there, so
+    // the mapping is the L1 construct). SqsEventSource's implicit
+    // token grant to the shared KmsStack role would cycle (above),
+    // so the grantConsumeMessages action set is granted explicitly
+    // on the literal queue ARN (main queue only, no DLQ).
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'sqs:ReceiveMessage',
+          'sqs:DeleteMessage',
+          'sqs:ChangeMessageVisibility',
+          'sqs:GetQueueAttributes',
+          'sqs:GetQueueUrl',
+        ],
+        resources: [chatTaskQueueArn],
+      }),
+    );
+    new lambda.CfnEventSourceMapping(this, 'WorkerEventSource', {
+      eventSourceArn: props.chatTaskQueue.queueArn,
+      functionName: this.workerFunction.functionArn,
+      batchSize: 1,
+      maximumBatchingWindowInSeconds: 0,
     });
 
     // Lambda runtime injects AWS_REGION and other reserved variables
@@ -184,6 +261,26 @@ export class BuyerLambdaStack extends Stack {
       httpApi: this.httpApi,
       routeKey: apigwv2.HttpRouteKey.with(
         '/admin/traces',
+        apigwv2.HttpMethod.GET,
+      ),
+      integration,
+      authorizer: this.authorizer,
+    });
+    // Async chat tasks (Plan 63 S2 §15): same JWT authorizer on the
+    // API integration; the worker Function has no HTTP route.
+    new apigwv2.HttpRoute(this, 'ChatTaskCreateRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/chat/tasks',
+        apigwv2.HttpMethod.POST,
+      ),
+      integration,
+      authorizer: this.authorizer,
+    });
+    new apigwv2.HttpRoute(this, 'ChatTaskGetRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/chat/tasks/{task_id}',
         apigwv2.HttpMethod.GET,
       ),
       integration,
