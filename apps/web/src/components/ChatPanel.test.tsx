@@ -774,6 +774,51 @@ describe("ChatPanel composer (ACC-116)", () => {
     renderPanel({ sending: false });
     expect(composer().disabled).toBe(false);
   });
+
+  it("ACC-116: composer renders through the InputGroup graph with Enviar as the addon submit", () => {
+    renderPanel();
+    const ta = composer();
+    const group = ta.closest('[data-slot="input-group"]');
+    expect(group).not.toBeNull();
+    // DOM pins for touched props with no other observation point:
+    // the group class (flex slot), the vendored control slot (proves
+    // InputGroupTextarea, not a plain Textarea/input swap), the
+    // retained rows, and the size="sm" the vendored button emits as
+    // data-size (its default is xs).
+    expect(group?.classList.contains("composer-group")).toBe(true);
+    expect(ta.getAttribute("data-slot")).toBe("input-group-control");
+    expect(ta.rows).toBe(3);
+    const addon = group?.querySelector('[data-slot="input-group-addon"]');
+    expect(addon).not.toBeNull();
+    expect(addon?.getAttribute("data-align")).toBe("block-end");
+    const btn = sendButton();
+    expect(btn.type).toBe("submit");
+    expect(btn.getAttribute("data-size")).toBe("sm");
+    expect(addon?.contains(btn)).toBe(true);
+  });
+
+  it("ACC-116: composer textarea keeps the imperative ref (autofocus on mount)", () => {
+    renderPanel();
+    // ref={inputRef} removal leaves every behavioral test green but
+    // kills the mount/sending focus effects and the autosize effect
+    // (both drive inputRef.current); activeElement is the observable.
+    expect(document.activeElement).toBe(composer());
+  });
+
+  it("ACC-116: textarea pins field-sizing-fixed so the imperative 160px autosize owns growth", () => {
+    renderPanel();
+    // Tailwind-merge (cn) must resolve field-sizing-fixed over the
+    // vendored textarea's field-sizing-content, or CSS auto-growth
+    // fights the imperative COMPOSER_MAX_HEIGHT_PX cap. jsdom has no
+    // layout, so the pin is class-level; geometry truth is the
+    // multiline browser screenshots.
+    // Token-exact (classList), not substring: "composer-inputx"
+    // contains "composer-input" yet carries no styles (probe-proven
+    // survivor of toContain).
+    expect(composer().classList.contains("field-sizing-fixed")).toBe(true);
+    expect(composer().classList.contains("field-sizing-content")).toBe(false);
+    expect(composer().classList.contains("composer-input")).toBe(true);
+  });
 });
 
 describe("projectHistory restore pairing (Plan 69 §D-E)", () => {

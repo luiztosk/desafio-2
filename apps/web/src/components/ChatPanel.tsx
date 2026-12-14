@@ -22,6 +22,12 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "./ui/message-scroller";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from "./ui/input-group";
 
 // Arrow-down icon as authored inline SVG subset (Plan 70 vendored-SVG
 // pattern for authored chrome; the icon package stays confined to ui/**).
@@ -452,23 +458,27 @@ export default function ChatPanel(props: ChatPanelProps) {
             <label htmlFor="chat-message" className="composer-label">
               Mensagem
             </label>{" "}
-            <textarea
-              id="chat-message"
-              className="composer-input"
-              ref={inputRef}
-              rows={3}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={handleKeyDown}
-              disabled={sending}
-            />{" "}
-            <button
-              type="submit"
-              className="send-button"
-              disabled={sending || draft.trim() === ""}
-            >
-              Enviar
-            </button>
+            <InputGroup className="composer-group">
+              <InputGroupTextarea
+                id="chat-message"
+                className="field-sizing-fixed composer-input"
+                ref={inputRef}
+                rows={3}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={handleKeyDown}
+                disabled={sending}
+              />
+              <InputGroupAddon align="block-end">
+                <InputGroupButton
+                  type="submit"
+                  size="sm"
+                  disabled={sending || draft.trim() === ""}
+                >
+                  Enviar
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
           </form>
         </div>
       </div>

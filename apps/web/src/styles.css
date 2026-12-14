@@ -337,8 +337,7 @@ legend {
   font-weight: 600;
 }
 
-.btn-primary,
-.send-button {
+.btn-primary {
   background: var(--accent-brand);
   color: var(--text-on-brand);
   border: 1px solid transparent;
@@ -348,8 +347,7 @@ legend {
   cursor: pointer;
 }
 
-.btn-primary:disabled,
-.send-button:disabled {
+.btn-primary:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -595,28 +593,23 @@ legend {
   margin-top: var(--space-md);
 }
 
+.composer-group {
+  flex: 1;
+  min-width: 0;
+}
+
 .composer-label {
   font-weight: 600;
 }
 
 .composer-input {
-  flex: 1;
-  min-width: 0;
   resize: none;
   overflow-y: auto;
   min-height: 44px;
   max-height: 160px;
-  padding: 10px;
   font: inherit;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-ground);
   color: var(--text-primary);
   box-sizing: border-box;
-}
-
-.send-button {
-  flex: none;
 }
 
 /* --- Assistant markdown (inside the assistant bubble only) --- */
