@@ -7,6 +7,7 @@ handling (§4.3), snapshot carriage (§5), and the composition resolver.
 """
 
 import copy
+import re
 import subprocess
 import sys
 import threading
@@ -27,18 +28,19 @@ from buyer_api.tasks import (
 from buyer_api.turn_runner import TurnOutcome
 from shared_python.in_memory_ledger import InMemoryLedger
 
-CLAIM_UPDATE = "SET status = :running, started_at = :now, updated_at = :now"
+CLAIM_UPDATE = "SET #status = :running, started_at = :now, updated_at = :now"
 COMPLETE_UPDATE = (
-    "SET status = :completed, outcome = :outcome, agent_state_final = :asf, "
+    "SET #status = :completed, outcome = :outcome, agent_state_final = :asf, "
     "spend_total_usdc = :spend, finished_at = :fin, updated_at = :fin"
 )
 FAIL_UPDATE = (
-    "SET status = :failed, outcome = :outcome, spend_total_usdc = :spend, "
+    "SET #status = :failed, outcome = :outcome, spend_total_usdc = :spend, "
     "finished_at = :fin, updated_at = :fin"
 )
 CREATE_CONDITION = "attribute_not_exists(pk) AND attribute_not_exists(sk)"
-CLAIM_CONDITION = "status = :queued"
-RUNNING_CONDITION = "status = :running AND started_at = :exp"
+CLAIM_CONDITION = "#status = :queued"
+RUNNING_CONDITION = "#status = :running AND started_at = :exp"
+STATUS_NAMES = {"#status": "status"}
 
 STARTED = "2026-12-14T10:00:00+00:00"
 SECOND = "2026-12-14T10:05:00+00:00"
@@ -127,6 +129,7 @@ class FakeTaskTable:
                 COMPLETE_UPDATE,
                 FAIL_UPDATE,
             )
+            assert kwargs.get("ExpressionAttributeNames") == STATUS_NAMES
             if self._update_errors:
                 raise self._update_errors.pop(0)
             values = kwargs["ExpressionAttributeValues"]
@@ -976,6 +979,79 @@ def test_dynamo_nonconditional_update_errors_propagate():
             expected_started_at=STARTED,
         )
     assert store.get("task-fail") == before
+
+
+def assert_status_alias(call):
+    """Reserved-word pin: ``status`` only ever appears behind ``#status``.
+
+    Kills an alias-removal mutant: real DynamoDB rejects a bare
+    ``status`` expression attribute name (reserved keyword), while the
+    fake table alone cannot validate that.
+    """
+    assert call["ExpressionAttributeNames"] == STATUS_NAMES
+    for key in ("UpdateExpression", "ConditionExpression"):
+        assert "#status" in call[key], key
+        assert re.search(r"(?<![#\w])status\b", call[key], re.IGNORECASE) is None, key
+    assert "SET status" not in call["UpdateExpression"]
+
+
+def test_dynamo_claim_uses_status_alias():
+    table = FakeTaskTable()
+    store = DynamoTaskStore(table)
+    store.create(make_record())
+    claim_task(store)
+    assert_status_alias(table.update_calls[-1])
+    assert table.update_calls[-1]["UpdateExpression"] == CLAIM_UPDATE
+    assert table.update_calls[-1]["ConditionExpression"] == CLAIM_CONDITION
+
+
+def test_dynamo_complete_uses_status_alias():
+    table = FakeTaskTable()
+    store = DynamoTaskStore(table)
+    store.create(make_record())
+    claim_task(store)
+    assert complete_task(store) is True
+    assert_status_alias(table.update_calls[-1])
+    assert table.update_calls[-1]["UpdateExpression"] == COMPLETE_UPDATE
+    assert table.update_calls[-1]["ConditionExpression"] == RUNNING_CONDITION
+
+
+def test_dynamo_fail_from_queued_uses_status_alias():
+    table = FakeTaskTable()
+    store = DynamoTaskStore(table)
+    store.create(make_record())
+    assert (
+        store.fail(
+            "task-1",
+            blocked_entry={"blocked": "enqueue_failed"},
+            spend_total_usdc=0.0,
+            finished_at=FINISHED,
+        )
+        is True
+    )
+    assert_status_alias(table.update_calls[-1])
+    assert table.update_calls[-1]["UpdateExpression"] == FAIL_UPDATE
+    assert table.update_calls[-1]["ConditionExpression"] == CLAIM_CONDITION
+
+
+def test_dynamo_fail_from_running_uses_status_alias():
+    table = FakeTaskTable()
+    store = DynamoTaskStore(table)
+    store.create(make_record())
+    claim_task(store)
+    assert (
+        store.fail(
+            "task-1",
+            blocked_entry={"blocked": "execution_failed"},
+            spend_total_usdc=0.1,
+            finished_at=FINISHED,
+            expected_started_at=STARTED,
+        )
+        is True
+    )
+    assert_status_alias(table.update_calls[-1])
+    assert table.update_calls[-1]["UpdateExpression"] == FAIL_UPDATE
+    assert table.update_calls[-1]["ConditionExpression"] == RUNNING_CONDITION
 
 
 def test_dynamo_create_nonconditional_error_propagates():

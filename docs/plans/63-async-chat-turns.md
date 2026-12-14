@@ -1217,3 +1217,111 @@ pending: human freeze ACC-091…096 (external) → MAIN-coordinator merge gate �
 risks: deadline enforced at run boundary only (mid-tool hang bounded by 600/660/720 externals, honestly documented) · reservation enumeration relies on existing ledger seams (silent-empty fallback for a future ledger shape exposing none) · loader/tools-factory duplication vs buyer-api runtime app.py can drift (both pinned by tests) · duplication margin 0.74% vs 0.8 ceiling — watch next slices
 ```
 
+## 19. Live-probe loop-back: Dynamo reserved-word alias fix (gauntlet complete)
+
+> Executed 2026-12-14 on branch `slice/dynamo-reserved-alias` under
+> the coordinator relay (loop-back from the S3 live probe; merges route
+> to the MAIN coordinator only — this slice never self-merges, never
+> deploys). Sequence: coder (TDD; loop-back 2 step-cap, principal
+> closed verification-only remainder by gate invocation) → cleaner
+> (ruff fixes; docstring loop 1) → architect (PASS, principal closed
+> 4 verification items) → hardender (mutation PASS, all manual
+> mutants killed) → QA (PASS, loop-back 1 qa-cap). Downstream roles
+> received diff + raw gate output only.
+
+**Live failure (main coordinator deploy probe 2026-12-13, real
+DynamoDB):** `POST /chat/tasks` → 202, worker invoked, logs
+`chat task claim failed` + `chat task failure write failed`, queue
+drained (ack-drop), task stuck `queued`. Root cause:
+`ValidationException: Attribute name is a reserved keyword; reserved
+keyword: status` — `DynamoTaskStore` used bare `status` in
+Update/Condition expressions at claim/complete/fail. The fake-table
+seams in gates cannot validate reserved words, so every gate was
+green while live DynamoDB rejected every transition; the worker's
+claim-exception path then tried to `fail()` the task with the same
+broken expression, swallowed that failure, and ack-dropped the
+message — permanent queued limbo. The stuck probe task
+(`3b461e2c-…`) stays `queued` harmless; no data fix in scope.
+
+**Delivered:**
+- `tasks.py`: `#status` alias + `ExpressionAttributeNames={"#status":
+  "status"}` at every status-bearing site — claim (`SET #status =
+  :running…`, `#status = :queued`), complete (`SET #status =
+  :completed…`, `#status = :running AND started_at = :exp`), fail
+  (both condition branches + `SET #status = :failed…`, one names
+  dict on the shared update call).
+- `worker.py`: claim() exceptions (non-conditional `ClientError`
+  e.g. `ValidationException`, contention `RuntimeError`, schema
+  errors) now log the generic `chat task claim failed` line and
+  **bare-raise** — Lambda fails, SQS redelivers, DLQ after
+  `maxReceiveCount` 3 (S2 §15) — instead of fail-ack-drop into
+  limbo. `_fail_after_claim_error` removed. Conditional claim
+  *return* outcomes (`already_running`/`terminal`/`missing` ack
+  no-execution; `stale_running` reaps) unchanged. Pre-read `get()`
+  fault handling unchanged (out of scope, recorded). Known
+  tradeoff, accepted per frozen brief: a poison-schema task DLQs
+  instead of writing a `failed` outcome.
+- Regression pins (apps suites + root mirrors, mutmut-collected):
+  recorded-call assertions on every claim/complete/fail-queued/
+  fail-running update (`#status` in Update **and** Condition,
+  names equality, bare-status regex absent, no `SET status`);
+  worker raise contract pinned in both suites (propagates, generic
+  log only, runner 0, `fail` never called, task unchanged) beside
+  the unchanged ack pins for `already_running`/`terminal`.
+- New repo-scope guard `tests/test_dynamo_reserved_words_hardening.py`:
+  AST string-level scan of shipped sources (`apps/buyer-api/src`,
+  `apps/seller-api/src`, `packages/shared-python/src`) asserting no
+  bare whole-token reserved-word attribute in Dynamo expressions,
+  with non-vacuity assertions. Honest limitation in its docstring:
+  the fake table cannot validate reserved words; live DynamoDB
+  remains the final proof (main coordinator re-probe post-deploy).
+
+**Reserved-word audit (QA-confirmed row by row; official AWS list
+fetched 2026-12-14):**
+
+| Site | Verdict |
+|---|---|
+| `tasks.py` create `attribute_not_exists(pk/sk)` | clean (`pk`/`sk` not reserved) |
+| `tasks.py` claim/complete/fail | **was the bug** — fixed with `#status` alias |
+| `stores.py` session create `attribute_not_exists(pk)`; save `SET agent_state/history/version/updated_at`, condition `version = :oldv` | clean — `VERSION` is **not** in the official AWS reserved-word list (V-words run `VACUUM…VOID`) |
+| `traces.py` / settings store / session `get_item`/`put_item`/`scan` | no expressions |
+| `worker.py` `get_item` only | no expressions |
+| `shared_python/dynamo_ledger.py` `cap_usdc/spent_usdc/reserved_usdc/reservations/remaining_usdc` + `#tid` alias | clean (compound tokens are not whole-token reserved words) |
+| `seller_api/main.py` `get_item` (Key only) / `scan` (`ConsistentRead`, `ExclusiveStartKey`) | no expressions; `item["name"]` is a dict access, not an expression |
+
+Seller/shared code untouched (audit found no same bug there).
+
+**Gates (principal re-run, `scripts/gates/check.sh`, exit 0):**
+`PASS test (2897 passed, 20 skipped) / PASS lint / PASS complexity
+(0 at/over CRAP 10) / PASS deps (4/4) / PASS duplication (0.73% <
+0.8) / PASS mutation (survived=0 unchecked=0; 6118 killed of 6121,
+3 pre-existing timeouts in untouched signer/stores/traces)`. Frozen
+suite (QA, public interfaces): 80 passed, 20 skipped, 0 failed —
+`features/**` zero-delta; ACC-091…096 PROPOSED only, NOT written.
+Hardender manual mutants all killed: alias-removal at
+claim/complete/fail (update + condition, 7 sites), names-removal
+×3, worker raise→return-`failed`, log garble/removal,
+condition-value swap. QA black-box probes: recorded expressions
+verbatim `#status` at all 4 sites with names
+`{'#status': 'status'}` and no bare `status`; claim-raise →
+`RuntimeError` propagates, runner 0, `fail` never called, secret
+absent from logs; `already_running`/`terminal` → ack, runner 0.
+Architect PASS (no new imports, deps 4/4 KEPT; sole code note was
+the stale `handle()` docstring, fixed by cleaner loop 1).
+
+**Loops:** coder-cap 2 (step-cap cause at cap; remainder was
+verification-only, closed by principal gate invocation + guard
+mutant/revert self-check: bare-`SET status` → guard 2 failed,
+revert → 2 passed); cleaner docstring 1; qa-cap 1. No cause
+escalated; QA bounce 0.
+
+```
+goal: Plan 63 §18 live-probe loop-back — Dynamo #status alias at DynamoTaskStore claim/complete/fail + worker claim-exception raise-to-SQS + recorded-expression pins + repo-scope reserved-word guard; seller/shared audited untouched
+acceptance: live ValidationException root cause fixed at all status sites; claim faults redeliver/DLQ instead of ack-drop limbo; conditional ack paths unchanged; frozen ACC-001…086 zero-delta (features untouched, QA 80/20); ACC-091…096 PROPOSED only — NOT written
+diff: apps/buyer-api (tasks.py, worker.py, test_task_store.py, test_worker.py), tests/ mirrors (test_task_store_hardening, test_buyer_worker_hardening, new test_dynamo_reserved_words_hardening), this §19 — branch slice/dynamo-reserved-alias, NO commit/push/PR by this slice (gauntlet_main must not commit/push; MAIN coordinator owns commit/PR/merge), NO deploy
+gates: check.sh PASS test (2897 passed, 20 skipped)/lint/complexity/deps (4/4)/duplication (0.73%)/mutation (survived=0 unchecked=0; 6118 killed, 3 pre-existing timeouts), exit 0; features 80 passed/20 skipped/0 failed (QA)
+loops: coder-cap 2 (closed by principal verification), cleaner docstring 1, architect 0 (PASS; principal closed VERSION/handler/partial-batch/seller-scan items), mutation 0 (no survivors in touched lines), qa-cap 1; QA bounce 0
+pending: MAIN coordinator commit/push/PR + merge gate → main redeploys BuyerLambdaStack(+worker) and re-probes a FRESH task live (one real multi-tool turn: queued→running→completed via poll) — live DynamoDB is the final reserved-word proof; stuck probe task 3b461e2c-… stays queued (no data fix, harmless); human freeze ACC-091…096 (external)
+risks: guard is string-level only (dynamically built expressions in unscanned roots would evade it; current code style is constant expressions) · poison-schema claim faults DLQ without a failed-task outcome (accepted brief tradeoff; generic log only) · pre-read get() faults still ack task_unavailable (unchanged, out of scope) · docs/plans/68 historical table still shows bare status expressions (doc debt, outside slice scope)
+```
+

@@ -9,6 +9,7 @@ clocks. No live AWS, LLM, boto3 resource, or strands agent runs.
 import copy
 import inspect
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -182,6 +183,14 @@ class GetBoomTasks(TaskStoreWrapper):
 
 
 class ClaimBoomTasks(TaskStoreWrapper):
+    def __init__(self, inner: InMemoryTaskStore) -> None:
+        super().__init__(inner)
+        self.fail_calls = []
+
+    def fail(self, task_id, **kwargs):
+        self.fail_calls.append((task_id, kwargs))
+        return self.inner.fail(task_id, **kwargs)
+
     def claim(self, task_id, *, now_iso, stale_before_iso):
         raise RuntimeError("secret-claim-boom")
 
@@ -760,45 +769,51 @@ def test_runner_exception_after_settle_and_reserve_fails_clean():
     assert after.agent_state == before.agent_state
 
 
-def test_claim_fault_from_queued_fails_task_without_leak():
+def test_claim_fault_from_queued_raises_without_leak_or_fail(caplog):
+    caplog.at_level(logging.WARNING, logger="buyer_api.worker")
     inner = InMemoryTaskStore()
-    stack = make_stack(tasks=ClaimBoomTasks(inner))
+    tasks = ClaimBoomTasks(inner)
+    stack = make_stack(tasks=tasks)
     seeded = seed(stack)
     seeded_standing(stack, seeded)
 
-    result = stack.worker.handle(evt(seeded.task_id), None)
+    with pytest.raises(RuntimeError, match="secret-claim-boom"):
+        stack.worker.handle(evt(seeded.task_id), None)
 
-    assert result["results"] == [{"task_id": seeded.task_id, "status": "failed"}]
-    assert "secret-claim-boom" not in repr(result)
+    assert [r.getMessage() for r in caplog.records] == ["chat task claim failed"]
+    assert "secret-claim-boom" not in caplog.text
     assert stack.runner.calls == 0
+    assert tasks.fail_calls == []
     task = inner.get(seeded.task_id)
-    assert task["status"] == "failed"
-    assert task["outcome"]["blocked"] == [{"blocked": "execution_failed"}]
-    assert task["spend_total_usdc"] == pytest.approx(0.03)
-    assert stack.ledger._reservations[seeded.task_id] == {}
-    traces = all_traces(stack)
-    assert len(traces) == 1 and traces[0]["status"] == "failed"
-    assert traces[0]["spend_total_usdc"] == pytest.approx(0.03)
+    assert task["status"] == "queued"
+    assert set(stack.ledger._reservations[seeded.task_id]) == {"tu-standing"}
+    assert all_traces(stack) == []
 
 
-def test_claim_fault_from_fresh_running_uses_pre_read_token():
+def test_claim_fault_from_fresh_running_raises_without_fail(caplog):
+    caplog.at_level(logging.WARNING, logger="buyer_api.worker")
     inner = InMemoryTaskStore()
-    stack = make_stack(tasks=ClaimBoomTasks(inner))
+    tasks = ClaimBoomTasks(inner)
+    stack = make_stack(tasks=tasks)
     seeded = seed(stack)
     seeded_standing(stack, seeded)
     assert (
         inner.claim(seeded.task_id, now_iso=T0_ISO, stale_before_iso=EARLY_ISO)
         == "claimed"
     )
-    # Clock stays at T0: the pre-read running task is fresh, token = T0.
-    result = stack.worker.handle(evt(seeded.task_id), None)
-    assert result["results"] == [{"task_id": seeded.task_id, "status": "failed"}]
-    assert "secret-claim-boom" not in repr(result)
+    # Clock stays at T0: the pre-read running task is fresh.
+    with pytest.raises(RuntimeError, match="secret-claim-boom"):
+        stack.worker.handle(evt(seeded.task_id), None)
+
+    assert [r.getMessage() for r in caplog.records] == ["chat task claim failed"]
+    assert "secret-claim-boom" not in caplog.text
     assert stack.runner.calls == 0
+    assert tasks.fail_calls == []
     task = inner.get(seeded.task_id)
-    assert task["status"] == "failed"
-    assert task["spend_total_usdc"] == pytest.approx(0.03)
-    assert stack.ledger._reservations[seeded.task_id] == {}
+    assert task["status"] == "running"
+    assert task["started_at"] == T0_ISO
+    assert "tu-standing" in stack.ledger._reservations[seeded.task_id]
+    assert all_traces(stack) == []
 
 
 def test_session_missing_fails_execution_without_runner():
