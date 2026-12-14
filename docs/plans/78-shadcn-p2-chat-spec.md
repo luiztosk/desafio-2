@@ -1,556 +1,455 @@
-# 78 — shadcn Plan 72 P2 chat spec: working spec for human freeze
+# 78 — shadcn Plan 72 P2 chat spec: working spec, human-frozen with amendments
 
-> **Status: SPEC-ONLY. No code in this document. Every acceptance id
-> in §8 is PROPOSED pending human freeze — no coder writes
-> `features/**` from this document alone, and no P2 coder slice
-> starts before the §11 human decisions are answered.**
-> Role: `gauntlet_specifier`, branch `docs/shadcn-p2-spec`, base
-> `main` 2108fb9 (PR #116 merged: P1.5 React 19.3.1 live; Plan 63
-> §20/§21 S4 polling frozen and shipped; Plan 67 S5b worker emitter
-> merged). This spec executes step 1 of the gauntlet sequence
-> (specifier → human approval gate → coder) for Plan 72 phase P2.
+> **Status: SPEC-ONLY. No code in this document. Amendment loop 1,
+> 2026-12-14: the human froze this spec with overrules on Q-P2-1
+> (MessageScroller ADOPT) and Q-P2-4 (variant-owned bubble surfaces)
+> — record in §12. ACC-108…114 and ACC-116 are FROZEN-BY-HUMAN
+> 2026-12-14 as rewritten in §8. ACC-115 is rewritten to the
+> adopted Sheet/menu design and freezes on the §11.2 second
+> confirmations (F1/F2) only. No coder slice starts before its
+> ACCs are frozen; the coordinator writes
+> `features/011-shadcn-chat-surface.feature` as its own gated act.
+> Role: `gauntlet_specifier`, branch `docs/shadcn-p2-spec-adopt`,
+> base `main` 5d161ee (043ce9d PR #116 P1.5 + #118 Plan 78 Rev 1 +
+> #117 doc-sweep). Gauntlet step 1 (specifier → human approval →
+> coder) for Plan 72 phase P2, loop-back 1 consumed by the freeze
+> overrules (cause: specifier recommendations rejected by human —
+> recorded, not renegotiated).**
 > Authority: `AGENTS.md`; ADR 0005 (pinned deterministic gates are
 > the only truth; frozen human acceptance before coding; author ≠
 > reviewer; max 2 loop-backs per cause); Plan 72
 > (`docs/plans/72-shadcn-chat-research.md` — §6 P2 row, decision
-> record 2 §2.1 Q-D1/Q-D6, P0+P1 outcome incl. Sheet/DropdownMenu
-> deferral reasons and architect addendum M-1/M-2/R1); Plan 63
-> (`docs/plans/63-async-chat-turns.md` §20 S4 freeze, §21 S4
-> outcome); Plan 70 (`docs/plans/70-visual-identity-brief.md` §5
-> record 1 + §6 landing outcome; `design/identity/tokens.css`);
-> Plan 67 (`docs/plans/67-ws-streaming-research.md` §12 Q12
-> pointer+poll, §14 S5b freeze — S5c frontend WS marshaled AFTER
-> P2 by fork agreement); Plan 19 (one human approval gate at a
-> time across Agent Manager sessions).
+> record 2, P0+P1 outcome + architect addendum M-1/M-2/R1); Plan 63
+> (`docs/plans/63-async-chat-turns.md` §20 S4 freeze, §21 outcome);
+> Plan 70 (`docs/plans/70-visual-identity-brief.md` §5/§6;
+> `design/identity/tokens.css`); Plan 67
+> (`docs/plans/67-ws-streaming-research.md` §12 Q12 pointer+poll,
+> §14 S5b — S5c frontend WS marshaled AFTER P2); Plan 19 (App
+> changes in P2-3 are sequential, never parallel with P2-1/P2-2).
 
-**Verdict one-liner: P2 rebuilds the chat chrome over vendored
-`message` + `bubble` (slice P2-1) and `input-group`/`input`/
-`textarea` (slice P2-2) with authored-token surfaces preserved by
-construction; MessageScroller is REJECTED for P2 (poll transport is
-discrete — the scroller's streaming value does not apply, and its
-defaults diverge from the pinned reader-place semantics); Sheet
-wiring and DropdownMenu-for-UserWidget are REJECTED with the
-recorded blockers confirmed still binding. Zero new npm
-dependencies. The S5c WebSocket seam is reserved as a named,
-presentational-only thinking-bubble slot so the later WS slice
-touches no poll code.**
+**Verdict one-liner (as frozen): P2 standardizes the chat surface
+on shadcn-native patterns — MessageScroller owns scroll (P2-1),
+bubbles are variant-owned per the upstream AI Elements pattern
+(P2-1), composer becomes InputGroup (P2-2), and the side panel
+becomes a Sheet with state lifted above the Dialog boundary plus
+an avatar-menu launcher (P2-3, gated on §11.2). Where shadcn
+behavior differs from ours, we adapt ours — §12.**
 
-| # | Surface | Proposal (§) | New npm dep |
+| # | Surface | Frozen proposal (§) | New npm dep |
 |---|---|---|---|
-| a | MessageScroller vs hand-rolled follow-bottom | **Reject adoption in P2**; keep hand-rolled container; codify its contract as ACC-113; revisit triggers named (§2) | none (adoption would add `@shadcn/react` 0.3.1) |
-| b | Chat bubbles / thinking / composer rebuild | **Adopt**: `message` + `bubble` shells (P2-1), `input-group` graph (P2-2); `AgentMarkdown`, chips, autosize, focus, poll lifecycle byte-preserved (§3) | none |
-| c | Sheet for settings/history surface | **Reject wiring**; side panel stays mounted-hidden `aside`; vendored Sheet + probe test remain evidence (§4) | none |
-| d | DropdownMenu for UserWidget | **Reject wiring**; disclosure pattern (`aria-expanded`/`aria-controls="side-panel"`) is the correct ARIA for an inline panel toggle; vendored menu + probe remain evidence (§5) | none |
-| e | New primitives to vendor | `message`, `bubble`, `input-group`, `input`, `textarea` — exact registry snapshots in §6; evaluated-and-rejected list also in §6 | none |
+| a | MessageScroller replaces hand-rolled follow-bottom | **ADOPT** (Q-P2-1 overrule): upstream defaults standardized — `autoScroll`, `last-anchor` opening, user-turn anchoring + peek, jump button; scroll-fade replicated as one sanctioned utility (§2) | `@shadcn/react` 0.3.1 exact |
+| b | Chat bubbles / thinking rebuild | **Variant-owned** (Q-P2-4 overrule): user = `Bubble variant="muted"` end-aligned; assistant = bare `MessageContent` markdown (upstream pattern, no bubble chrome); error = `variant="destructive"`; thinking = status row (§3) | none |
+| c | Sheet for settings/history surface | **ADOPT-WITH-ADAPTATION** (§4): Sheet drawer; all panel state lifted into always-mounted owners above the Dialog (§4.2) — contingent on F1 | none (Sheet vendored P1) |
+| d | DropdownMenu for UserWidget | **ADOPT-WITH-ADAPTATION design presented** (§5): menu-as-launcher (avatar menu → Sheet sections, sign-out in menu) — contingent on F2; F1-only fallback keeps disclosure trigger (§5.3) | none (vendored P1) |
+| e | New primitives to vendor | `message`, `bubble`, `message-scroller`, `input-group`, `input`, `textarea` (§6) | `@shadcn/react` only |
 
-## 1. Verified current state (anchors re-checked 2026-12-14, base 2108fb9)
+## 1. Verified current state (anchors re-checked 2026-12-14, base 5d161ee)
+
+Unchanged from Rev 1 §1 unless noted: React 19.3.1 / `@types/react`
+19.3.4 exact (P1.5); vendored `ui/**` = button/collapsible/sheet/
+dropdown-menu (R1 byte-identical modulo `cn` import);
+`CollapsiblePanel` wired with forceMount+hidden; transcript =
+hand-rolled 48px-slack follow-bottom (`ChatPanel.tsx:137,249-301`);
+composer native textarea + imperative 160px autosize; poll
+contract frozen (Plan 63 §20 — thinking spans POST+poll, retry =
+new POST, `ChatPanel` never sees `task_status`); bridge aliases
+only (`--color-muted`→surface-card M-1, no `shadcn/tailwind.css`
+import, bridge-test pinned); frozen ACC max 090 with 091…107
+reserved (next free block ACC-108). Amendments to Rev 1 facts:
 
 | Fact | Evidence |
 |---|---|
-| React `19.3.1` + `@types/react` `19.3.4` exact-pinned (P1.5 merged); `@shadcn/react` peer `react >=19` + `@types/react >=19` is now satisfiable | `apps/web/package.json`; npm metadata fetched 2026-12-14 (§12) |
-| Vendored `ui/**` today: `button`, `collapsible`, `sheet`, `dropdown-menu` — hand-vendored from registry JSON, bodies byte-identical to upstream modulo the `cn` import (architect R1 refetch-diff) | `apps/web/src/components/ui/*.tsx` headers; Plan 72 P0+P1 outcome R1 |
-| `CollapsiblePanel` WIRED on `ui/collapsible`: `forceMount` + wrapper-owned `hidden` + explicit `aria-controls` — children stay mounted while collapsed; suite byte-unchanged | `CollapsiblePanel.tsx:51-58`; Plan 72 outcome |
-| `Sheet` / `DropdownMenu` vendored + mount-probed, **wiring deferred** with recorded reasons (Dialog unmount/portal vs mounted-hidden law; menu `aria-controls` vs pinned contract) | `ui-primitives.test.tsx:2-10` header; Plan 72 outcome "Wiring decisions per surface" |
-| Side panel: `aside#side-panel[hidden]` in `App.tsx:676-721`, children (Account incl. sole `Sair`, Settings, Invites, Traces) mounted exactly once; toggle is `UserWidget` button `aria-expanded` + `aria-controls="side-panel"`, `onToggle` exactly once per click | `App.tsx:676-721`, `UserWidget.tsx:36-54`, `App.test.tsx:364-399`, `UserWidget.test.tsx:54-84` |
-| Chat transcript: hand-rolled scroll container — `div.transcript[aria-live=polite]`, `pinnedToBottomRef` with 48px slack (`FOLLOW_BOTTOM_SLACK_PX`), reset-to-pinned on conversation switch, `scrollTop = scrollHeight` effect on `[turns, sending, id]` | `ChatPanel.tsx:137,249-301,372-377` |
-| Composer: native `textarea#chat-message` + imperative autosize capped at 160px, Enter-send / Shift+Enter-newline, focus effects on conversation switch and send-complete, plain submit button | `ChatPanel.tsx:265-331,426-447`; `styles.css:648-677` |
-| Bubble surfaces are authored-token CSS: `.bubble` padding `var(--space-sm) var(--space-md)`, radius `var(--radius-bubble)`, user `--bubble-user-surface`, assistant `--bubble-assistant-surface`, error `--danger-surface`/`--danger`, avatars `--avatar-surface` | `styles.css:440-558` (read 2026-12-14) |
-| Poll contract frozen (S4): discriminator is `task_status` only; thinking bubble spans POST+poll driven by `sending`; retry = NEW `POST /chat/tasks`; `ChatPanel` never sees `task_status` (receives `LocalTurn.response/failed/failureMessage`) | Plan 63 §20 pins 5/8, §21; `types.ts` `ChatTaskPollBody` union; `App.tsx:435-498` |
-| Token bridge: `index.css` aliases only, `--color-muted` points directly at `var(--surface-card)` (M-1), radius self-maps removed (M-2), `shadcn/tailwind.css` NOT imported (pinned by test) | `index.css:1-96`; `shadcn-bridge.test.ts` |
-| Duplication gate today: **PASS 0.66%** (193 duplicated / 29,210 lines, 140 files), tsx row 0.45% — specifier re-run 2026-12-14 (`scripts/gates/duplication.sh`, exit 0; verbatim in §10) | this session |
-| Frozen ACC registry: `features/001…010` run ACC-001…090; ACC-091…096 (Plan 63), ACC-097 (Plan 62), ACC-098…102 (Plan 68), ACC-103…107 (Plan 69) are reserved/proposed elsewhere — next free block starts **ACC-108** | `features/*.feature` grep; Plan 69 §9 numbering note |
-| Coder step cap is 25 steps (`gauntlet_coder` frontmatter) — every prior slice needed a cap loop-back at single-slice scope | `.kilo/agent/gauntlet_coder.md` |
+| `@shadcn/react` **0.3.1** (MIT, ESM): peer `react >=19` ✅ 19.3.1, `@types/react >=19` ✅ 19.3.4; exports `./message-scroller` + `./questionnaire` (deep import only the former) | npm metadata fetched 2026-12-14 (Rev 1 §12) |
+| Registry `message-scroller` styled wrapper (~110 lines): deps `cn` + `@shadcn/react`, `registryDependencies: [button]`; Viewport classes incl. `scroll-fade-b`, `data-pending-scroll:invisible`; Content `gap-8`; Item `content-visibility:auto` | registry JSON fetched 2026-12-14 |
+| Upstream defaults (API ref fetched 2026-12-14): `autoScroll=false`, `defaultScrollPosition="end"`, `scrollEdgeThreshold=8`, `scrollPreviousItemPeek=64`; Viewport `role=region` `aria-label="Messages"` `tabIndex=0`; Content `role=log` `aria-relevant=additions` | `@shadcn/react` Message Scroller docs |
+| Upstream **example pattern** (AI Elements Message page, fetched 2026-12-14): user turn = `Message align="end"` > `MessageContent` > `Bubble align="end" variant="muted"`; agent turn = `Message` > `MessageContent className="gap-2"` > bare markdown + `MessageFooter` actions. No avatars, no author header in the pattern | `ui.shadcn.com/docs/ai-elements/radix/message` |
+| `scroll-fade-b` actual CSS ships in `shadcn@4.24.1/dist/tailwind.css` (fetched this run): `@property --scroll-fade-b/--scroll-fade-mask`, `@keyframes scroll-fade-reveal-b`, `@utility scroll-fade-b` with `#000` mask stops, size default `min(12%, calc(var(--spacing)*10))`, scroll-driven `animation-timeline: scroll(self y)` + static fallback. The same file also carries dead-for-us custom variants + shimmer (`oklch(from …)`) — whole-file import stays rejected | jsdelivr `shadcn@4.24.1/dist/tailwind.css` |
+| Panel state shapes (read 2026-12-14): `SettingsPanel` 14 `useState` fields + load effect keyed `[resetEpoch]` (`SettingsPanel.tsx:56-145`); `TracePanel` `submitting/traces/panelError` + fetch effect (`TracePanel.tsx:59-111`); `AdminInvitePanel` `email/admin/submitting/message` (`AdminInvitePanel.tsx:24-27`); `AccountPanel` stateless (`AccountPanel.tsx` 28 lines) | this run |
+| Duplication baseline (specifier re-run 2026-12-14 on this branch, same code tree as Rev 1): PASS 0.66% (193/29,210), tsx 0.45% | `scripts/gates/duplication.sh` exit 0 this run |
 
-## 2. (a) MessageScroller evaluation — REJECT for P2, with evidence
+## 2. (a) MessageScroller — ADOPTED (Q-P2-1), standardized to upstream
 
-### 2.1 What the registry component is (fetched 2026-12-14)
+Human ruling (§12): adopt now; our hand-rolled guesses yield to
+upstream defaults/examples. The Rev 1 §2.4 parity config is
+superseded where it guessed (48px slack, no-anchor parity):
+adoption config below standardizes to the registry example + docs
+guidance fetched this run.
 
-`message-scroller` registry item (`new-york-v4`): styled wrapper
-(~110 lines) over the headless `@shadcn/react/message-scroller`
-parts (`Provider`/`Root`/`Viewport`/`Content`/`Item`/`Button` +
-three hooks). npm `@shadcn/react` **0.3.1** (MIT, ESM, 56 KB
-unpacked, exports `./message-scroller` + `./questionnaire`): peer
-`react >=19`, `@types/react >=19` — **satisfied** by the P1.5 pins
-(React 19.3.1 / types 19.3.4). Registry deps: `cn`,
-`@shadcn/react`; `registryDependencies: [button]` (already vendored).
+### 2.1 Adoption configuration (coder pins)
 
-Provider defaults (API reference fetched 2026-12-14):
-`autoScroll=false` (follow-live-edge must be opted into),
-`defaultScrollPosition="end"`, `scrollEdgeThreshold=8` (px from an
-edge that still counts as at-edge), `scrollPreviousItemPeek=64`.
-Viewport defaults: `role="region"`, `aria-label="Messages"`
-(English, overridable prop), `tabIndex=0`. Content defaults:
-`role="log"`, `aria-relevant="additions"`. Styled viewport classes
-include `scroll-fade-b` (a `shadcn/tailwind.css` utility — that
-file is deliberately NOT imported here, bridge test pin) and
-`data-pending-scroll:invisible` (viewport hidden until the opening
-position is applied). Items ship `content-visibility:auto`.
-
-### 2.2 Behavior delta vs the current hand-rolled container
-
-| Behavior | Current (pinned by code + ACC-113 proposal) | MessageScroller equivalent | Verdict |
-|---|---|---|---|
-| Open a conversation | Always at latest turn (bottom): pinned ref reset on switch, `scrollTop=scrollHeight` (`ChatPanel.tsx:278-291`) | `defaultScrollPosition="end"` (default) — **identical**; upstream-recommended `"last-anchor"` would open at the last user turn — a UX change | Parity available at default; `"last-anchor"` is a separate product decision, not P2 chrome |
-| Follow while sending/reading | Follows only while within 48px of bottom (`pinnedToBottomRef`); scrolling up releases; **sending a new message while scrolled up does not yank** (effect early-returns) | `autoScroll=true` follows only at live edge (threshold 8px); **new anchored turn repositions the viewport** to the anchor (+64px peek) even mid-read | **Divergent**: current send-while-reading preserves place; scroller anchor semantics move the reader. Adopting-with-anchors changes pinned reader-place; adopting-without-anchors disables the flagship behavior |
-| Reply arrival | One discrete swap (poll terminal body) → pinned ? scroll to bottom : stay | `autoScroll` follow-growth — designed for token-by-token streaming; our transports are discrete (poll body) or status-only (S5c progress frames, Plan 67 §14) | **No streaming leg exists to follow.** Plan 72 §3.2 already priced this: "most scroller value doesn't apply until/unless a real stream exists" |
-| Prepend / load earlier | None (whole history hydrates at once, `projectHistory`) | `preserveScrollOnPrepend` (default true) | Feature with no consumer |
-| Jump-to-latest affordance | None (scroll manually; follow-bottom resumes within 48px) | `MessageScrollerButton` (smooth-scrolls to end, re-engages follow) | New UI surface + pt-BR copy + ACC — specifiable, but it is a behavior addition, not polish on existing chrome |
-| Live region | `aria-live="polite"` on `.transcript` (test-pinned, `ChatPanel.test.tsx:343-347`) + thinking `role="status"` | Content `role="log"` (implicit polite, additions only); thinking row becomes a log addition | Announcement semantics change; pinned attribute test must be rewritten with justification |
-| Edge slack | 48px (`FOLLOW_BOTTOM_SLACK_PX`) | `scrollEdgeThreshold=8` default (configurable) | Configurable to 48 — parity possible |
-| Keyboard scroll | Native (transcript is a plain scrolling div) | Viewport `tabIndex=0` focusable region — arguably better | Minor gain, available only with adoption |
-
-### 2.3 Cost side
-
-- **New npm dependency** `@shadcn/react@0.3.1` exact pin (small,
-  MIT, deep-import `./message-scroller` tree-shakes the rest) +
-  vendored `message-scroller.tsx` in `ui/**` (duplication-excluded).
-- **Adaptation beyond the P1 fidelity standard**: `scroll-fade-b`
-  is inert without `shadcn/tailwind.css` (rejected import, §1) —
-  vendoring verbatim ships a dead class, stripping it breaks the
-  R1 "identical modulo cn import" standard P1 set. Either way the
-  provenance record gains a deviation.
-- **Test impact**: jsdom has no layout engine and no
-  `IntersectionObserver`/`ResizeObserver` by default; the
-  primitive's visibility/pending-scroll machinery
-  (`data-pending-scroll` hiding, edge tracking) cannot settle
-  under jsdom without observer mocks. Every `ChatPanel` render
-  test then depends on mock fidelity, and scroll geometry — the
-  whole point of the component — remains untestable in jsdom
-  either way (today's geometry is likewise untested there;
-  ACC-113 is a browser-probe scenario, §8). Net: adoption trades
-  simple untested math for mock-mediated untested machinery.
-- **Viewport-hidden risk**: `data-pending-scroll:invisible` on
-  first non-empty render — with client-hydrated transcripts
-  (Plan 69 stubs → detail fetch), the "first non-empty render"
-  repositions mid-session in ways the current reset-on-switch
-  does not. Specifying this correctly is a behavior slice of its
-  own.
-
-### 2.4 Verdict and revisit triggers
-
-**REJECT MessageScroller adoption in P2.** The eligibility blocker
-(P1.5) is gone, but eligibility is not a mandate: with a discrete
-poll transport there is no stream to follow, no prepend to
-preserve, and no jump-to-latest surface specified; the parity
-configuration (no anchors, `autoScroll`, threshold 48, stripped
-fade class, observer mocks) keeps the dep cost and drops the
-flagship semantics — the worst cell of the matrix. The hand-rolled
-container's contract is instead **frozen as ACC-113** (§8) so any
-future adoption must meet a parity bar, and the P2-1 rebuild keeps
-the transcript container a single authored wrapper (`ChatPanel`
-owns `transcriptRef` + follow logic) so a later scroller slice is
-a drop-in replacement of one boundary, not a rewrite.
-
-Revisit triggers (any one re-opens evaluation in its own spec):
-(1) a token-streaming transport for assistant text lands (not S5c
-status frames — streamed *answer text*); (2) history pagination /
-load-earlier is specified; (3) a jump-to-latest affordance is
-specified as product behavior; (4) transcript scale makes
-`content-visibility` perf measurable in this app.
-
-If the human overrules and adopts anyway, the freeze must pin:
-`defaultScrollPosition="end"`, `autoScroll`, no `scrollAnchor`
-rows (parity mode), `scrollEdgeThreshold=48`, pt-BR viewport
-`aria-label` + button children, `scroll-fade-b` stripped with
-provenance deviation recorded, observer mocks in the test setup,
-and ACC-113 rewritten to scroller semantics — all as a separate
-slice after P2-1/P2-2, never bundled into the chrome rebuild.
-
-## 3. (b) Chat surface rebuild over vendored primitives (executable detail)
-
-### 3.1 DOM mapping (current → P2, per element)
-
-Styling authority follows the established P1 mechanic
-(`index.css` header law): Tailwind v4 utilities emit into cascade
-layers; authored `styles.css` is unlayered and wins where specific.
-P2 therefore keeps every authored class name below (test pins in
-§3.4 query them) and uses the vendored shells for structure,
-alignment, and `data-slot` semantics — visual parity by
-construction, screenshot-verified (§9).
-
-| Current (`ChatPanel.tsx`) | P2 replacement | Notes |
+| Knob | Frozen value | Source |
 |---|---|---|
-| `li.turn` (authored) | **unchanged** `li.turn` | List semantics (`ol.bubble-list`) preserved exactly |
-| user `article.bubble-row-user[aria-label=Você]` + `span.avatar` + `div.bubble.bubble-user` + meta + `p.bubble-text` | `Message align="end"` (div, `data-slot=message`) carrying `className="bubble-row bubble-row-user"`, `aria-label="Você"`; `MessageAvatar className="avatar"` with the `V` letter; `Bubble variant="ghost" align="end" className="bubble bubble-user"`; `BubbleContent` as the inner content box; meta + `p.bubble-text` children **unchanged** | `Message` is a `div` (primitive hardcodes the tag) — the pin queries `[aria-label="Você"]`, tag-agnostic. `ghost` variant makes `BubbleContent` transparent/padding-less so the authored `.bubble` surface (padding `16px 24px`, radius, `--bubble-user-surface`, tail radius) shows through — see §3.2 |
-| `AssistantBubble` (authored shell: article + avatar `A` + bubble div + meta `Agente`) | Same shell rebuilt on `Message align="start"` + `MessageAvatar className="avatar"` + `Bubble variant="ghost" className="bubble bubble-assistant"` + `BubbleContent`; `TurnOutcomeView` child **byte-unchanged** | One shared shell function (existing `AssistantBubble` precedent) parameterized by align/variant — no copy-pasted user/assistant branches (duplication discipline, §10) |
-| error bubble (`bubble bubble-assistant bubble-error` + `p.error-text` + plain retry `<button>`) | Same shell with `bubble-error` class retained on `Bubble`; retry becomes `ui/button` `variant="secondary"` keeping `className="retry-button"`, `type="button"`, `disabled={sending}`, `onClick={onRetry(turn.id)}` | `Button` is already vendored/wired elsewhere (P1); copy `Tentar novamente` unchanged |
-| thinking bubble (`bubble-thinking`, `role="status"`, `aria-label="Pensando…"`, sr-only text + 3 dots) | Same shell, `showAuthor={false}` parity; `BubbleContent` carries `bubble-thinking` class + `role`/`aria-label` props; dots markup **unchanged**; **new optional `thinkingStatusText` seam** (§3.5) | `sending`-driven only; see poll-state mapping §3.3 |
-| welcome bubble + `ul.suggestion-chips` (empty state) | **unchanged authored markup** | No `suggestion` registry item exists (fetched 404, §12); three static chips do not justify a pattern vendor (§6) |
-| conversation nav (`Nova conversa` already `ui/button`) | **unchanged** | P1 wiring stands |
-| composer `form.composer` > label + native `textarea#chat-message` + plain send button | P2-2 (§3.6): `InputGroup` graph inside the same form | Separate slice |
+| `autoScroll` | `true` (deliberate enable) | Docs "Following the Live Edge": follow only while at live edge; wheel/touch/keyboard/jump release; `scrollToEnd`/Button re-engages. Our poll outcome arrival is a live-edge append |
+| `defaultScrollPosition` | `"last-anchor"` | Docs "Opening Saved Threads" recommended default: opens at last meaningful turn, not absolute bottom. Plan 69 histories are saved threads. Falls back to `"end"` when no anchor/fits |
+| `scrollAnchor` rows | every **turn item** (each turn item begins with the user message) | Registry Usage: `scrollAnchor={message.role === "user"}` — our turn unit anchors identically |
+| `scrollPreviousItemPeek` | upstream default **64** (unset) | Docs default kept — no local guess |
+| `scrollEdgeThreshold` | upstream default **8** (unset) | Supersedes Rev 1 parity 48 (§12) |
+| `preserveScrollOnPrepend` | upstream default `true` (unset) | Kept for future history pagination |
+| Provider identity | keyed remount per conversation (`key={activeConversation.id}` on the Provider wrapper) | `defaultScrollPosition` applies once on first non-empty render **per mount** — remount per switch makes last-anchor apply per conversation |
+| Viewport `aria-label` | `"Mensagens"` (pt-BR override of upstream `"Messages"`) | User-facing copy exception (AGENTS.md); structure unchanged |
+| Content `aria-busy` | `{sending}` | Docs: pass while a turn is in flight so the log announces the completed row, not the pending swap |
+| Jump button | vendored `MessageScrollerButton` (direction `end`, upstream icon structure, sr-only children `"Ir para o fim"`) | Registry example includes it ("Scroll to end"); inert at edge natively |
 
-### 3.2 Bubble variant ruling (surfaces stay token-authored)
+Structure (registry Usage shape): `MessageScrollerProvider` >
+`MessageScroller` > `MessageScrollerViewport` >
+`MessageScrollerContent` > one `MessageScrollerItem` per turn
+(`messageId={turn.id}`, `scrollAnchor`), turn content = user
+Message + assistant Message (§3.1) inside the single item;
+welcome empty-state = one non-anchor Item (no `messageId`) while
+`turns` is empty. Thinking/error/outcome are states **inside**
+the turn item's assistant slot — item identity (key =
+`turn.id`, as today) stable across pending→terminal.
 
-Upstream `bubble` variants paint `BubbleContent` directly:
-`default` = `bg-primary` (solid `--accent-brand` `#0052ff` — the
-Plan 70 Q1 graphic-only blue would become the largest fill on
-screen; **rejected for user bubbles**), `secondary`/`muted` =
-card surfaces (dimmer than the current user `--bubble-user-surface`
-alpha step), `tinted` = relative-`oklch(from …)` utilities
-(stripped at vendoring, §6), `destructive` ≈ but not equal to the
-current `--danger-surface`/`--danger` pair. **Ruling: every P2
-bubble uses `variant="ghost"`** (content transparent, no padding,
-no radius of its own) with the authored `.bubble*` classes owning
-surface/padding/radius/border/tail — pixel parity by construction.
-The vendored shell still earns its place: `Message` alignment
-(`group/message` + `data-[align=end]:flex-row-reverse`), `Bubble`
-`max-w`/self-end bookkeeping, `BubbleContent` focus-visible
-treatment for interactive children (retry button, markdown links),
-and one consistent DOM shape for S5c/future patterns. A
-variant-owned-surface redesign (deleting `.bubble*` rules) is a
-visual-change slice requiring its own screenshot gate — offered as
-human decision Q-P2-4, **not** the P2 recommendation.
+Deleted by adoption: `FOLLOW_BOTTOM_SLACK_PX`, `pinnedToBottomRef`,
+`transcriptRef` scroll effects (ChatPanel no longer owns scroll),
+`.transcript` overflow/max-height rules (viewport is vendored;
+card chrome — border/radius/background/padding — stays on the
+outer wrapper div per scroll-fade docs guidance: "put the
+background and border on a wrapper and `scroll-fade` on the inner
+scroller"). Spacing standardizes to vendored Content `gap-8`
+(deletes `.bubble-list` 14px gap rules).
 
-### 3.3 Poll-state → UI mapping (the S4 contract, restated for the rebuild)
+### 2.2 scroll-fade handling — sanctioned minimal adaptation
 
-`ChatPanel` consumes only `LocalTurn` (`response`, `failed`,
-`failureMessage`) + global `sending` — it never sees `task_status`.
-The rebuild preserves this mapping **exactly** (Plan 63 §20 pin 5):
+`scroll-fade-b` ships only via `shadcn/tailwind.css`. Whole-file
+import stays **rejected** (dead custom variants, shimmer
+`oklch(from …)` literals, `#000` hexes — breaks zero-raw pins,
+Plan 72 §5.3). Sanctioned adaptation: replicate **only** the
+bottom-edge utility into `apps/web/src/index.css` from the fetched
+`shadcn@4.24.1/dist/tailwind.css` source — `@property
+--scroll-fade-b`, `@property --scroll-fade-mask`, `@keyframes
+scroll-fade-reveal-b`, `@utility scroll-fade-b` — with the single
+substitution **`#000` → `black`** (mask keyword, luminance-
+identical, zero-hex law intact; `transparent` is already a
+keyword upstream). Bridge test: the no-`shadcn/tailwind.css`-import
+pin **stays**; add pins: `scroll-fade-b` utility present in
+`index.css`, zero `#hex`/`oklch(` still holds. Coder evidence:
+dist-CSS grep finds `scroll-fade-reveal-b` keyframes + mask
+(Plan 72 dist-verified precedent) — if Tailwind tree-shakes the
+`@theme inline` keyframes, hoist them top-level (same values).
 
-| Backend/App state | UI (unchanged by P2) |
-|---|---|
-| Send: pending turn appended (or reset on retry), `sending=true` | User bubble appears immediately; thinking bubble visible; composer + chips disabled |
-| POST 202 / poll `queued` / poll `running` (non-terminal, ids-only bodies) | Thinking bubble persists (same element across polls — no flicker, no per-status text in P2) |
-| Poll transient error (`ApiError(0)` network / 500 store fault) | **No UI change** — still thinking; next backoff tick continues |
-| Poll `completed` (`task_status:"completed"`) | Thinking replaced by outcome bubble: `TurnOutcomeView` verbatim (safe markdown, clarification callout, verbatim commit chips incl. `sem cupom` fallback, blocked rows, cancelled badge) |
-| Poll `failed` / 404 / other-terminal / cap | Error bubble; copy precedence `failureMessage ?? "Não foi possível enviar…"` with the three frozen S4 pt-BR strings (§20/§21) |
-| Poll 401 | Loop stops, session-expired sign-in; turn left pending (no bubble change in P2 scope) |
-| Retry click | `onRetry(turn.id)` → App `performTurn` → **new POST** (new task; copy never promises resume) |
+### 2.3 Test impact (accepted, specified)
 
-Frozen for P2: `apiClient.ts` create/poll functions, `lib/chatPolling.ts`,
-the `types.ts` poll union, and `App.tsx` `performTurn` are **zero-diff**
-(§7) — P2-1/P2-2 touch `ChatPanel.tsx`, `styles.css`, `ui/**`,
-`index.css` only if a bridge gap is proven (none expected, §6), and
-tests. `ChatPanelProps` shape is unchanged (the §3.5 seam is
-optional-prop-only and unwired in P2).
+jsdom lacks layout + `IntersectionObserver`/`ResizeObserver`:
+P2-1 adds observer stubs to the ChatPanel test setup (coder-owned,
+scoped to that suite's setup) and pins DOM/attribute behavior
+(`role=log`, `data-slot`, item counts) via attribute queries —
+visibility-dependent `getByRole` on the viewport region is
+avoided where `data-pending-scroll:invisible` could hide it under
+jsdom (existing class-pin style). Scroll *geometry* (last-anchor
+landing, live-edge follow, jump button) is verified by QA browser
+probe (ACC-113, §9) — never claimed from jsdom.
 
-### 3.4 Test pins that must survive (or change only with written justification)
+## 3. (b) Chat surface rebuild — variant-owned (Q-P2-4)
 
-Existing suites are the acceptance harness for the rebuild;
-each pin below was verified in-tree 2026-12-14. A pin may change
-only where the DOM legitimately changed, with the justification
-recorded in the coder handoff (Plan 63 §20 pin-10 discipline) —
-behavioral assertions (text, roles, labels, handlers, disabled
-states) may never weaken.
+Standardization target = upstream AI Elements Message pattern
+(fetched this run, §1): the person's text is a muted Bubble
+end-aligned; the agent's reply is bare markdown in
+`MessageContent` with actions in `MessageFooter`. We adapt ours
+to it: turn avatars and author-meta rows (our guesses) are
+dropped; variant surfaces consume the existing token bridge.
 
-- Plain-text user bubble: literal `<script>` payload renders as
-  text, no `script` element (`ChatPanel.test.tsx:81-90`)
-- Timestamp `<time dateTime>` iff `createdAt` present (`:92-107`)
-- Safe assistant markdown: `strong`, list, link `target=_blank`
-  `rel="noopener noreferrer"`, raw HTML dropped, `javascript:` href
-  blocked (`:109-164`) — the Plan 54 §3.2 law, through
-  `AgentMarkdown` inside the new shell
-- Commit chips verbatim ×2 incl. coupon + `sem cupom` (`:166-196`);
-  clarification callout + label (`:198-219`); blocked verbatim incl.
-  unknown-shape keys (`:221-263`); cancelled badge (`:265-272`)
-- Thinking bubble only while `sending`: `.bubble-thinking` +
-  `[role="status"]` + `Pensando…` (`:274-285`)
-- Suggestion chips: click → `onSend(prompt)` exactly once; disabled
-  while sending (`:287-300`)
-- Error bubble + retry → `onRetry("turn-1")`; `failureMessage`
-  precedence over default copy (`:302-334`)
-- Transcript `aria-live="polite"` (`.transcript` element **kept** —
-  scroller rejected, so this pin survives byte-unchanged), bubble
-  `aria-label`s `Você`/`Agente`, conversation-note copy (`:336-353`)
-- `Nova conversa` exactly-one button, primary classes,
-  `type="button"` (`:358-413`); conversation item labels/classes
-- `projectHistory` pairing suite (`:426-512`) — untouched (no
-  state-shape change in P2)
+### 3.1 Element mapping (current → frozen P2)
 
-### 3.5 S5c WebSocket seam (reserved, not built)
-
-Per fork agreement S5c (frontend WS consumption) is marshaled
-**after** P2 (Plan 67 §12 Q12: terminal outcome stays
-pointer+poll; §14: progress frames carry tool-status text only).
-P2 leaves exactly one clean seam, presentational only:
-
-- The thinking-bubble branch of the assistant shell accepts an
-  optional `thinkingStatusText?: string` (ChatPanel-internal
-  component prop; `ChatPanelProps` gains the same optional prop,
-  **never passed by App in P2**). When `undefined` (all of P2),
-  rendering is byte-identical to today (sr-only `Pensando…` + dots).
-  When S5c passes text, the sr-only label is replaced by the
-  visible status line and dots are dropped — the Plan 67 §12/S5c
-  sketch ("status text replaces static dots" inside the existing
-  thinking bubble) with zero structural change.
-- S5c's later touch list is thereby bounded to: `App.tsx` (WS
-  subscription beside the poll, same cancel-ref discipline),
-  the `thinkingStatusText` wiring, and its own tests. The poll
-  path (`chatPolling.ts`, `apiClient` get/poll, `performTurn`
-  outcome handling) stays untouched by S5c exactly as by P2 —
-  progress frames **never** render outcome content; terminal
-  frames only trigger the existing poll fetch (Q12).
-
-### 3.6 Composer (slice P2-2 detail)
-
-Vendor the complete registry graph `input-group` →
-(`button` already vendored, `input`, `textarea`) — no partial
-graphs (§6). Composition inside the existing
-`<form className="composer" onSubmit>`:
-
-- `<label htmlFor="chat-message" className="composer-label">Mensagem</label>`
-  — unchanged sibling (a11y pin: label association survives).
-- `InputGroup` (role=group) containing:
-  - `InputGroupTextarea` with `id="chat-message"`, `rows={3}`,
-    `value`/`onChange`/`onKeyDown`/`disabled` **unchanged**,
-    `ref` → the same `inputRef`, and className overrides
-    `field-sizing-fixed composer-input` — `field-sizing-fixed`
-    (twMerge-resolved over ui/Textarea's `field-sizing-content`)
-    keeps the imperative autosize effect authoritative (160px cap,
-    `ChatPanel.tsx:265-273` logic byte-preserved); `composer-input`
-    authored class keeps min/max-height, padding, border, surface.
-  - `InputGroupAddon align="block-end"` containing
-    `InputGroupButton type="submit" variant="outline" size="sm"
-    className="send-button"` with text `Enviar`,
-    `disabled={sending || draft.trim() === ""}` unchanged.
-    (`type="submit"` is explicit — the vendored default is
-    `button`; Enter-to-send still flows through the textarea
-    keydown handler, unchanged.)
-- `.composer` layout CSS updates in `styles.css` only (form becomes
-  label-row + full-width group); `InputGroup`'s group focus ring
-  (`has-[[data-slot=input-group-control]:focus-visible]`) replaces
-  the bare textarea focus treatment — screenshot-judged (§9).
-- Known upstream quirk, accepted not patched: `InputGroupAddon`'s
-  click-to-focus handler queries `querySelector("input")`, which
-  does not match a textarea — clicking the addon away from the
-  button is a no-op; clicking the textarea focuses natively.
-  Vendored logic stays pristine (provenance fidelity, §6).
-- `data-disabled` plumbing on `InputGroup` is styling-only; the
-  coder may set it from `sending` or omit — behavior is pinned by
-  the textarea/button `disabled` props either way.
-
-Out of P2-2: attachments, mic/send-icon buttons, character counts,
-`PromptInput` extras — no such surfaces exist; inventing none.
-
-## 4. (c) Sheet wiring adjudication — REJECT (blocker confirmed binding)
-
-Recorded P1 blocker (Plan 72 outcome): Radix Dialog (Sheet)
-unmounts content on close and renders via portal overlay — breaks
-the side panel's mounted-while-hidden dirty-state law and the
-desktop inline layout, both pinned by `App.test.tsx`.
-
-Re-verified 2026-12-14: the law is unchanged and load-bearing —
-`aside#side-panel[hidden]` mounts Account/Settings/Invites/Traces
-exactly once (`App.tsx:676-721`); `SettingsPanel` dirty state
-survives panel hide/collapse (its suite + `CollapsiblePanel`
-forceMount precedent); the sole `Sair` lives inside the panel
-(`App.test.tsx:364-399`); desktop layout is an inline flex sibling,
-mobile is a CSS fixed overlay (Plan 72 §1; `styles.css` media
-block). A Sheet swap would: unmount dirty forms on close (data
-loss), move the panel into a portal (every `side-panel` pin
-breaks), force modal overlay semantics on desktop (chat becomes
-inert while settings are open — a product change nobody asked
-for), and trap focus into settings on open. The `forceMount`
-escape hatch that saved `Collapsible` does not rescue Dialog:
-keeping content mounted in a portal still yields fixed-overlay
-positioning, modal scroll-lock/focus-trap behavior, and
-desktop-inline loss — fighting all three means overriding the
-primitive's reason to exist.
-
-| Option | Disposition |
-|---|---|
-| Sheet replaces `aside#side-panel` (desktop + mobile) | **Reject** — breaks mounted-hidden + desktop-inline laws above |
-| Sheet only on mobile, aside on desktop (two mounts) | **Reject** — duplicates every panel (two `SettingsPanel` instances, duplicate ids, split dirty state); violates mount-once |
-| Keep aside; Sheet for a future genuinely modal, stateless, fresh-mount surface (e.g. a future confirm dialog) | **Acceptable future use** — not P2; no such surface is specified today |
-| `forceMount` + modal=false inline hacks | **Reject** — fragile a11y, fights vendored classes, still portal-fixed |
-
-**Disposition: no Sheet wiring in P2.** `ui/sheet.tsx` stays
-vendored with its mount probe (`ui-primitives.test.tsx`) as
-evidence-backed readiness for a future modal surface. Settings and
-history surfaces are unchanged: settings remain the mounted-hidden
-panel; conversation history remains the in-chat nav list (no
-history drawer exists or is specified).
-
-## 5. (d) DropdownMenu for UserWidget adjudication — REJECT (disclosure is correct ARIA)
-
-Recorded P1 blocker: Radix menu trigger's `aria-controls` points
-at the menu content id only when open (omitted when closed),
-conflicting with the pinned `aria-controls="side-panel"`.
-
-Re-verified 2026-12-14: the conflict is not cosmetic, it is
-semantic. `UserWidget` is a **disclosure toggle for a region**
-(`button[aria-expanded][aria-controls=side-panel]` →
-`aside#side-panel`), which is the correct APG pattern for what
-this button does. A Radix `DropdownMenu` models something else:
-`aria-haspopup="menu"`, `role="menu"` content in a portal,
-`menuitem` children, focus moved into the menu on open,
-Escape/outside-click auto-close, typeahead. The side panel
-contains forms and panels (settings inputs, invite form, traces,
-sign-out) — none of which are menuitems; wrapping them in
-`role="menu"` is an ARIA violation, menu focus management would
-yank focus out of the composer on every toggle, and
-outside-click-close would silently change the toggle-only
-behavior pinned in `App.test.tsx:386-399`. The `CollapsiblePanel`
-precedent (wrapper-forced `aria-controls` on the trigger) does
-not transfer: there, Radix's controlled element **is** the body
-being disclosed; here the menu content and the disclosed panel
-would be two different elements sharing one attribute — assistive
-tech would announce the wrong relationship. Forcing
-`aria-controls="side-panel"` onto a menu trigger whose menu
-lives in a portal lies to AT in both states.
-
-| Option | Disposition |
-|---|---|
-| `DropdownMenu` trigger replaces UserWidget button; panel inside menu content | **Reject** — wrong pattern, breaks `aria-controls`/`onToggle`-once pins, focus theft, invalid menu semantics for forms |
-| DropdownMenu with forced `aria-controls="side-panel"` | **Reject** — announced relationship is false (§5 text) |
-| Keep plain disclosure button (restyle via `ui/button` only if a future slice wants it, semantics untouched) | **Accept (status quo)** — P2 does not touch UserWidget at all |
-| Future genuine menu surface (e.g. per-conversation actions) | Vendored menu is ready; spec its own slice when the surface exists |
-
-**Disposition: no DropdownMenu wiring in P2.** `ui/dropdown-menu.tsx`
-+ probe stay as-is. The sole-`Sair`-inside-panel law is additionally
-protected by this rejection (menu redesigns commonly relocate
-sign-out into the menu — that would break the pinned law).
-
-## 6. (e) New primitives to vendor — exact snapshots and duplication impact
-
-Registry items carry no npm version; pinning = style + URL +
-CLI version + fetch date (Plan 72 §5.2.4), re-verified by the coder
-at slice start and recorded in each file's provenance header
-(item, registry URL, "hand-vendored from registry JSON (shadcn CLI
-4.24.1 pinned devDependency)", fetch date, registryDependencies).
-Style frozen: `new-york-v4` (Radix flavor, `components.json`
-unchanged). Fetch date for the snapshots below: **2026-12-14**
-(specifier session). Adaptation standard (P1 R1): bodies identical
-to upstream modulo (A) `cn` import `from "cn"` → `from "@/lib/utils"`,
-(B) registry-internal imports `@/registry/new-york-v4/ui/*` →
-`@/components/ui/*`, and the single documented deviation in
-`bubble` (C). Any further deviation is a review finding.
-
-| Item | Registry URL (style `new-york-v4`) | npm deps / registryDeps | File → `components/ui/` | Est. lines | Adaptations |
-|---|---|---|---|---|---|
-| `message` | `https://ui.shadcn.com/r/styles/new-york-v4/message.json` | `cn` / none listed | `message.tsx` | ~55 | (A) |
-| `bubble` | `https://ui.shadcn.com/r/styles/new-york-v4/bubble.json` | `cn`, `radix-ui` (Slot), `class-variance-authority` / none listed | `bubble.tsx` | ~130 | (A) + **(C) strip the `tinted` variant** (relative-`oklch(from var(--primary)…)` classes; unused in P2; keeps the zero-raw-value bridge posture — the class strings contain no hex but are `oklch(` literals by the letter of the grep law; stripping a dead variant is recorded here as the one sanctioned body deviation) |
-| `input-group` | `https://ui.shadcn.com/r/styles/new-york-v4/input-group.json` | `cn`, `class-variance-authority` / **`button`, `input`, `textarea`** | `input-group.tsx` | ~180 | (A)(B) |
-| `input` | `https://ui.shadcn.com/r/styles/new-york-v4/input.json` | `cn` / none listed | `input.tsx` | ~25 | (A) — graph-required by `input-group`; `InputGroupInput` unused by P2 composer (complete-graph vendoring over partial-graph edits) |
-| `textarea` | `https://ui.shadcn.com/r/styles/new-york-v4/textarea.json` | `cn` / none listed | `textarea.tsx` | ~20 | (A) |
-
-**New npm dependencies: none.** `radix-ui` 1.8.4,
-`class-variance-authority` 0.7.1, `clsx` 2.1.1, `tailwind-merge`
-3.7.3, `lucide-react` 1.91.0 are already exact-pinned. (If Q-P2-1
-is overruled toward adoption: `+ @shadcn/react` **0.3.1** exact —
-peer `react >=19` ✅ 19.3.1, `@types/react >=19` ✅ 19.3.4 — plus
-vendored `message-scroller.tsx` ~110 lines, registryDeps `[button]`.)
-
-**Duplication-gate impact estimate:** vendored files land under
-`components/ui/**`, already excluded by the path-narrow jscpd
-ignore (threshold/min-tokens unchanged) → **zero gated lines**
-from vendoring itself (~410 lines excluded). Gated exposure is
-authored wrappers only: net `ChatPanel.tsx` delta estimated
-+90…140 lines (shell parameterization replaces two hand-rolled
-shells; composer swaps native elements for composed ones) written
-as single-shell parameterization, not per-branch copies — at
-`--min-tokens 50`, sub-50-token shell snippets do not register as
-clones. Baseline today (specifier re-run, §1/§10): 0.66% total,
-tsx row 0.45% → ≈40 duplicated lines of headroom to the 0.8%
-total gate. The cleaner loop exists for exactly this margin
-(Plan 15, counted per cause); widening the exclusion is forbidden
-(Plan 72 §5.1 rule 2). `shadcn-bridge.test.ts` UI_ITEMS list must
-be extended with the five new items (coder test change, justified
-by the vendoring itself) — its RAW_HEX check passes post-strip;
-its `fetch(`/`Authorization` prohibitions apply unchanged.
-
-**Evaluated, not vendored in P2:** `scroll-area` (Radix viewport
-ref is internal — the follow-bottom logic needs the scroller
-element; custom thumb buys nothing over the styled native
-scrollbar, and ScrollArea is observer-managed under jsdom like
-§2.3), `suggestion` (no such registry item — 404 fetched; chips
-stay authored), `skeleton`/`spinner` (thinking dots are
-tokenized motion already), `badge` (`.status-badge` authored;
-no new surface), `avatar` (initial-letter `.avatar` authored;
-`MessageAvatar` covers chat avatars), `separator`/`label` (no new
-surface), `dialog` (Sheet covers the modal case if ever needed).
-
-## 7. Laws preserved (binding on both coder slices)
-
-1. **Mounted-hidden dirty-state law.** `aside#side-panel[hidden]`
-   children mounted exactly once; `CollapsiblePanel` bodies
-   `forceMount` + `hidden`. P2 touches neither (§4) — existing
-   pins (`App.test.tsx:364-399`, `CollapsiblePanel.test.tsx`)
-   must pass byte-unchanged.
-2. **Sole sign-out.** The only `Sair` button stays inside
-   `#side-panel` (`AccountPanel`); no sign-out affordance in
-   header, chat chrome, or any menu (§5).
-3. **Auth choke-points byte-frozen.** Zero diff required on:
-   `apps/web/src/apiClient.ts`, `lib/auth.ts`, `lib/auth-steps.ts`,
-   `lib/id-token.ts`, `lib/app-config.ts`,
-   `components/AuthScreen.tsx` (sha256 prefixes at spec time, in
-   that order: `a1c2459c`, `8913ffac`, `74884c83`, `425da128`,
-   `ec4eb639`, `7c4dfe87` — coder evidence = empty `git diff` on
-   those paths). Additionally
-   frozen **for P2**: `lib/chatPolling.ts`, the `types.ts` poll
-   union, `App.tsx` poll lifecycle. No `fetch(`/`Authorization`/
-   token strings under `components/ui/**` (bridge test).
-   Data flows only through existing App callbacks
-   (`onSend`/`onRetry`/`onSelectConversation`).
-4. **Token bridge zero raw values.** Raw hex/`oklch(` only in
-   `design/identity/tokens.css`; `index.css` aliases `var()` only;
-   `ui/**` utilities only (bubble `tinted` stripped, §6). No new
-   bridge vars expected: `bubble`/`message`/`input-group` consume
-   existing `--color-*` aliases (`--secondary`, `--muted`→surface,
-   `--input`, `--ring`, radius ladder via `--radius-xl`→card).
-   `--proof` gold keeps proof-only semantics (commit-chip border
-   stays `var(--proof)` in `styles.css`); `--accent-brand` blue
-   never becomes text or a bubble fill (§3.2).
-5. **Markdown law (Plan 54 §3.2).** User text plain React children
-   (never parsed); assistant text only via `AgentMarkdown`
-   (react-markdown, no `rehype-raw`, default `urlTransform`); no
-   Streamdown, no assistant-ui markdown. `TurnOutcomeView` +
-   `OutcomeEntries` render commits/blocked **verbatim** (ADR 0001:
-   no client-side spend computation) — byte-untouched files.
-6. **Poll contract (Plan 63 §20).** `task_status` is the only
-   discriminator; non-terminal = thinking; transient poll errors
-   never fail the turn; retry = new POST; memory-only (nothing
-   persisted). P2 changes none of it (§3.3).
-7. **Gate discipline.** Exact pins; `components.json` frozen
-   values unchanged; duplication threshold 0.8 / min-tokens 50
-   unchanged; web truth = vitest + typecheck + build + bundle
-   secret grep NONE (Plan 72 §5.5 evidence shape).
-
-## 8. Frozen-acceptance DELTAS — PROPOSED (requires human freeze)
-
-**No `.feature` file is written by this spec.** Numbering: frozen
-max is ACC-090 (`features/010-budget-degradation.feature`);
-ACC-091…107 are reserved/proposed by Plans 63/62/68/69 (§1). This
-spec proposes **ACC-108…116** (9 scenarios) in candidate file
-`features/011-shadcn-chat-surface.feature` (name proposed; human
-may renumber at freeze). Scenarios are UI-observable; implementation
-harness is the existing vitest/jsdom suites (§3.4 pins) plus QA
-browser probes for the one layout-dependent scenario (ACC-113) —
-jsdom cannot assert scroll geometry, and the spec does not pretend
-otherwise. Frozen ACC-001…090 stay zero-delta unless the human
-freeze explicitly binds otherwise.
-
-| Proposed id | Scenario (observable UI) | Slice |
+| Current | P2 (upstream pattern) | Notes |
 |---|---|---|
-| ACC-108 | User message renders as plain text (markup escaped, no markdown) in an end-aligned bubble authored "Você" | P2-1 |
-| ACC-109 | Assistant reply renders safe markdown + verbatim commit chips (incl. `sem cupom`), blocked rows, clarification callout | P2-1 |
-| ACC-110 | While the async task is non-terminal, thinking indicator (`Pensando…`, `role="status"`) shows; composer and suggestion chips disabled | P2-1 |
-| ACC-111 | On task completion the thinking indicator is replaced by the outcome bubble with its commits visible | P2-1 |
-| ACC-112 | On terminal failure the error bubble shows the frozen copy with a retry button; activating retry re-enters the pending/thinking state with a single user bubble | P2-1 |
-| ACC-113 | Reader place: opening a conversation shows its latest turn; sending while at the bottom keeps the latest visible; after scrolling up, a newly completed reply does not move the viewport | P2-1 (pins rejected-scroller parity) |
-| ACC-114 | Transcript is a polite live region; new assistant bubbles are announced; thinking remains a status announcement | P2-1 |
-| ACC-115 | Side-panel laws unchanged: closed panel children stay mounted (settings draft survives toggle), toggle `aria-expanded`/`aria-controls="side-panel"`, sole `Sair` inside the panel | regression pin (both slices) |
-| ACC-116 | Composer: Enter sends, Shift+Enter inserts newline, autosize capped, send disabled when empty/while sending, suggestion chip sends through the same path | P2-2 |
+| user `article.bubble-row-user` + avatar + `.bubble.bubble-user` + meta | `Message align="end"` (`aria-label="Você"` kept) > `MessageContent` > `Bubble align="end" variant="muted"` > `BubbleContent` > `p.bubble-text` (plain text child unchanged) | `muted` = upstream example's user variant verbatim. `.bubble-text` slimmed to `white-space:pre-wrap; margin:0` (size/leading now inherited `text-sm`/`leading-relaxed` from BubbleContent) |
+| assistant `AssistantBubble` shell + avatar + `.bubble.bubble-assistant` | `Message` (`aria-label="Agente"`) > `MessageContent className="gap-2"` > `TurnOutcomeView` **bare** (markdown + clarification + chips + blocked, file byte-untouched) | `.bubble-markdown` font-size/line-height overrides deleted in `styles.css` (text inherits `text-sm`); structural markdown styles (lists/code/links/tables) retained |
+| error bubble `.bubble-error` + plain retry button | `Message` > `MessageContent` > `Bubble variant="destructive"` > `BubbleContent` > error copy; `MessageFooter` > `ui/button variant="secondary"` text `Tentar novamente` (upstream actions live in footer) | Copy + `onRetry(turn.id)` + disabled semantics unchanged; `.retry-button`/`.bubble-error` CSS retired |
+| thinking `.bubble-thinking` bubble | `Message` > `MessageContent` > `div.thinking-status[role="status"][aria-label="Pensando…"]` > sr-only text (or S5c text, §3.5) + dots | `.bubble-thinking` class retired → `thinking-status` (dots/motion-token styles retained); test pin repointed (§3.4) |
+| author/timestamp meta row (`.bubble-meta`) | author row dropped; `<time dateTime>` (iff `createdAt`) rendered in `MessageFooter` as muted `text-xs` | Timestamp pin preserved; author identity carried by alignment + `aria-label` (upstream pattern) |
+| turn avatars (`.avatar` V/A circles) | **dropped** (upstream pattern has none); `.avatar` rule deleted | `UserWidget` header avatar (`.user-widget-avatar`) untouched |
+| welcome bubble + suggestion chips | welcome stays authored inside its scroller Item; chips unchanged authored | No `suggestion` registry item (404, Rev 1) |
+
+One shared turn shell parameterized by role/state (existing
+`AssistantBubble` precedent grown, not copy-pasted branches —
+duplication discipline §10). `Message`/`Bubble` are `div`
+primitives: `aria-label`s pass through props (tag-agnostic pins).
+
+### 3.2 Variant → token-bridge mapping (zero raw values)
+
+| Variant use | Bridge resolution |
+|---|---|
+| user `muted` | `bg-muted` → `--color-muted: var(--surface-card)` (M-1 direct mapping, `index.css:96`) |
+| error `destructive` | `bg-destructive/10`, `text-destructive` → `--destructive: var(--danger)` (`index.css:83`) |
+| radius | `rounded-xl` → `--radius-xl: var(--radius-card)` = 16px = former `--radius-bubble` (`index.css:64`) |
+| menu popover (P2-3) | `bg-popover` → `--popover: var(--surface-ground-2)` |
+| proof gold | unchanged: `.commit-chip` border `var(--proof)` in `styles.css` (proof-only semantics, Plan 70 Q1) |
+| brand blue | focus rings/selection/links via `--ring`/`--primary` bridges only — never a bubble fill (`muted`, not upstream `default`) |
+
+### 3.3 Poll-state → UI mapping (unchanged law, new chrome)
+
+Identical to Rev 1 §3.3 (Plan 63 §20 pin 5): `sending` thinking
+row spans POST+poll (`queued`/`running` indistinguishable — by
+design); transient poll errors change nothing visually; terminal
+`completed` swaps the assistant slot to bare outcome content;
+`failed`/404/other → destructive error bubble with frozen copy
+precedence; 401 → session-expired handling in App (untouched);
+retry → `onRetry` → new POST. `ChatPanel` still never sees
+`task_status`. Frozen zero-diff for P2-1/P2-2: `apiClient.ts`,
+`lib/chatPolling.ts`, `types.ts` poll union, `App.tsx` lifecycle,
+`components/TurnOutcomeView.tsx`, `AgentMarkdown.tsx`.
+
+### 3.4 Test pins: preserved vs justified changes
+
+Behavioral assertions (text/roles/labels/handlers/disabled/copy
+precedence) never weaken. DOM-shape pins change as follows, each
+justified by the variant-owned redesign (coder records in handoff):
+
+- **Preserved:** plain-text user literal (§3.3 law), timestamp
+  `<time>` iff `createdAt`, safe-markdown suite (strong/list/link
+  `rel`, raw-HTML drop, `javascript:` block), chips ×2 incl.
+  `sem cupom`, clarification, blocked incl. unknown keys,
+  cancelled badge, thinking only-while-sending (role/status/text),
+  chips click/disabled, error+retry handler, failureMessage
+  precedence, `Você`/`Agente` labels, `Nova conversa`, nav pins,
+  `projectHistory` suite.
+- **Changed (justified):** `.bubble-user`/`.bubble-assistant`/
+  `.bubble-error`/`.bubble-thinking` class selectors →
+  `data-variant`/`data-align`/`thinking-status` attribute queries;
+  `.transcript[aria-live=polite]` → Content `[role="log"]` +
+  `aria-busy` while sending (ACC-114); avatar presence assertions
+  (none exist today — verified) n/a; observer stubs added (§2.3).
+
+### 3.5 S5c seam (unchanged place, new home)
+
+The `thinkingStatusText` optional slot (Rev 1 §3.5) now lives in
+the thinking status row inside the turn's scroller Item:
+`undefined` in P2 = dots exactly as today; S5c later passes
+progress text there (visible line replaces dots). Terminal frames
+still only trigger the existing poll fetch (Q12) — progress never
+renders outcome content, poll path untouched by P2 and S5c alike.
+
+### 3.6 Composer (P2-2, unchanged from Rev 1 §3.6)
+
+Vendor `input-group` graph (`button`✓, `input`, `textarea`);
+`InputGroupTextarea` (`id="chat-message"`, rows/handlers/ref/
+imperative autosize byte-preserved, className `field-sizing-fixed
+composer-input`); `InputGroupAddon align="block-end"` +
+`InputGroupButton type="submit"` text `Enviar`; label/sibling and
+disabled logic unchanged; upstream addon `querySelector("input")`
+focus quirk accepted unpatched (vendored logic pristine).
+
+## 4. (c) Sheet — ADOPT-WITH-ADAPTATION (state lifted above Dialog)
+
+Re-adjudicated under the freeze principle: Dialog's unmount-on-
+close is native behavior we adapt to by lifting every piece of
+panel state **above** the Sheet boundary into always-mounted
+owners. What unmounts on close is then only presentational DOM.
+
+### 4.1 Target structure
+
+`Sheet open={sheetOpen} onOpenChange` (controlled, App-owned) >
+`SheetTrigger asChild` (F1-only path, §5.3) >
+`SheetContent side="right"` (vendored default drawer) with
+`SheetTitle` ("Painel do usuário", the current aside header text)
++ sections: Account (AccountPanel), Settings (`CollapsiblePanel`
+wrapping the controlled settings form), admin Invites, admin
+Traces — same copy/order as today's aside. Escape / overlay click
+/ vendored close button close natively (Radix semantics accepted).
+
+### 4.2 State lifting (the adaptation, exact)
+
+Owners mount once per authenticated shell, **above** `Sheet` in
+the tree (Sheet Root stays mounted; only Content unmounts), so
+open/close never resets them:
+
+| Panel | Lifted state (into owner hook) | Preserved semantics |
+|---|---|---|
+| `SettingsPanel` | all 14 `useState` fields (`SettingsPanel.tsx:56-71`) + load effect keyed `[resetEpoch]` + `adoptEcho` + save/validation handlers → `useSettingsState(token, resolveToken, resetEpoch, onError)` hook; `SettingsPanel` becomes controlled presentational (props = hook value+handlers) | Load-on-login once per epoch (R1 blank-form guard, 401 routing, dirty-only patch, echo adoption — logic byte-preserved in the hook); dirty drafts survive close/reopen; `loadState` lifted ⇒ reopen shows loaded form, no refetch, no disabled flash |
+| `AdminInvitePanel` | `email/admin/submitting/message` → owner hook, panel controlled | Typed invite draft survives close |
+| `TracePanel` | `traces/panelError/submitting` + fetch effect → owner hook (deps as today, fetch-on-login — verify at coder time against `TracePanel.tsx:111` effect) | No refetch-on-open; fetched data persists |
+| `AccountPanel` | stateless — nothing to lift | — |
+| `CollapsiblePanel` (inside Sheet) | **not lifted**: section open-state resets on reopen | Accepted cosmetic delta (Dialog-native freshness); documented, no data loss |
+
+Behavior preserved by construction is the **dirty-state law**
+(renamed §7.1): no user input, fetched data, or in-flight save
+state is lost by closing the panel; only DOM presence/focus
+while closed changes (focus/caret reset on reopen — cosmetic).
+
+Pinned tests changing (justified in coder handoff): `App.test`
+aside/`[hidden]` sequence → Sheet open/close sequence (`dialog`
+role, Escape-close, sole-`Sair` count 1 when open / 0 in DOM when
+closed); `SettingsPanel.test` rewired through owner+presentational
+composition with **identical behavioral assertions** (dirty-only
+patch body, echo adoption, R1 guard, invalid-spend copy, 401);
+`CollapsiblePanel.test` untouched (component unchanged).
+
+**Contingent on F1 (§11.2):** desktop inline panel → modal
+overlay drawer is a user-visible interaction-model change
+beyond cosmetics. If F1 is declined, §4 falls back entirely
+(aside + Rev 1 ACC-115, §12).
+
+## 5. (d) DropdownMenu — menu-as-launcher design (contingent on F2)
+
+Re-adjudicated under the freeze principle. The only sound
+adaptation puts genuine menu commands in the menu (panel forms
+inside `role="menu"` remain invalid — rejected variants in Rev 1
+§5 stand): **UserWidget becomes the avatar-menu trigger; the menu
+launches Sheet sections; sign-out lives in the menu.**
+
+### 5.1 Design (coder pins, active only if F2 confirmed)
+
+- `DropdownMenu` (controlled by App alongside sheet state) >
+  `DropdownMenuTrigger asChild` wrapping the existing UserWidget
+  button — avatar initials, email/`Sessão ativa`, `Administrador`
+  badge **preserved inside the trigger** (visual identity pin:
+  `UserWidget.test` render assertions for email/badge/avatar
+  unchanged).
+- `DropdownMenuContent` (vendored, bridge `bg-popover`):
+  `DropdownMenuLabel` (email + badge), `DropdownMenuSeparator`,
+  items `Configurações` → open Sheet + focus `#panel-settings-toggle`;
+  `Traces` (admin only) → `#panel-traces-toggle`; `Convidar
+  usuário` (admin only) → `#panel-invites-toggle`; separator;
+  `Sair` → `handleSignOut` (App-owned, sole sign-out — location
+  amended from side-panel to menu). Focus-after-open via
+  `requestAnimationFrame` post-open-state (coder detail).
+- `AccountPanel` **deleted** (absorbed: label duplicates its
+  email/badge; sign-out is the menu item) — dead-code removal
+  rides the cleaner gate.
+- Radix menu semantics accepted natively: opens on pointer/
+  keyboard (ArrowDown), focus to first item, Escape/outside-click
+  close + focus return to trigger, typeahead, `aria-haspopup=
+  "menu"`, `aria-controls` → content id while open.
+
+### 5.2 Exactly which pinned tests/laws change (F2 footprint)
+
+| Pin/law | Change |
+|---|---|
+| `UserWidget` `aria-expanded` + `aria-controls="side-panel"` (both states), `onToggle` exactly-once-per-click | **Retired** → Radix trigger semantics (`aria-haspopup`, expanded, controls-when-open); toggle-once pin replaced by menu open/close pins |
+| `App.test` toggle→`#side-panel[hidden]` sequence; sole `Sair` inside `#side-panel` (present while hidden) | **Retired** → menu-open `Sair` (exactly one, in menu) + Sheet sequence (§4.2); `Sair` DOM count 0 while menu+sheet closed |
+| Sole-sign-out law | **Location amended** (panel → menu); singularity + App-owned handler unchanged |
+| Mounted-hidden law | Superseded by §7.1 state-persistence (lifting) regardless of F2 |
+
+### 5.3 Fallback tree
+
+F1 confirmed + F2 declined ⇒ UserWidget stays a button but becomes
+`SheetTrigger asChild` (controlled `sheetOpen`): click-toggle-once
+preserved, `aria-haspopup="dialog"` + Radix `aria-expanded`/
+controls-while-open replace the `side-panel` pin, `AccountPanel`
+(sole `Sair`) lives in the Sheet. F1 declined ⇒ §4/§5 both fall
+back (Rev 1 aside + disclosure; ACC-115 Rev 1 text, §12).
+
+**Contingent on F2 (§11.2):** disclosure→menu changes the open
+path (one click → menu + item), focus behavior, and sign-out
+location — user-visible beyond cosmetics.
+
+## 6. (e) Vendoring list — exact snapshots, deps re-verified
+
+Style frozen `new-york-v4`; CLI 4.24.1; fetched 2026-12-14
+(re-verify at coder slice start; provenance header per file).
+Adaptations sanctioned: (A) `cn` import → `@/lib/utils`;
+(B) `@/registry/new-york-v4/ui/*` → `@/components/ui/*`;
+(C) `bubble` `tinted` variant stripped (dead; `oklch(` literals);
+(D) `scroll-fade-b` utility replicated in `index.css`,
+`#000`→`black` (§2.2). Anything further is a review finding.
+
+| Item | Registry URL | npm / registryDeps | Lines ≈ | Adaptations |
+|---|---|---|---|---|
+| `message` | `…/r/styles/new-york-v4/message.json` | `cn` / — | 55 | (A) |
+| `bubble` | `…/bubble.json` | `cn`, `radix-ui`, `cva` / — | 130 | (A)+(C) |
+| `message-scroller` | `…/message-scroller.json` | `cn`, **`@shadcn/react`** / `button` | 110 | (A)(B); `scroll-fade-b` class KEPT (utility replicated, file pristine) |
+| `input-group` | `…/input-group.json` | `cn`, `cva` / `button`,`input`,`textarea` | 180 | (A)(B) |
+| `input` | `…/input.json` | `cn` / — | 25 | (A) (graph-required) |
+| `textarea` | `…/textarea.json` | `cn` / — | 20 | (A) |
+
+**npm deps: +`@shadcn/react` 0.3.1 exact** (sole addition; Rev 1
+zero-new-deps claim withdrawn, §12). Peer re-verified: `react
+>=19` ✅ pinned 19.3.1, `@types/react >=19` ✅ 19.3.4. Bridge test
+`EXACT_PINNED` += `@shadcn/react`; `UI_ITEMS` += the six new items.
+
+**Duplication:** all six land in `components/ui/**` (excluded,
+zero gated lines, ~520 lines). Authored exposure: P2-1 shell +
+scroller wiring minus deletions (follow logic, `.bubble*` CSS) —
+net small; P2-3 state-lifting moves code (hook extraction is
+line-neutral-ish, may *reduce* duplication via controlled panels).
+Baseline PASS 0.66% (§1) ⇒ ~40 duplicated lines headroom; cleaner
+loop counted per cause; exclusion/threshold never renegotiated.
+
+Evaluated-not-vendored (unchanged): `scroll-area`, `suggestion`
+(404), `skeleton`/`spinner` (tokenized dots), `badge`, `avatar`
+(turn avatars dropped per upstream pattern; header avatar is
+authored), `separator`/`label` (no new surface), `dialog`
+(Sheet covers modal).
+
+## 7. Laws preserved / amended (binding on all coder slices)
+
+1. **State-persistence law (AMENDED — replaces mounted-hidden).**
+   No user input, dirty flag, fetched panel data, or save state
+   is lost when the panel closes; mechanism = state lifted into
+   always-mounted owners above the Sheet (§4.2). DOM-presence-
+   while-closed is no longer required; `CollapsiblePanel` section
+   open-state reset on reopen is the one accepted cosmetic delta.
+   *Contingent on F1; if declined, mounted-hidden stands verbatim.*
+2. **Sole sign-out (stays sole; location per §5.3 tree).** Exactly
+   one `Sair`, always App-owned `handleSignOut`; never duplicated
+   in trigger/menu/sheet simultaneously.
+3. **Auth choke-points byte-frozen.** Zero diff: `apiClient.ts`,
+   `lib/auth.ts`, `lib/auth-steps.ts`, `lib/id-token.ts`,
+   `lib/app-config.ts`, `components/AuthScreen.tsx` (sha256
+   prefixes `a1c2459c`/`8913ffac`/`74884c83`/`425da128`/`ec4eb639`/
+   `7c4dfe87`); `lib/chatPolling.ts` + `types.ts` poll union +
+   `TurnOutcomeView.tsx`/`AgentMarkdown.tsx` zero-diff through
+   P2-1/P2-2 (P2-3 may touch `App.tsx` wiring + panel files only).
+   No `fetch(`/`Authorization`/token strings in `ui/**`.
+4. **Token bridge zero raw values.** Variants consume bridge
+   aliases (§3.2); sanctioned exception-shape: replicated
+   `scroll-fade-b` uses `black`/`transparent` keywords, no hex,
+   no `oklch(`; no whole-`shadcn/tailwind.css` import. Proof gold
+   stays commit-chip-only; brand blue never a bubble fill.
+5. **Markdown law.** User plain text; assistant only via
+   `AgentMarkdown` (no `rehype-raw`/Streamdown/assistant-ui);
+   commits/blocked verbatim (ADR 0001).
+6. **Poll contract.** `task_status` sole discriminator; thinking
+   spans POST+poll; transient errors invisible; retry = new POST.
+   Scroll ownership moves to MessageScroller upstream semantics
+   (ACC-113 native).
+7. **Gate discipline.** Exact pins (incl. new `@shadcn/react`);
+   `components.json` frozen; duplication 0.8/50 unchanged; web
+   truth = vitest + typecheck + build + bundle secret grep NONE.
+
+## 8. Acceptance — FROZEN-BY-HUMAN 2026-12-14 (ACC-115 contingent)
+
+Numbering as Rev 1 (ACC-108…116; frozen max ACC-090, 091…107
+reserved elsewhere). **Frozen as rewritten below:** ACC-108…114,
+ACC-116. **ACC-115 rewritten, freezes on §11.2 F1/F2** (fallback
+Rev 1 text in §12). Candidate file
+`features/011-shadcn-chat-surface.feature` — coordinator writes it
+as its own gated act from this frozen text; coder never writes
+`features/**`. Harness: vitest suites (§3.4) + QA browser probe
+(ACC-113 geometry, ACC-115 focus/sheet behavior).
+
+| id | Scenario (frozen observable behavior) | Slice |
+|---|---|---|
+| ACC-108 | User text plain (markup escaped), end-aligned `muted`-variant bubble, authored "Você" | P2-1 |
+| ACC-109 | Assistant reply bare in message content: safe markdown, verbatim chips (incl. `sem cupom`), blocked, clarification | P2-1 |
+| ACC-110 | Non-terminal task ⇒ thinking status row (`Pensando…`, `role=status`); composer + chips disabled | P2-1 |
+| ACC-111 | Completion replaces thinking with outcome content + commits | P2-1 |
+| ACC-112 | Terminal failure ⇒ `destructive` error bubble, frozen copy, footer retry; retry re-enters pending with single user bubble | P2-1 |
+| ACC-113 | **Native scroller:** saved thread opens at last user turn (+peek); send anchors new turn near top; at live edge replies stay followed (`autoScroll`); scrolled up ⇒ position held, jump-to-end button active; activating it resumes following | P2-1 |
+| ACC-114 | **Native live region:** Content `role=log` additions-only, `aria-busy` while sending; thinking keeps `role=status` | P2-1 |
+| ACC-115 | **Contingent (§11.2):** settings draft survives Sheet close/reopen (lifted state); exactly one `Sair`; panel opens as overlay sheet; trigger/menu semantics per confirmed path | P2-3 |
+| ACC-116 | Composer: Enter sends / Shift+Enter newline / autosize cap / disabled rules / chip sends (as Rev 1) | P2-2 |
 
 ```gherkin
-# PROPOSED ONLY — candidate features/011-shadcn-chat-surface.feature
-# (human freeze required; numbering ACC-108..116 proposed 2026-12-14)
-# Sources: Plan 72 P2 scope; Plan 63 §20 poll contract (UI leg);
-# Plan 70 token surfaces. Implementation: apps/web vitest suites +
-# QA browser probe (google-chrome headless, fixed viewport §9).
+# FROZEN-BY-HUMAN 2026-12-14 (Plan 78 amendment loop 1) —
+# candidate features/011-shadcn-chat-surface.feature
+# Sources: Plan 72 P2; Plan 63 §20 (UI leg); upstream AI Elements
+# Message + Message Scroller examples (fetched 2026-12-14).
 Feature: shadcn chat surface (Plan 72 P2)
 
   @ACC-108
-  Scenario: User text is plain, never parsed as markdown
+  Scenario: User text is plain, in a muted end-aligned bubble
     Given a signed-in user sends the literal text "<b>Olá</b> **negrito**"
     When the user bubble renders
     Then the bubble shows that literal text authored "Você"
     And no bold or HTML element is created from the user text
+    And the bubble carries the muted variant surface
 
   @ACC-109
-  Scenario: Assistant outcome renders verbatim inside the bubble
+  Scenario: Assistant outcome renders verbatim as bare content
     Given the agent replied with text, a commit, a blocked entry and a clarification
-    When the assistant bubble renders
+    When the assistant message renders
     Then the markdown is rendered safely with external links rel="noopener noreferrer"
     And the commit chip shows store, product and coupon verbatim ("sem cupom" when absent)
     And blocked entries and the clarification callout are shown verbatim and distinctly
@@ -559,7 +458,7 @@ Feature: shadcn chat surface (Plan 72 P2)
   Scenario: Thinking state spans the async task
     Given the user sends a message
     And the created task is still queued or running
-    Then a "Pensando…" status indicator is visible
+    Then a "Pensando…" status region is visible
     And the composer and the suggestion chips are disabled
 
   @ACC-111
@@ -567,10 +466,10 @@ Feature: shadcn chat surface (Plan 72 P2)
     Given a thinking indicator is visible for a pending turn
     When the task completes
     Then the thinking indicator is gone
-    And the assistant outcome bubble with its commit chips is visible
+    And the assistant outcome with its commit chips is visible
 
   @ACC-112
-  Scenario: Terminal failure shows the error bubble and retry re-sends
+  Scenario: Terminal failure shows the destructive error bubble and retry re-sends
     Given a pending turn whose task failed terminally
     When the error bubble renders
     Then it shows "Algo deu errado ao concluir sua mensagem. Tente novamente."
@@ -580,28 +479,35 @@ Feature: shadcn chat surface (Plan 72 P2)
     And no second user bubble is appended
 
   @ACC-113
-  Scenario: Reader place is preserved (follow-bottom parity)
-    Given a conversation with more turns than fit the transcript viewport
+  Scenario: Upstream reader place (anchoring, last-anchor, live edge)
+    Given a saved conversation with more turns than fit the transcript viewport
     When the user opens the conversation
-    Then the latest turn is visible
-    When the user scrolls up and a pending reply completes
+    Then the last user turn is shown near the top with the previous turn peeking above
+    When the user sends a new message
+    Then the new turn anchors near the top and the pending reply is visible below it
+    When the reply completes while the reader is at the live edge
+    Then the latest content is followed into view
+    When the user scrolls up and another reply completes
     Then the viewport stays where the user left it
-    And when the user returns near the bottom, new turns are followed again
+    And a jump-to-end control is active
+    When the user activates the jump-to-end control
+    Then the latest content is shown and following resumes
 
   @ACC-114
-  Scenario: Transcript announcements
-    Given the transcript is a polite live region
-    When an assistant bubble is appended
-    Then the new content is announced without moving focus
+  Scenario: Transcript announcements (log region)
+    Given transcript content is a log with additions-only announcements
+    When an assistant turn completes while sending was in flight
+    Then the completed content is announced without moving focus
+    And while sending, the region is busy-marked
     And the thinking indicator keeps role="status"
 
   @ACC-115
-  Scenario: Side panel laws survive P2 (mounted-hidden, sole sign-out)
+  Scenario: Panel state survives Sheet close (contingent on §11.2 F1/F2)
     Given the user typed an unsaved settings value
-    When the side panel is closed and reopened via the user widget
+    When the panel is closed and reopened
     Then the unsaved value is still present
-    And the widget keeps aria-expanded and aria-controls="side-panel"
-    And exactly one "Sair" button exists, inside the side panel
+    And exactly one "Sair" control exists in the opened surface
+    And the panel presents as an overlay sheet, not an inline region
 
   @ACC-116
   Scenario: Composer behavior after the InputGroup rebuild
@@ -614,163 +520,133 @@ Feature: shadcn chat surface (Plan 72 P2)
     And clicking a suggestion chip sends that prompt
 ```
 
-## 9. Screenshot plan (evidence, never a gate claim)
+## 9. Screenshot plan (baselines reset — no pixel parity)
 
-Precedent: Plan 70 §6 (login max pixel delta 5/255, mean 0.005;
-deck control band), Plan 72 P1 (preflight casualty found by
-screenshot, fixed same-slice). Reviewers/QA judge before/after
-pairs; no pixel threshold gates the slice (Plan 66 §5 shape).
+The pre-P2 implementation **is** the BEFORE; shadcn-native is the
+target. No pixel-parity obligation (supersedes Rev 1 §9).
+Reviewers/QA judge pattern fidelity + identity discipline —
+screenshot evidence is non-gating (Plan 66 §5 shape).
 
-- **States:** (1) login (unauthenticated — reachable with no
-  backend); (2) authenticated shell, empty conversation (welcome +
-  suggestion chips); (3) populated transcript (user plain bubble,
-  assistant markdown + commit chip, timestamp); (4) thinking state
-  (send with pending poll — dev-token shim + local vite reaches
-  error/thinking legs without a backend); (5) error bubble + retry;
-  (6) side panel open (settings mounted) — regression visual.
-- **Fixed viewports:** desktop **1280×800** and mobile **390×844**
-  (exercises the ≤900px side-panel overlay media block), same
-  window size before/after, host `google-chrome` headless
-  (coordinator-confirmed working in this environment).
-- **Baseline:** `main` 2108fb9 (pre-P2) shots captured by QA before
-  the coder slice merges; after-shots on the slice tree. Authenticated
-  states use the existing `import.meta.env.DEV` dev-token shim
-  (`App.tsx:40-41` gate) against local `vite dev`; the populated
-  outcome state (3) additionally needs a local buyer-api or is
-  waived **in writing** by QA with the reason recorded (never
-  silently skipped — Plan 72 P1 "screenshot-delta owed" precedent).
-- **Judgment:** human/QA eyeballs pair deltas for: bubble surfaces
-  (user vs assistant alpha steps intact), proof-gold only on chip
-  border, no solid-brand fill, composer group ring, no preflight
-  casualties (headings/paragraphs per Plan 72 addendum audit).
+- **Viewports:** 1280×800 + 390×844, host `google-chrome` headless.
+- **States:** login; empty chat (welcome is a scroller Item);
+  populated transcript (muted user bubble, bare assistant
+  markdown + proof chip); thinking row mid-poll; destructive
+  error + footer retry; mid-scroll transcript (jump button
+  active, scroll-fade visible); Sheet open (desktop overlay +
+  mobile drawer). Authenticated states via DEV-token shim +
+  local vite; populated-outcome state needs local buyer-api or a
+  written QA waiver (Plan 72 precedent).
+- **Judgment:** upstream pattern fidelity (muted user / bare
+  assistant / destructive error / gap-8 rhythm), proof-gold only
+  on chips, zero solid-brand fill, focus order into Sheet/menu,
+  no preflight casualties.
 
-## 10. Sequencing, risks, budgets
+## 10. Sequencing, slices, risks, budgets
 
-**Order:** human freeze (§11) → **P2-1** chat bubbles + thinking
-(vendor `message`, `bubble`; `ChatPanel` shell rebuild; ACC-108…115)
-→ **P2-2** composer (vendor `input-group` graph; ACC-116) →
-coordinator-marshaled **S5c** frontend WS (seam §3.5). P2-1/P2-2 are
-sequential (both touch `ChatPanel.tsx` — never parallel sessions on
-one file, Plan 19 path-disjoint rule). Sheet/DropdownMenu/scroller
-rejections are non-slices. P3 assistant-ui trial (Plan 72) is out of
-scope here and stays separately sequenced by the coordinator.
+| Slice | Contents | ACCs | Deps/files |
+|---|---|---|---|
+| **P2-1** | Vendor `message`, `bubble`, `message-scroller`; `+@shadcn/react 0.3.1` exact; scroll-fade utility replication; scroller transcript (anchor/last-anchor/live-edge/jump button); variant-owned turn rebuild; delete follow-bottom + retired CSS; observer stubs | 108…114 | `ChatPanel.tsx`, `styles.css`, `index.css`, `ui/**`, `package.json`, tests |
+| **P2-2** | Composer InputGroup graph (§3.6) | 116 | `ChatPanel.tsx` (sequential after P2-1), `ui/**`, tests |
+| **P2-3** | Sheet + state lifting (§4.2); menu launcher or SheetTrigger per §5.3 tree; `AccountPanel` disposition | 115 | `App.tsx`, panel components, `UserWidget.tsx`, tests — **gated on §11.2 F1/F2 answers** |
+| **S5c** (after P2) | Frontend WS; progress text into §3.5 slot; terminal pointer → existing poll | (Plan 67) | seam only |
 
-Each coder slice runs the gauntlet (cleaner → architect →
-hardender → QA) with reviewer ≠ author on raw gate output;
-vitest + typecheck + build + bundle secret grep NONE per slice,
-plus the aggregate `./scripts/gates/check.sh` at the principal's
-discretion on the final tree. Split rationale: coder cap is >25
-steps; every prior slice looped back on cap at comparable scope
-(§1). Loop budget: max 2 per cause (ADR 0005 / Plan 15) — a third
-failure of the same cause escalates with a handoff, never a
-threshold renegotiation.
+MessageScroller belongs in **P2-1**: the turn Item boundary is the
+same rebuild boundary — scroller-after-bubbles would rebuild the
+transcript DOM twice. P2-2/P2-3 sequential (shared files, Plan 19).
+S5c marshaled after P2 per fork agreement; seam §3.5 untouched by
+poll code in all slices. Each slice: full gauntlet (cleaner →
+architect → hardender → QA, reviewer ≠ author, raw gate output),
+vitest + typecheck + build + secret grep; loop budget 2/cause.
 
-**Duplication watch (verbatim baseline, specifier re-run
-2026-12-14, `scripts/gates/duplication.sh` exit 0):**
+**Risks:** (R1) jsdom observer mocks masking real scroller faults
+— mitigated by ACC-113 browser probe as the geometry truth.
+(R2) scroll-fade keyframes tree-shaken — dist-CSS grep evidence
+pinned (§2.2). (R3) state-lifting regressions (settings load
+effect deps, resetEpoch semantics) — `SettingsPanel.test`
+assertions preserved verbatim through the hook split.
+(R4) last-anchor on conversation switch before history resolves —
+Provider keyed per conversation + first-non-empty application
+(§2.1); QA probe covers switch-to-saved-thread.
+(R5) duplication margin (~40 lines, §6) — deletions offset
+additions; cleaner loop counted, threshold never renegotiated.
 
-```
-Found 22 clones.  Total: 140 files, 29210 lines, 193 duplicated (0.66%)
-tsx row: 22 files, 4397 lines, 20 duplicated (0.45%)  →  duplication gate: PASS
-```
+**Spec-slice gates:** docs-only; full `check.sh` not meaningful
+(no code touched — stated, not fake-run). Evidence: this diff
+(new branch, single file), Rev 1 duplication PASS 0.66% (same code
+tree), QA completeness review pending.
 
-Headroom ≈ 40 duplicated lines to 0.8% at today's denominator
-(stale 0.76% citations in Plan 63 §21 predate the React-19/S5b
-tree growth — this run supersedes them). Vendored `ui/**` adds
-zero gated lines (§6); authored shell parameterization is the
-only exposure, cleaner loop-backs counted per cause.
+## 11. Decisions
 
-**Risks:** (R1) cascade-layer surprise — a vendored utility beats
-an authored rule where specificity/layering differs from the P1
-precedent → mitigated by §3.1 class retention + §9 screenshot
-pairs + computed-style spot checks at QA. (R2) `Bubble`
-`max-w-[80%]` vs authored `.bubble` 85% — authored wins (unlayered),
-QA verifies long-word wrapping (`overflow-wrap:anywhere` kept).
-(R3) `InputGroupTextarea` `field-sizing-content` leaking past the
-override → pinned `field-sizing-fixed` + autosize effect (§3.6),
-ACC-116 + screenshot. (R4) Bubble `tinted` strip drifting from
-upstream on re-vendor → provenance header records the deviation;
-R1-style body refetch-diff at re-vendor time. (R5) S5c pressure to
-"just wire WS progress now" — forbidden by sequencing; seam only.
+### 11.1 Answered by the human freeze (recorded §12)
 
-**Spec-slice gates (this document):** docs-only diff — no code
-paths change, so the Python gate suite is not meaningful evidence
-for this slice (stated, not fake-run; the specifier session has no
-`apps/web/node_modules` install and check.sh's mutation stage
-measures Python it cannot affect). Evidence actually run:
-duplication baseline above (PASS 0.66%, exit 0 — it scans
-`apps/ packages/ benchmarks/`, so it measures the tree the coder
-inherits), `git diff` hygiene (new file only), and QA completeness
-review of this spec. Coder slices run the full gates.
+Q-P2-1 ADOPT scroller (overrule); Q-P2-2/Q-P2-3 re-adjudicated in
+§4/§5 under the adapt principle; Q-P2-4 variant-owned (overrule);
+Q-P2-5 ACC freeze — done in §8 except ACC-115's contingency;
+Q-P2-6 screenshots approved-as-reset (§9).
 
-## 11. Open human decisions (freeze gate — recommendation first per item)
+### 11.2 Second confirmation required (user-visible law beyond cosmetics)
 
-- **Q-P2-1 — MessageScroller: reject-for-P2 (recommended) vs adopt
-  now?** Recommend **reject** (§2): no streaming leg, divergent
-  reader-place defaults, jsdom observer-mock cost, adaptation
-  deviation. Adoption path if overruled is fully specified in
-  §2.4 (parity config, separate slice after P2-2). *Freeze answer
-  needed either way — ACC-113's wording depends on it.*
-- **Q-P2-2 — Sheet: confirm no wiring in P2?** Recommend **confirm
-  reject** (§4): mounted-hidden + desktop-inline laws are pinned
-  behavior, not accidents; vendored Sheet stays ready for a future
-  modal surface.
-- **Q-P2-3 — DropdownMenu for UserWidget: confirm reject?**
-  Recommend **confirm reject** (§5): disclosure is the correct
-  ARIA pattern here; the menu would break pinned contracts and
-  mislabel the relationship to assistive tech.
-- **Q-P2-4 — Bubble surfaces: ghost-variant + authored-token
-  parity (recommended) vs variant-owned surfaces redesign?**
-  Recommend **parity**: zero visual delta by construction (§3.2);
-  the redesign (solid/variant fills, `.bubble*` deletion) is a
-  separate visual slice with its own screenshot gate if wanted.
-- **Q-P2-5 — Freeze ACC-108…116 as proposed** (candidate file
-  `features/011-shadcn-chat-surface.feature`, renumbering allowed)?
-  Recommend **freeze as written**; the coordinator then writes the
-  feature file + steps as its own gated act — never the coder.
-- **Q-P2-6 — Screenshot viewports/states (§9) approved?**
-  Recommend **yes**: 1280×800 + 390×844, six states, outcome-state
-  waiver only in writing if the local backend is unavailable.
+- **F1 — Sheet replaces the inline desktop side panel with a
+  modal overlay drawer.** Chat becomes inert behind it, focus
+  moves in/traps, desktop layout restructures (mobile already
+  overlay — unchanged). *If declined:* §4 falls back; aside +
+  mounted-hidden + Rev 1 ACC-115 stand; P2-3 shrinks to nothing.
+- **F2 — UserWidget disclosure becomes an avatar-menu launcher.**
+  One-click toggle → menu + item selection, focus-into-menu
+  semantics, Escape/outside-click close; sole `Sair` relocates
+  from side panel into the menu (singularity preserved);
+  `aria-controls="side-panel"` retired. *If declined (F1
+  confirmed):* §5.3 SheetTrigger disclosure fallback applies.
 
-## 12. Sources (fetched/read 2026-12-14)
+Nothing else in P2 awaits confirmation: scroller reader-place
+change (ACC-113) and bubble visual redesign are already
+freeze-confirmed by Q-P2-1/Q-P2-4 (§12).
 
-- Internal: `AGENTS.md`; `docs/adr/0005-locked-agent-directives.md`;
-  `docs/plans/72-shadcn-chat-research.md` (esp. §5.1–5.5, §6 P2 row,
-  decision record 2, P0+P1 outcome + architect addendum);
-  `docs/plans/63-async-chat-turns.md` §20/§21;
-  `docs/plans/70-visual-identity-brief.md` §5/§6;
-  `docs/plans/67-ws-streaming-research.md` §12 Q12, §14;
-  `apps/web/package.json`, `components.json`,
-  `src/{index.css,styles.css,types.ts,App.tsx}`,
-  `src/components/{ChatPanel,CollapsiblePanel,UserWidget}.tsx` +
-  suites, `src/components/ui/*` + `ui-primitives.test.tsx`,
-  `src/{tokens,shadcn-bridge}.test.ts`;
-  `scripts/gates/duplication.sh` (run, §10); `features/001…010`
-  (ACC registry grep).
-- shadcn registry JSON (fetched this session):
-  `https://ui.shadcn.com/r/styles/new-york-v4/{message-scroller,bubble,message,input-group,input,textarea}.json`
-  (deps + `registryDependencies` + file bodies/sizes);
-  `…/suggestion.json` → **404** (no such item).
-- `@shadcn/react` 0.3.1 npm metadata
-  (`https://registry.npmjs.org/@shadcn/react/latest`): MIT, ESM,
-  peer `react >=19` / `@types/react >=19`, exports
-  `./message-scroller` + `./questionnaire`.
-- MessageScroller docs (fetched this session):
-  `https://ui.shadcn.com/docs/components/radix/message-scroller`
-  (anchoring, peek, live-edge, opening positions, a11y defaults)
-  and `https://ui.shadcn.com/docs/react/message-scroller`
-  (Provider prop defaults: `autoScroll=false`,
-  `defaultScrollPosition="end"`, `scrollEdgeThreshold=8`,
-  `scrollPreviousItemPeek=64`; Viewport/Content/Item/Button API).
+## 12. Freeze record (human decisions, 2026-12-14)
+
+Verbatim human substance relayed by the coordinator:
+
+> Q-P2-1 MessageScroller ADOPT now — "consider their defaults as
+> ours might be guesses, a lot feels wrong about current impl;
+> look into shadcn examples, how they style things, we need
+> standardizing". Q-P2-4 VARIANT-OWNED REDESIGN for bubbles.
+> Freeze package principle: "use shadcn components; if they break
+> something, adapt to them, don't distort their behavior — they
+> are a lot more aligned and polished than we can hope to achieve
+> by guesses."
+
+Dispositions: Q-P2-1 adopted with upstream-standardized config
+(§2 — Rev 1 §2.4 parity values 48px/no-anchor superseded by
+upstream defaults 8px/anchor/last-anchor per the ruling);
+Q-P2-4 adopted as §3 variant-owned mapping to the upstream
+example; Q-P2-2/Q-P2-3 re-adjudicated under the same principle in
+§4/§5 (adaptation on our side), with F1/F2 flagged for second
+confirmation because they change user-visible interaction laws.
+
+**Rev 1 claims withdrawn by this amendment:** (1) MessageScroller
+rejection + parity-only adoption path; (2) ghost-variant bubble
+parity construction (§3.2 Rev 1) — pixel parity is no longer an
+obligation anywhere in P2 (§9 reset); (3) zero-new-npm-deps —
+`@shadcn/react` 0.3.1 joins (peer re-verified); (4) mounted-hidden
+as an unamended law — replaced by state-persistence (§7.1) if F1
+confirms; (5) screenshot pixel-parity framing.
+
+**Fallback ACC-115 (Rev 1 text, active only if F1 declined):**
+"Given the user typed an unsaved settings value / When the side
+panel is closed and reopened via the user widget / Then the
+unsaved value is still present / And the widget keeps
+aria-expanded and aria-controls=\"side-panel\" / And exactly one
+\"Sair\" button exists, inside the side panel".
 
 ## Handoff
 
 ```
-goal: shadcn Plan 72 P2 working spec for human freeze (docs/plans/78-shadcn-p2-chat-spec.md) — MessageScroller rejected-for-P2 with evidence, chat rebuild over vendored message/bubble (P2-1) + input-group graph (P2-2), Sheet + DropdownMenu wiring rejected, S5c WS seam reserved
-acceptance: none bound for code (ADR 0005 §3 — human freeze of §11 Q-P2-1..6 precedes any coder slice; ACC-108…116 PROPOSED in §8, NOT written to features/**; frozen ACC-001…090 zero-delta)
-diff: docs/plans/78-shadcn-p2-chat-spec.md only (branch docs/shadcn-p2-spec; commit+push+PR per coordinator brief, never merge)
-gates: docs-only spec slice — full check.sh not meaningful (no code paths touched; not fake-run); duplication baseline run by specifier: PASS 0.66% (193/29210, tsx 0.45%), exit 0; QA completeness review pending
-loops: 0
-pending: human freeze gate Q-P2-1..6 (§11) → coordinator writes features/011 from ACC-108…116 if frozen → P2-1 coder (message+bubble) → P2-2 coder (input-group graph) → S5c marshaled after P2 (seam §3.5); P3 assistant-ui trial separately sequenced
-risks: cascade-layer/visual parity rides on §9 screenshots (R1/R2) · bubble tinted-strip deviation must be recorded at vendoring (R4) · duplication headroom ≈40 lines — authored wrappers only, threshold never renegotiated · scroller adoption if overruled needs its own parity slice (§2.4), never bundled
-headline: P2 = chrome rebuild, zero new deps, zero poll/auth/token diffs — primitives adopted where they model the surface (bubble/message/input-group), rejected where the pattern itself conflicts (scroller anchoring vs pinned reader-place, Dialog vs mounted-hidden, menu vs disclosure)
+goal: Plan 78 amendment loop 1 — record human freeze (Q-P2-1 scroller ADOPT standardized upstream, Q-P2-4 variant-owned bubbles) and re-adjudicate Sheet/DropdownMenu under adapt-to-shadcn principle
+acceptance: ACC-108…114 + ACC-116 FROZEN-BY-HUMAN 2026-12-14 as rewritten (§8); ACC-115 rewritten, contingent on §11.2 F1/F2 second confirmations; frozen ACC-001…090 zero-delta
+diff: docs/plans/78-shadcn-p2-chat-spec.md only (branch docs/shadcn-p2-spec-adopt off main 5d161ee; new PR, never force-push merged docs/shadcn-p2-spec, never merge)
+gates: docs-only amendment — check.sh not fake-run (no code touched); duplication evidence carried from Rev 1 PASS 0.66% (same code tree); QA completeness review pending
+loops: 1 (freeze overrules this specifier's Q-P2-1/Q-P2-4 recommendations; recorded §12, 1 remaining per cause)
+pending: human §11.2 F1/F2 second confirmations → coordinator writes features/011 from §8 frozen text → P2-1 (scroller+bubbles, +@shadcn/react) → P2-2 (composer) → P2-3 (Sheet/menu per F answers) → S5c after P2 (seam §3.5)
+risks: jsdom observer mocks vs ACC-113 browser-probe truth (R1) · scroll-fade keyframes dist-verification (R2) · settings hook-lift regression surface (R3) · duplication margin ~40 lines, cleaner-counted (R5)
+headline: freeze adopted upstream as the standard — scroller owns scroll, variants own surfaces, ours adapts (lifted panel state, replicated scroll-fade, menu-as-launcher); only F1/F2 interaction-model changes await second confirmation
 ```
