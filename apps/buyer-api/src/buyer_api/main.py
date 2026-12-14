@@ -60,6 +60,7 @@ from .stores import (
     SessionVersionConflict,
     SettingsStore,
 )
+from .tasks import DynamoTaskStore, InMemoryTaskStore, TaskStore
 from .traces import (
     DynamoTraceStore,
     InMemoryTraceStore,
@@ -432,6 +433,28 @@ def _resolve_session_store(
     return DynamoSessionStore(_task_ledger_table(env, dynamo_client))
 
 
+def _resolve_task_store(
+    task_store=None, *, ledger=None, table=None, dynamo_client=None, environ=None
+):
+    """Resolve the task store (Plan 68 S0b §4), mirroring traces.
+
+    Injected store wins; an injected ledger (tests) keeps tasks
+    in-memory; the dynamo backend reuses the ledger's already-resolved
+    shared Table when given (no second factory lookup), else builds it
+    via the lazy ``_task_ledger_table`` fallback.
+    """
+    if task_store is not None:
+        return task_store
+    if ledger is not None:
+        return InMemoryTaskStore()
+    env, backend = _ledger_backend(environ)
+    if backend == "memory":
+        return InMemoryTaskStore()
+    if table is not None:
+        return DynamoTaskStore(table)
+    return DynamoTaskStore(_task_ledger_table(env, dynamo_client))
+
+
 def _log_session_unavailable() -> None:
     """One generic line for a swallowed/mapped session-store fault."""
     logger.warning("session unavailable")
@@ -491,6 +514,7 @@ def create_app(
     ledger: Any = None,
     dynamo_client: Any = None,
     trace_store: TraceStore | None = None,
+    task_store: TaskStore | None = None,
     settings_table: Any = None,
     turn_runner: TurnRunner,
     remaining_credits: int = 1000,
@@ -515,11 +539,19 @@ def create_app(
         ledger=ledger,
         table=resolved_table,
     )
+    resolved_tasks = _resolve_task_store(
+        task_store,
+        ledger=ledger,
+        table=resolved_table,
+    )
     authorizer = CognitoAuthorizer("", "", "", verify_fn=verify_fn)
     # Factory-local dependency singleton (ruff B008), never module-level.
     auth_dependency = Depends(authorizer)
 
     app = FastAPI(title="desafio-2 buyer-api")
+    # S0b: resolved for S1 consumption; intentionally unused by any
+    # handler in this slice (no routes/worker/chat-path use yet).
+    app.state.task_store = resolved_tasks
 
     @app.post("/chat")
     def chat(
