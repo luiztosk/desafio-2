@@ -36,6 +36,7 @@ const buyerLambdaStack = new BuyerLambdaStack(app, 'BuyerLambdaStack', {
   kmsStack,
   sellerAddressSecret: secretsStack.sellerAddressSecret,
   sellerApiUrl: sellerLambdaStack.apiUrl,
+  chatTaskQueue: buyerApiStack.chatTaskQueue,
 });
 
 const templates = {
