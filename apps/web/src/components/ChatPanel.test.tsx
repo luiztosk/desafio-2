@@ -4,7 +4,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ChatPanel from "./ChatPanel";
+import ChatPanel, { createConversation } from "./ChatPanel";
 import type { LocalConversation, LocalTurn } from "./ChatPanel";
 import type { ChatResponse } from "../types";
 
@@ -329,5 +329,67 @@ describe("ChatPanel bubble interface", () => {
     const { container } = renderPanel({ turn: makeTurn() });
     expect(container.querySelector('[aria-label="Você"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Agente"]')).not.toBeNull();
+  });
+
+  // Plan 70 §D3/§D6: "Nova conversa" dedupe — the canonical action is the
+  // only button with that exact accessible name, history items are
+  // distinctly labelled and classed, and the empty label changed.
+  it("has exactly one button with accessible name Nova conversa", () => {
+    renderPanel();
+    expect(
+      screen.getAllByRole("button", { name: "Nova conversa" }),
+    ).toHaveLength(1);
+  });
+
+  it("labels conversation list items as Abrir conversa with the item class", () => {
+    renderPanel();
+    const item = screen.getByRole("button", {
+      name: "Abrir conversa: Nova conversa",
+    });
+    expect(item.className).toContain("conversation-item");
+    expect(
+      (item.getAttribute("aria-label") ?? "").startsWith("Abrir conversa:"),
+    ).toBe(true);
+  });
+
+  it("marks closed conversation items as encerrada in the accessible name", () => {
+    const closed: LocalConversation = {
+      ...makeConversation(),
+      id: "conv-closed",
+      status: "closed",
+    };
+    render(
+      <ChatPanel
+        conversations={[closed]}
+        activeConversation={closed}
+        sending={false}
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        onSend={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    const item = screen.getByRole("button", {
+      name: "Abrir conversa: Nova conversa (encerrada)",
+    });
+    expect(item.className).toContain("conversation-item");
+    expect(item.textContent).toContain("(encerrada)");
+  });
+
+  it("styles the canonical Nova conversa button as primary", () => {
+    renderPanel();
+    const canonical = screen.getByRole("button", { name: "Nova conversa" });
+    expect(canonical.className).toContain("btn-primary");
+    expect(canonical.className).toContain("conversation-new-button");
+  });
+
+  it("defaults a new conversation label to Sem mensagens ainda", () => {
+    expect(createConversation().label).toBe("Sem mensagens ainda");
+  });
+
+  it("renders a turn user and assistant text in the transcript", () => {
+    const { container } = renderPanel({ turn: makeTurn() });
+    expect(container.textContent).toContain("Olá");
+    expect(container.textContent).toContain("Resposta do agente.");
   });
 });

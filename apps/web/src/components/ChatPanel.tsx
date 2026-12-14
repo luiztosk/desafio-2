@@ -39,7 +39,7 @@ export function newId(): string {
 export function createConversation(): LocalConversation {
   return {
     id: newId(),
-    label: "Nova conversa",
+    label: "Sem mensagens ainda",
     sessionId: null,
     status: "open",
     turns: [],
@@ -267,7 +267,11 @@ export default function ChatPanel(props: ChatPanelProps) {
     <section aria-label="Conversa" className="chat-panel">
       <div className="chat-layout">
         <nav aria-label="Conversas" className="conversation-nav">
-          <button type="button" onClick={props.onNewConversation}>
+          <button
+            type="button"
+            className="btn-primary conversation-new-button"
+            onClick={props.onNewConversation}
+          >
             Nova conversa
           </button>
           <ul className="conversation-list">
@@ -275,6 +279,12 @@ export default function ChatPanel(props: ChatPanelProps) {
               <li key={conversation.id}>
                 <button
                   type="button"
+                  className="conversation-item"
+                  aria-label={
+                    "Abrir conversa: " +
+                    conversation.label +
+                    (conversation.status === "closed" ? " (encerrada)" : "")
+                  }
                   onClick={() => props.onSelectConversation(conversation.id)}
                   aria-current={
                     conversation.id === activeConversation.id ? "true" : undefined
