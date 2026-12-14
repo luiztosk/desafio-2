@@ -68,7 +68,22 @@ select:focus-visible {
 }
 
 .auth-screen h2 {
+  /* UA heading presentation restored (Tailwind preflight resets it):
+     bare <h2> in AuthScreen has no class; pre-slice UA defaults were
+     1.5em / 700 / 0.83em block margins. Screenshot casualty fix,
+     Plan 72 P0+P1 QA loop-back — em units only, no raw values. */
+  font-size: 1.5em;
+  font-weight: 700;
   margin-top: 0;
+  margin-bottom: 0.83em;
+}
+
+.auth-screen p {
+  /* UA paragraph block margins restored (preflight resets to 0):
+     hits only the two bare AuthScreen <p> (error alert + not-
+     configured note) inside section.auth-screen. Panel bare <p>s
+     intentionally untouched — recorded residual for P2. */
+  margin-block: 1em;
 }
 
 .dev-token-block {

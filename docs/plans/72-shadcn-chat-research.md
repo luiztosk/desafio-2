@@ -686,3 +686,316 @@ headline: RANKING 1 bare primitives (adopt now) · 2 assistant-ui
   code, exact pins + pinned CLI 4.24.1, token-alias bridge over Plan
   70 tokens.css
 ```
+
+---
+
+## P0+P1 outcome (2026-12-14, slice/shadcn-p0-p1)
+
+Executed per decision record 2 (§2.1: Q-D1 recommended P0→P1, Q-D4
+Tailwind v4, Q-D5 lucide-react accept). No React 19 bump (P1.5 is a
+separate slice), no P2/P3, no frontend-design skill loaded. Coder
+summary below is non-evidence (ADR 0005 §4): reviewers/QA judge the
+diff + gate outputs quoted here.
+
+### Exact pins installed (+ peer verification at install time)
+
+Verified with `npm view` before installing, then installed exact
+(no `^`/`~` anywhere) into `apps/web/package.json` +
+`apps/web/package-lock.json` (tracked lock regenerated via
+`npm install --workspaces=false` inside `apps/web`; the workspace
+root lockfile is gitignored in this repo):
+
+| Package | Pin | Peer check |
+|---|---|---|
+| `tailwindcss` | 4.3.5 | — |
+| `@tailwindcss/vite` | 4.3.5 | peer `vite ^5.2.0 \|\| ^6 \|\| ^7 \|\| ^8` — installed vite 5.4.21 qualifies, no Vite bump |
+| `radix-ui` | 1.8.4 | peer react `^16.8 \|\| ^17 \|\| ^18 \|\| ^19` — react 18.3.1 qualifies |
+| `lucide-react` | 1.91.0 | peer react `^16.5.1 \|\| ^17 \|\| ^18 \|\| ^19` — qualifies (Q-D5) |
+| `class-variance-authority` | 0.7.1 | — |
+| `clsx` | 2.1.1 | — |
+| `tailwind-merge` | 3.7.3 | — |
+| `shadcn` (devDependency) | 4.24.1 | CLI pin per §5.2.1; run only via local bin / `npx shadcn@4.24.1`, never `@latest`, no MCP entry anywhere |
+
+**Vendoring path taken: hand-vendored from registry JSON.**
+`shadcn init` is interactive; instead `components.json` was
+hand-written to the frozen values below and the four items copied
+from fetched registry JSON. The pinned CLI is present for future
+re-vendor diffs (`node_modules/.bin/shadcn --version` → 4.24.1).
+
+### components.json frozen values (`apps/web/components.json`)
+
+`style: new-york-v4` (Radix flavor, explicitly NOT `base-*`),
+`rsc: false`, `tsx: true`, `tailwind.config: ""`,
+`tailwind.css: src/index.css`, `tailwind.baseColor: neutral`
+(irrelevant once bridge aliases win, recorded per §5.2.3),
+`tailwind.cssVariables: true`, `tailwind.prefix: ""`, aliases
+`components=@/components`, `ui=@/components/ui`, `lib=@/lib`,
+`utils=@/lib/utils`, `hooks=@/hooks`, `iconLibrary: lucide`.
+
+### Provenance table (per vendored file, header in each file)
+
+Fetches 2026-12-14 from `https://ui.shadcn.com/r/styles/new-york-v4/{name}.json`;
+each file header carries item name, registry URL, "hand-vendored
+from registry JSON (shadcn CLI 4.24.1 pinned devDependency)",
+fetch date, and registryDependencies. The registry JSONs carry NO
+`registryDependencies` field (absent = none) for any of the four;
+their `dependencies` lists are:
+
+| Item | File | Registry dependencies (per JSON) | registryDependencies |
+|---|---|---|---|
+| button | `src/components/ui/button.tsx` | cn, radix-ui (+ upstream `class-variance-authority` import) | none listed |
+| sheet | `src/components/ui/sheet.tsx` | cn, radix-ui | none listed |
+| collapsible | `src/components/ui/collapsible.tsx` | radix-ui | none listed |
+| dropdown-menu | `src/components/ui/dropdown-menu.tsx` | cn, radix-ui (separator composes Radix primitive directly — no separate separator item needed) | none listed |
+
+### Adaptations (only these)
+
+- `cn` import `from "cn"` → `from "@/lib/utils"` in button/sheet/
+  dropdown-menu; new authored `apps/web/src/lib/utils.ts` exports
+  `cn = twMerge(clsx(...))`. Collapsible needs no cn (no adaptation;
+  its upstream `React.ComponentProps` type refs compile as-is —
+  typecheck exit 0, no React import added).
+- `vite.config.ts`: `tailwindcss()` plugin in order
+  `[react(), tailwindcss(), productionCsp()]` + `@` alias to `./src`
+  (`path.resolve`). Proxy + productionCsp byte-untouched otherwise.
+  Build-forced fix: `@tailwindcss/vite` is ESM-only while Vite 5
+  bundles the `.ts` config as CJS (`ESM file cannot be loaded by
+  require`) — config became async with
+  `await import("@tailwindcss/vite")`; filename and the pinned
+  `plugins: [react(), tailwindcss(), productionCsp()]` substring
+  unchanged.
+- `tsconfig.json` + `tsconfig.test.json`: `baseUrl: "."` +
+  `paths: {"@/*": ["./src/*"]}` (existing `types` preserved).
+- `vitest.config.ts`: mirrored `@` resolve alias (vitest does not
+  inherit the Vite config alias; vendored `@/lib/utils` failed to
+  resolve under vitest without it).
+- `index.css` header comment initially contained `data-*/…`, whose
+  `*/` closed the CSS comment early (Tailwind parser error at
+  build) — reworded; no semantic change.
+
+### Token bridge + import order (§5.3/§5.4)
+
+New `apps/web/src/index.css`: `@import "tailwindcss";` then
+`@theme inline` mapping every `--color-*` (incl. sidebar set) to its
+bridge var, radius utilities mapped explicitly onto the Plan 70
+ladder (`--radius-xs/sm → var(--radius-sm)`, `--radius-md →
+var(--radius-md)`, `lg/xl → var(--radius-card)`, `2xl →
+var(--radius-panel)`; shadcn's derived calc scale NOT copied over
+our names), then `:root` aliases (`--background:
+var(--surface-ground)`, `--primary: var(--accent-brand)`, `--ring:
+var(--accent-text)`, `--radius: var(--radius-md)`, full §5.3 table).
+Zero raw hex / zero `oklch(` / zero raw literals (var() refs only;
+grep NONE). No `.dark` machinery; `--proof` not aliased to warning.
+`main.tsx` imports `./index.css` BEFORE `./styles.css`; styles.css
+line 1 still `@import`s tokens.css (tokens.test.ts contract
+intact, styles.css otherwise untouched). Tailwind v4 emits
+theme/preflight/utilities in cascade layers and authored
+styles.css is unlayered/later, so authored CSS wins where specific
+— the §5.4 preflight mitigation, with the screenshot-delta
+evidence still owed at QA (below).
+**`shadcn/tailwind.css` deliberately NOT imported** (decision
+recorded in the index.css header): in CLI 4.24.1 it provides only
+data-variant/scroll-fade/shimmer utilities, none used by the four
+vendored files, and it carries its own raw literals. Consequence:
+upstream `animate-in/out`, `fade-*`, `slide-*`, `zoom-*` classes in
+sheet/dropdown-menu are inert (no tw-animate-css in the frozen pin
+list) — presentation-only, behavior unaffected.
+
+### Wiring decisions per surface
+
+- **CollapsiblePanel → ui/collapsible: WIRED.** Controlled
+  `open`/`onOpenChange`; `Collapsible asChild` on `section.panel`;
+  `CollapsibleTrigger asChild` with explicit
+  `aria-controls={\`${panelId}-body\`}` (Radix omits it when closed;
+  wrapper supplies it — trigger props spread after Radix's own);
+  button keeps `#{panelId}-toggle.panel-toggle[type=button]` +
+  title + `span.panel-chevron ⌄`; `CollapsibleContent forceMount
+  id={\`${panelId}-body`} className="panel-body" hidden={!open}`
+  (wrapper `hidden` spreads after Radix's; forceMount keeps
+  children mounted — dirty-state law verified in jsdom by the
+  untouched test). **`CollapsiblePanel.test.tsx` passes
+  BYTE-UNCHANGED (5/5).**
+- **Button: WIRED.** ChatPanel “Nova conversa” →
+  `ui/button` variant `default`, classes
+  `btn-primary conversation-new-button` preserved, text/type/onClick
+  unchanged, no other ChatPanel logic touched (follow-bottom/
+  autosize/focus intact, suite green). App error-banner buttons →
+  `ui/button` variant `secondary` with `btn-secondary` preserved
+  (copy/handlers unchanged).
+- **Sheet: vendored + mount-tested, wiring DEFERRED (recorded
+  reason).** Radix Dialog (Sheet) unmounts content on close and
+  renders via portal overlay — that breaks the side panel's
+  mounted-while-hidden dirty-state law (SettingsPanel/TracePanel
+  stay mounted under `aside#side-panel[hidden]`) and the desktop
+  inline layout, both pinned by `App.test.tsx`. Forcing it would
+  duplicate/unmount panels. `ui-primitives.test.tsx` proves the
+  vendored sheet compiles/mounts: trigger click → dialog in DOM,
+  Escape → `onOpenChange(false)`.
+- **DropdownMenu: vendored + mount-tested, wiring DEFERRED
+  (recorded reason).** `UserWidget`'s pinned contract
+  (`aria-expanded`, `aria-controls="side-panel"`, `onToggle`
+  exactly once per click — `UserWidget.test.tsx`, `App.test.tsx`)
+  conflicts with Radix menu semantics (trigger `aria-controls`
+  points at menu content id only when open; menu/portal/focus
+  semantics do not model an inline side panel). The probe opens
+  via ArrowDown (Radix source-verified path; jsdom PointerEvent
+  does not carry `button` reliably for the pointerdown path) and
+  renders its menuitem, `aria-expanded="true"`.
+- Vendored-but-unwired is therefore evidence-backed, not silent
+  dead code; panels mount exactly once under the existing aside.
+
+### Gate accommodation
+
+`scripts/gates/duplication.sh` diff: added exactly
+`--ignore "**/apps/web/src/components/ui/**"` + comment citing
+§5.1. Threshold 0.8, `--min-tokens 50`, `jscpd@4.0.5` UNCHANGED;
+authored wrappers remain fully gated. Both runs verbatim:
+1. Artifact-contaminated run (dual node_modules trees present):
+   `Found 12575 clones` / `ERROR: jscpd found too many duplicates
+   (27.46%) over threshold (0.8%)` / `duplication gate: FAIL
+   (jscpd exit 1)` scanning 24,774 files — recognized artifact
+   false-fail (Plan 58 §D7 / Plan 70 §6 precedent: `.vite`-only
+   hygiene was insufficient; node_modules trees were being read).
+2. Clean rerun after `rm -rf apps/web/node_modules apps/web/dist
+   node_modules`: `Found 23 clones` / `Total: 135 files … 203
+   (0.75%)` / `duplication gate: PASS` (exit 0). tsx row
+   30 (0.79%) within threshold on its own row.
+
+### Auth choke-point proof (§5.5)
+
+`git diff -- apps/web/src/apiClient.ts
+apps/web/src/components/AuthScreen.tsx apps/web/src/lib/auth.ts
+apps/web/src/lib/auth-steps.ts apps/web/src/lib/id-token.ts
+apps/web/src/lib/app-config.ts` → **empty** (plus
+`apps/web/src/lib/*.test.ts` untouched; `tokens.test.ts`,
+`CollapsiblePanel.test.tsx`, `UserWidget.test.tsx` byte-unchanged).
+Greps: `fetch(`/`Authorization`/`token` under `components/ui/**`
+→ NONE; hex/`oklch(` in `index.css` and `ui/**` → NONE (sheet
+`bg-black/50` is a Tailwind utility class, not a raw literal —
+reported honestly). Bundle secret grep on `apps/web/dist` for
+`AKIA…` / `BEGIN … PRIVATE KEY` / `aws_secret` → **NONE**;
+`password=` occurrences in bundled JS → 0 (no minified-Amplify
+false positives this run; an earlier wrong-relative-path grep was
+caught and rerun correctly from repo root).
+
+### Test changes (each justified)
+
+- `production-csp.test.ts` (1 expectation): plugin-list literal
+  updated to `plugins: [react(), tailwindcss(), productionCsp()]`
+  — the config genuinely changed in P0; CSP literal/count/
+  build-only assertions unchanged.
+- `vitest.config.ts`: `@` alias mirror (see Adaptations) — no test
+  expectations changed.
+- NEW `apps/web/src/shadcn-bridge.test.ts` (12 tests, node env):
+  bridge spot-checks, zero hex/oklch, exact pins + shadcn ==
+  4.24.1, components.json frozen values, vite plugin wiring, ui
+  provenance headers + no fetch/Authorization under ui/**.
+- NEW `apps/web/src/components/ui-primitives.test.tsx` (2 tests,
+  jsdom): Sheet mount + Escape-close, DropdownMenu open + item —
+  the deferred-wiring evidence above.
+- All other existing tests byte-unchanged.
+
+### Verbatim gate results (apps/web)
+
+- `npm test`: **Test Files 17 passed (17) / Tests 140 passed
+  (140)**, Duration 3.61s. (Stderr carries one upstream React 18
+  Radix Slot `forwardRef` dev warning from the Sheet probe —
+  vendored code, behavior correct; see risks.)
+- `npm run typecheck`: exit 0, no diagnostics.
+- `npm run build`: exit 0 — `dist/assets/index-*.css 38.27 kB
+  (gzip 8.16 kB)`, `dist/assets/index-*.js 524.22 kB (gzip
+  159.04 kB)`, `✓ built in ~3s`, plus the advisory >500 kB chunk
+  warning (exit unaffected).
+- Duplication: clean rerun **PASS 0.75%** (above).
+
+### Risks / residual
+
+- **Preflight visual delta owed at QA:** Tailwind preflight vs the
+  902-line authored styles.css is mitigated by import order +
+  unlayered authored CSS, but NO pixel claim is made here —
+  before/after screenshot evidence (Plan 66 §5 shape,
+  human-judged, non-gating) must be captured at QA. Login view
+  needs no auth; chat surface needs auth/backend (coordinator
+  re-shoot precedent, Plan 70 §6).
+- `animate-in/out` etc. inert without tw-animate-css (above).
+- React 18 dev-only Radix Slot ref warning in the Sheet probe
+  stderr (upstream vendored behavior; not “fixed” by editing
+  vendored logic).
+- >500 kB JS chunk advisory warning on build (not a failure).
+- Hygiene state: `apps/web/node_modules`, `apps/web/dist`, and
+  root `node_modules` were removed for the clean duplication run
+  — **QA must `npm install` in `apps/web` before running
+  test/typecheck/build.**
+- `rounded-md` etc. now resolve through the bridge radius mapping
+  (12px ladder) rather than Tailwind defaults — intentional per
+  the §5.3 collision rule; visual confirmation rides with the QA
+  screenshot bundle.
+
+#### Architect loop-back addendum (2026-12-14, M-1/M-2/M-3 + R1)
+
+- **M-2 (radius; dist-CSS evidence, pre-fix):** the built CSS
+  emitted BOTH `--radius-md:var(--radius-md)` (×1, cyclic —
+  guaranteed-invalid if it won) and `--radius-md: 12px` (×1,
+  tokens.css, later/unlayered so it won by cascade order); same
+  pair for `--radius-sm` (cyclic vs `8px`); `.rounded-md` rule:
+  `.rounded-md{border-radius:var(--radius-md)}`. So it resolved
+  to 12px in practice but the cyclic definition was formally
+  broken/fragile. **Fix in `index.css` only:** removed the
+  self-mapping `--radius-sm: var(--radius-sm)` /
+  `--radius-md: var(--radius-md)` @theme-inline lines (no copied
+  calc scale). Post-fix dist evidence: cyclic definitions **0**
+  (cyclic-pattern grep empty); remaining definitions are
+  Tailwind's layered defaults (`--radius-md:.375rem`,
+  `--radius-sm:.25rem`) plus tokens.css's later unlayered
+  `--radius-md: 12px` / `--radius-sm: 8px`, which win → rounded-md
+  = 12px, rounded-sm = 8px (Plan 70 ladder) as intended.
+- **M-1 (muted collision):** vendored ui uses only
+  `text-muted-foreground` (sheet/dropdown), no `bg-muted`/
+  `text-muted` utility — but the token path was still wrong:
+  pre-fix dist carried `--muted:var(--surface-card)` (bridge)
+  then `--muted: var(--text-muted)` (tokens deck alias, later —
+  wins), so `--color-muted: var(--muted)` would have resolved to
+  text grey. **Fix in `index.css` only:** `@theme inline`
+  `--color-muted` now points directly at `var(--surface-card)`
+  (drops the `--muted` hop) and the bridge `:root --muted` line
+  is removed (tokens.css owns the `--muted` name; deviation from
+  the §5.3 table forced by the collision, documented in the
+  index.css header). Post-fix dist: `--muted:` definitions = only
+  tokens' `var(--text-muted)`; no `--color-muted` emission (no
+  bg-muted/text-muted utility used — @theme inline substitutes at
+  use site). `--card` overlap identical-valued/benign (one-line
+  note per architect): kept as-is.
+- **M-3 (dark: utilities):** vendored button/dropdown-menu contain
+  `dark:` utilities; Tailwind v4's default dark variant is the
+  `prefers-color-scheme` media query (no `.dark` class machinery
+  added, §5.3 compliant); in light-scheme browsers those classes
+  simply don't apply and bridge aliases still resolve to the dark
+  tokens — recorded deliberately.
+- **R1 (vendored-vs-upstream body fidelity):** refetched all four
+  registry JSONs 2026-12-14, stripped provenance headers from the
+  vendored files, normalized the cn import to upstream form
+  (`@/lib/utils` → `cn`), and diffed bodies against upstream
+  `files[0].content`: button **identical** (2,382 chars, exact),
+  sheet **identical** (4,178 chars, exact), collapsible
+  **identical** (795 chars, exact), dropdown-menu **identical**
+  (8,408 chars, exact). Per-file result: only-import-adaptation
+  in button/sheet/dropdown-menu (the cn path), none in
+  collapsible; zero logic diffs anywhere.
+- Rebuild after M-1/M-2 fixes: exit 0 (same >500 kB chunk advisory).
+- **Screenshot preflight casualty (PR-evidence stage, post-QA):**
+  before/after login shots showed the byte-untouched AuthScreen bare
+  `<h2>Entrar</h2>` lost UA heading styles (`styles.css` set only
+  `margin-top: 0`; Tailwind preflight resets the rest) — restored in
+  `styles.css` only (`font-size: 1.5em; font-weight: 700;
+  margin-bottom: 0.83em`, em units, no raw values; AuthScreen.tsx
+  still byte-untouched). Bare-`<p>` audit: panel/auth-error bare
+  paragraphs lose UA 1em margins under preflight but carry no
+  authored rule and were not in the evidenced shot — reported, not
+  restyled (one-casualty scope). Pixel delta after fix: main
+  re-shoots `after-login.png` (before shot kept).
+- **Auth-`<p>` parity (loop-back 2):** re-shot delta 2.33→1.54 after
+  the h2 fix left only the AuthScreen note/error bare `<p>`s'
+  collapsed UA `margin-block: 1em` — restored via `.auth-screen p`
+  in styles.css (hits only those two paragraphs); panel bare-`<p>`
+  residual stands for P2.
+

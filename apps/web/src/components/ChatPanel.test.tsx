@@ -59,6 +59,7 @@ function renderPanel(options: {
 } = {}) {
   const onSend = vi.fn();
   const onRetry = vi.fn();
+  const onNewConversation = vi.fn();
   const conversation = makeConversation(
     options.turns ?? (options.turn ? [options.turn] : []),
   );
@@ -68,12 +69,12 @@ function renderPanel(options: {
       activeConversation={conversation}
       sending={options.sending ?? false}
       onSelectConversation={vi.fn()}
-      onNewConversation={vi.fn()}
+      onNewConversation={onNewConversation}
       onSend={onSend}
       onRetry={onRetry}
     />,
   );
-  return { ...utils, onSend, onRetry, conversation };
+  return { ...utils, onSend, onRetry, onNewConversation, conversation };
 }
 
 describe("ChatPanel bubble interface", () => {
@@ -381,6 +382,14 @@ describe("ChatPanel bubble interface", () => {
     const canonical = screen.getByRole("button", { name: "Nova conversa" });
     expect(canonical.className).toContain("btn-primary");
     expect(canonical.className).toContain("conversation-new-button");
+  });
+
+  it("wires Nova conversa as type=button calling onNewConversation", () => {
+    const { onNewConversation } = renderPanel();
+    const canonical = screen.getByRole("button", { name: "Nova conversa" });
+    expect(canonical.getAttribute("type")).toBe("button");
+    fireEvent.click(canonical);
+    expect(onNewConversation).toHaveBeenCalledTimes(1);
   });
 
   it("defaults a new conversation label to Sem mensagens ainda", () => {
