@@ -615,3 +615,85 @@ loops: coder-cap 2, mutation 1 (hardender 2 internal); QA bounce 0
 pending: human freeze G1–G5 (assumptions flagged in PR body) → main-coordinator merge gate → S0b TaskStore claim layer; coordinator deploy + post-deploy smoke (one sync turn + cross-env session continuation)
 risks: R-S0a sync generic-500 after paid settles on double-conflict/size-guard (detected, never silent); Dynamo parity proven vs fake table, not live AWS; duplication margin 0.71% vs 0.8 ceiling — watch next slices
 ```
+
+## 13. S0b outcome (TaskStore claim layer, gauntlet complete)
+
+> Executed 2026-12-14 on branch `slice/s0b-task-claim` under the
+> coordinator relay (async ownership forked; merges route to the MAIN
+> coordinator only — this slice never self-merges, never deploys).
+> Sequence: coder (TDD) → coder loop 1 (schema-gate parity) → cleaner →
+> architect → hardender → coder (mutation loop 1, equivalents) →
+> hardender re-run → QA. Downstream roles received diff + raw gate
+> output only. Human freeze questions G1–G5 (§10) remain PENDING;
+> implemented per spec recommendations and flagged as assumptions in
+> the PR body for the main-coordinator merge gate. Coordinator fence
+> honored: composition edits additive-only (+32/−0 in `main.py`; no
+> existing resolver, route, or chat-path line restructured).
+
+**Delivered (§4):** new `apps/buyer-api/src/buyer_api/tasks.py` —
+`TaskStore` protocol + `InMemoryTaskStore` + `DynamoTaskStore` over
+`task-ledger` (`pk=TASK#…`, `sk=TASK`, `schema_version=1`); status
+enum `queued|running|completed|failed` (D6/G1: `blocked` is an
+outcome field, never a status); claim token = `started_at` (D7);
+exact §4.4 conditional dialect for claim/complete/fail-from-queued/
+fail-reap on a structural Table seam (`botocore.exceptions` only, no
+resource construction at import); §5 snapshot carriage verbatim
+(`settings_snapshot` + `invocation_state` + trio `agent_state` +
+`session_version` int CAS anchor; pt-BR `message` round-trip pinned;
+session write-back CAS itself remains S3); failed outcome built by
+the store (`{text:null, clarification:null, commits:[], blocked:[entry]}`);
+schema gate `>1` raises on `get` and on `claim` (pre-read before the
+update loop, so a queued future-schema item can never be claimed —
+loop-1 parity fix); bounded 3-attempt claim retry on the unreachable
+queued-reread → `RuntimeError("task claim contention")`. Production
+composition: `_resolve_task_store` mirroring traces/sessions
+(injected store → injected ledger ⇒ memory → backend; dynamo reuses
+the shared resolved Table, no second factory lookup) +
+`create_app(task_store=…)` resolved-but-unused held as
+`app.state.task_store` — NO routes, NO queue, NO worker, NO TRACE
+writes (store layer only, chat path untouched). Infra verified, no
+delta: both buyer stacks already `grantReadWriteData(task-ledger)`
+(`buyer-lambda.ts:52-53`, `buyer-api.ts:77-78`) and pin
+`LEDGER_BACKEND=dynamo`; stacks/runtime untouched.
+
+**Claim-race evidence (§7):** fake-Dynamo conditional tests pin
+exactly-one winner (sequential + interleaved two-claimant claims:
+first `"claimed"`, second `"already_running"`, `started_at` stays
+the winner's); terminal claims → `"terminal"`; missing →
+`"missing"`; stale boundary inclusive (`started_at ==
+stale_before_iso` → `"stale_running"`, +1s → `"already_running"`);
+wrong-token complete/fail → `False` byte-unchanged; parity over both
+impls; no-`sk=TRACE` proof on the fake. Root mirror
+`tests/test_task_store_hardening.py` carries the killing predicates
+over the same public seams (mutmut-collected, PR #83/S0a precedent).
+
+**Gates (principal re-run, `scripts/gates/check.sh`, exit 0):**
+`PASS test / PASS lint / PASS complexity (0 at/over CRAP 10; worst
+touched claim 8.0) / PASS deps (4/4) / PASS duplication (0.74% < 0.8,
+no clone in new files) / PASS mutation (survived=0 unchecked=0)`.
+Frozen suite (QA, public interfaces): 80 passed, 20 skipped,
+0 failed — `features/**` zero-delta confirmed (`git status` clean).
+Mutation path: 93 touched-scope survivors → root-mirror pins → 2
+equivalent redundant-`deepcopy` mutants → coder retired by
+construction → hardender re-run PASS (2 pre-existing timeouts in
+untouched `traces.py`/`signer.py` recur in the artifact, outside the
+gate's survived/unchecked counts). Architect PASS (3 non-blocking
+notes: traces private-helper reuse mirrors S0a precedent;
+`app.state` as second DI pattern for S1 to settle; resolver fallback
+unreachable via `create_app`, mirroring sessions/traces). QA verdict:
+**PASS**, 0 bounce to coder.
+
+**Loops:** schema-gate parity 1 (coder); cleaner-cap 1 (cleanup
+landed, post-cleanup verification completed by principal gate runs);
+mutation 1 (hardender hardening + coder equivalent-retirement +
+hardender re-run). No cause hit the 2-loop escalation cap.
+
+```
+goal: Plan 68 S0b — TaskStore claim layer (TASK items, claim-once §4.4 dialect, snapshot carriage) over task-ledger, resolved-but-unused, zero infra delta
+acceptance: Plan 68 §7 S0b rows verified (create/get+duplicate, claim race exactly-one, stale inclusive boundary, terminal/missing, complete/fail token shapes, no-TRACE, parity, composition branches); frozen ACC-001…086 zero-delta (features untouched); proposed ACC-098…102 NOT written (G5 pending)
+diff: apps/buyer-api (new tasks.py, main.py +32 additive-only, test_task_store), tests/test_task_store_hardening.py mirror, this plan outcome — PR on slice/s0b-task-claim, no merge, no deploy
+gates: check.sh PASS test/lint/complexity/deps/duplication/mutation (survived=0 unchecked=0); features 80 passed/20 skipped/0 failed
+loops: schema-parity 1, cleaner-cap 1 (principal-verified), mutation 1; QA bounce 0
+pending: human freeze G1–G5 (assumptions flagged in PR body) → main-coordinator merge gate → S1 (routes consume _resolve_task_store/app.state.task_store); coordinator deploy decision (main deploys; slice never deploys)
+risks: R-S0c TASK message retention/no-TTL (traces stay text-free); Dynamo parity proven vs pinned fake dialect, not live AWS; duplication margin 0.74% vs 0.8 ceiling — watch next slices; claim pre-read adds one consistent read per claim (spec-mandated gate, dialect unchanged)
+```
