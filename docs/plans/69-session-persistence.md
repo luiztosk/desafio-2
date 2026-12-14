@@ -550,14 +550,19 @@ risks: bounded-scan listing cost (10k budget, index follow-up); duplication marg
 **Delivered:** `GET /sessions`, `GET /sessions/{session_id}`
 (exact FastAPI param name, `main.py:774`), `GET /traces` registered
 on **both** buyer stacks (`BuyerLambdaStack` + `BuyerApiStack`,
-5 → 8 routes/stack), each reusing the stack's shared integration
+5 → 8 routes/stack on the slice base; after merging `origin/main`
+@9ff2731 — which added the 2 Plan 63 S2 chat-task routes per
+stack — merged pins read 7 → 10/stack, slice delta unchanged at
++3/stack via union conflict resolution), each reusing the stack's
+shared integration
 and `this.authorizer` JWT authorizer verbatim per sibling pattern.
 No CORS change (GET already allowed both stacks), no IAM change
 (`grantReadWriteData` on `task-ledger` pre-existing both stacks,
 covers `Scan`). Template delta is additive-only: six new
 `AWS::ApiGatewayV2::Route` resources, no new
 Integration/Authorizer. Infra jest pins: exact sorted RouteKey
-lists + route count 8 on both stacks, sole-integration count == 1
+lists + route count (8 on slice base, 10 post-merge) on both
+stacks, sole-integration count == 1
 (hardender pin), every-route JWT loops cover the new routes.
 
 **Gates (principal run):** infra jest 82/82 pass (re-run after the

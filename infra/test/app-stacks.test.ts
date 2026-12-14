@@ -274,28 +274,39 @@ describe('buyer-api stack (D6.3)', () => {
     );
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
-    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 8);
+    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 10);
     // Sole integration: a duplicate ALB integration (even to the same
     // listener, e.g. without the explicit VpcLink) for a new route must
     // not survive the every-route listener loop below.
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Integration'), 1);
   });
 
-  it('exposes exactly GET /admin/traces, GET /sessions, GET /sessions/{session_id}, GET /settings, GET /traces, POST /admin/invites, POST /chat and PUT /settings, no /tasks anywhere', () => {
+  it('exposes exactly GET /admin/traces, GET /chat/tasks/{task_id}, GET /sessions, GET /sessions/{session_id}, GET /settings, GET /traces, POST /admin/invites, POST /chat, POST /chat/tasks and PUT /settings (Plan 63 S2 + Plan 69 §D-H)', () => {
     const routeKeys = resourcesOfType(template, 'AWS::ApiGatewayV2::Route')
       .map(([, r]) => r.Properties?.RouteKey)
       .sort();
     assert.deepEqual(routeKeys, [
       'GET /admin/traces',
+      'GET /chat/tasks/{task_id}',
       'GET /sessions',
       'GET /sessions/{session_id}',
       'GET /settings',
       'GET /traces',
       'POST /admin/invites',
       'POST /chat',
+      'POST /chat/tasks',
       'PUT /settings',
     ]);
-    assert.equal(JSON.stringify(template).includes('/tasks'), false);
+    assert.equal(countOfType(template, 'AWS::SQS::Queue'), 2);
+    // Plan 63 §17: Fargate queue names are the distinct -fargate literals
+    // (the Lambda-path pair lives in BuyerLambdaStack).
+    const queueNames = resourcesOfType(template, 'AWS::SQS::Queue')
+      .map(([, r]) => r.Properties?.QueueName)
+      .sort();
+    assert.deepEqual(queueNames, [
+      'buyer-chat-tasks-fargate-dlq.fifo',
+      'buyer-chat-tasks-fargate.fifo',
+    ]);
   });
 
   it('binds a JWT authorizer to the Cognito issuer with Authorization identity source', () => {
@@ -381,7 +392,7 @@ describe('buyer-api stack (D6.3)', () => {
     }
   });
 
-  it('pins the D4 env table (8 keys incl. COGNITO_* and DYNAMODB_USER_SETTINGS_TABLE), asset image and SELLER_ADDRESS as secret only', () => {
+  it('pins the D4 env table (9 keys incl. COGNITO_*, DYNAMODB_USER_SETTINGS_TABLE and CHAT_TASK_QUEUE_URL), asset image and SELLER_ADDRESS as secret only', () => {
     const container = containerOf(template);
     assert.equal(container.Name, 'buyer-api');
     // Lib 2.279.0 fromAsset publishes to the bootstrap container-assets
@@ -407,6 +418,7 @@ describe('buyer-api stack (D6.3)', () => {
     const env = envMap(container);
     assert.deepEqual(Object.keys(env).sort(), [
       'AWS_REGION',
+      'CHAT_TASK_QUEUE_URL',
       'COGNITO_USER_POOL_CLIENT_ID',
       'COGNITO_USER_POOL_ID',
       'DYNAMODB_TASK_LEDGER_TABLE',
@@ -415,6 +427,30 @@ describe('buyer-api stack (D6.3)', () => {
       'SELLER_API_URL',
       'X402_KMS_KEY_ID',
     ]);
+    // Plan 63 §17: same-stack queue URL intrinsic (Ref/GetAtt to the own
+    // -fargate queue logical id, never an Fn::ImportValue).
+    assert.equal(
+      typeof env.CHAT_TASK_QUEUE_URL,
+      'object',
+      'CHAT_TASK_QUEUE_URL must be the same-stack queue URL intrinsic',
+    );
+    const fargateMainQueue = resourcesOfType(template, 'AWS::SQS::Queue').find(
+      ([, r]) => r.Properties?.QueueName === 'buyer-chat-tasks-fargate.fifo',
+    );
+    assert.ok(
+      fargateMainQueue,
+      'buyer-chat-tasks-fargate.fifo queue must exist in BuyerApiStack',
+    );
+    const chatQueueJson = JSON.stringify(env.CHAT_TASK_QUEUE_URL ?? {});
+    assert.ok(
+      chatQueueJson.includes(fargateMainQueue[0]),
+      `CHAT_TASK_QUEUE_URL must ref own-stack queue ${fargateMainQueue[0]}, got ${chatQueueJson}`,
+    );
+    assert.equal(
+      chatQueueJson.includes('Fn::ImportValue'),
+      false,
+      `CHAT_TASK_QUEUE_URL must be same-stack, not an import, got ${chatQueueJson}`,
+    );
     assert.equal(env.LEDGER_BACKEND, 'dynamo');
     assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');
     assert.equal(env.DYNAMODB_USER_SETTINGS_TABLE, 'user-settings');
@@ -703,11 +739,15 @@ describe('secrets stack (D6.7)', () => {
 });
 
 describe('cross-cutting (D6.8)', () => {
-  it('no template carries secret values, /tasks routes, placeholder image or VPC lookup context keys', () => {
+  it('no template carries secret values, placeholder image or VPC lookup context keys; /tasks banned outside buyer (Plan 63 S2)', () => {
     for (const [name, template] of Object.entries(templates)) {
       const json = JSON.stringify(template);
       assert.equal(json.includes('SecretString'), false, `${name}: SecretString`);
-      assert.equal(json.includes('/tasks'), false, `${name}: /tasks`);
+      // Plan 63 S2: the buyer template legitimately carries /chat/tasks
+      // routes; every other template stays banned from /tasks.
+      if (name !== 'buyer') {
+        assert.equal(json.includes('/tasks'), false, `${name}: /tasks`);
+      }
       assert.equal(json.includes('amazonlinux'), false, `${name}: amazonlinux`);
       assert.equal(json.includes('vpc-id'), false, `${name}: vpc-id context`);
       assert.equal(

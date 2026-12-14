@@ -14,7 +14,7 @@ import { BuyerLambdaStack } from '../src/stacks/buyer-lambda';
 // gated main.ts wires it: foundations with allowLambdaSign: true, the
 // two Fargate stacks (env parity + the inherited ledger grant), then
 // the two Lambda stacks. Stack modules only — never main.ts. WebStack
-// is not needed here; app-stacks.test.ts stays byte-untouched.
+// is not needed here.
 
 const app = new App();
 const secretsStack = new SecretsManagerStack(app, 'SecretsManagerStack');
@@ -42,7 +42,10 @@ const buyerLambdaStack = new BuyerLambdaStack(app, 'BuyerLambdaStack', {
 });
 
 // Default-mode KmsStack (no allowLambdaSign): the flag-OFF template
-// must carry no lambda principal (D5 byte-identical claim).
+// must carry no lambda principal. Plan 63 §17: the buyer-payment role's
+// SQS statements are unconditional (both queue ARNs in both modes), so
+// only the trust principal differs across the flag — no byte-identical
+// KmsStack claim survives §17.
 const defaultApp = new App();
 const defaultKmsStack = new KmsStack(defaultApp, 'KmsStack');
 
@@ -95,14 +98,47 @@ function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [value];
 }
 
+// Functions are distinguished by ImageConfig.Command (Plan 63 S2:
+// BuyerLambdaStack now has API app.handler + worker app.worker_handler).
+function lambdaFunctionByCommand(
+  template: TemplateJson,
+  command: string,
+): [string, ResourceJson] {
+  const found = resourcesOfType(template, 'AWS::Lambda::Function').filter(
+    ([, fn]) =>
+      JSON.stringify(fn.Properties?.ImageConfig?.Command ?? []) ===
+      JSON.stringify([command]),
+  );
+  assert.equal(
+    found.length,
+    1,
+    `expected exactly one function with command ${command}`,
+  );
+  return found[0];
+}
+
 function lambdaFunction(template: TemplateJson): [string, ResourceJson] {
-  return onlyResource(template, 'AWS::Lambda::Function');
+  return lambdaFunctionByCommand(template, 'app.handler');
 }
 
 function lambdaEnv(template: TemplateJson): Record<string, any> {
   const [, fn] = lambdaFunction(template);
   return fn.Properties?.Environment?.Variables ?? {};
 }
+
+// Plan 63 S2 §15: the API and worker functions share this exact
+// 9-key env set (CHAT_TASK_QUEUE_URL included; AWS_REGION excluded).
+const EXPECTED_BUYER_LAMBDA_ENV_KEYS = [
+  'CHAT_TASK_QUEUE_URL',
+  'COGNITO_USER_POOL_CLIENT_ID',
+  'COGNITO_USER_POOL_ID',
+  'DYNAMODB_TASK_LEDGER_TABLE',
+  'DYNAMODB_USER_SETTINGS_TABLE',
+  'LEDGER_BACKEND',
+  'SELLER_ADDRESS_SECRET_ARN',
+  'SELLER_API_URL',
+  'X402_KMS_KEY_ID',
+];
 
 // Reserved Lambda env keys (AWS docs "Defined runtime environment
 // variables" + legacy AWS_SECURITY_TOKEN): CreateFunction rejects any
@@ -181,6 +217,120 @@ function fargateSecrets(container: Record<string, any>): Record<string, any> {
   return secrets;
 }
 
+// Plan 63 §17: logical id of the queue with the pinned QueueName.
+function queueLogicalId(template: TemplateJson, queueName: string): string {
+  const found = resourcesOfType(template, 'AWS::SQS::Queue').filter(
+    ([, r]) => r.Properties?.QueueName === queueName,
+  );
+  assert.equal(
+    found.length,
+    1,
+    `expected exactly one queue named ${queueName}`,
+  );
+  return found[0][0];
+}
+
+// Plan 63 §17: a same-stack queue reference (Ref/GetAtt to the own-stack
+// queue logical id) — never an Fn::ImportValue from another stack.
+function assertSameStackQueueRef(
+  valueJson: string,
+  logicalId: string,
+  label: string,
+): void {
+  assert.ok(
+    valueJson.includes(logicalId),
+    `${label} must ref the own-stack queue logical id ${logicalId}, got ${valueJson}`,
+  );
+  assert.equal(
+    valueJson.includes('Fn::ImportValue'),
+    false,
+    `${label} must be a same-stack intrinsic, not an import, got ${valueJson}`,
+  );
+  assert.equal(
+    valueJson.includes('BuyerApiStack'),
+    false,
+    `${label} must not reference BuyerApiStack, got ${valueJson}`,
+  );
+  assert.equal(
+    valueJson.includes('SellerApiStack'),
+    false,
+    `${label} must not reference SellerApiStack, got ${valueJson}`,
+  );
+}
+
+// Plan 63 §17: pin one stack's FIFO queue pair (attrs + redrive 3 to the
+// DLQ logical id). RedrivePolicy renders as a JSON string or an Fn::Join
+// intrinsic depending on CDK version paths; normalize to text either way.
+function assertChatTaskQueuePair(
+  template: TemplateJson,
+  mainName: string,
+  dlqName: string,
+  stackLabel: string,
+): void {
+  const queues = resourcesOfType(template, 'AWS::SQS::Queue');
+  assert.equal(
+    queues.length,
+    2,
+    `${stackLabel} must own exactly 2 queues`,
+  );
+  const dlqEntry = queues.find(
+    ([, r]) => r.Properties?.QueueName === dlqName,
+  );
+  const mainEntry = queues.find(
+    ([, r]) => r.Properties?.QueueName === mainName,
+  );
+  assert.ok(dlqEntry, `${stackLabel} DLQ ${dlqName} must exist`);
+  assert.ok(mainEntry, `${stackLabel} main queue ${mainName} must exist`);
+  const [dlqId, dlq] = dlqEntry;
+  const [, main] = mainEntry;
+  for (const [label, queue] of [
+    ['main', main],
+    ['dlq', dlq],
+  ] as Array<[string, ResourceJson]>) {
+    assert.equal(queue.Properties?.FifoQueue, true, `${label} FifoQueue`);
+    assert.equal(
+      queue.Properties?.VisibilityTimeout,
+      660,
+      `${label} VisibilityTimeout`,
+    );
+    assert.equal(
+      queue.Properties?.MessageRetentionPeriod,
+      1209600,
+      `${label} MessageRetentionPeriod`,
+    );
+  }
+  assert.notEqual(
+    main.Properties?.ContentBasedDeduplication,
+    true,
+    'main ContentBasedDeduplication must not be true (dedup id is task_id, app-side)',
+  );
+  const redriveRaw = main.Properties?.RedrivePolicy;
+  let redriveText: string;
+  const joinParts = (redriveRaw as Record<string, any> | undefined)?.[
+    'Fn::Join'
+  ]?.[1];
+  if (typeof redriveRaw === 'string') {
+    redriveText = redriveRaw;
+  } else if (Array.isArray(joinParts)) {
+    redriveText = joinParts
+      .map((part: unknown) =>
+        typeof part === 'string' ? part : JSON.stringify(part),
+      )
+      .join('');
+  } else {
+    redriveText = JSON.stringify(redriveRaw ?? {});
+  }
+  assert.ok(
+    redriveText.includes(dlqId),
+    `redrive deadLetterTargetArn must ref the DLQ logical id ${dlqId}, got ${redriveText}`,
+  );
+  assert.ok(
+    redriveText.includes('"maxReceiveCount":"3"') ||
+      redriveText.includes('"maxReceiveCount":3'),
+    `redrive maxReceiveCount must be 3, got ${redriveText}`,
+  );
+}
+
 // D7.1: every route must target a payload-2.0 AWS_PROXY integration
 // whose URI references the stack's Lambda function.
 function assertLambdaRoutes(template: TemplateJson, stack: string): void {
@@ -219,13 +369,16 @@ function assertLambdaRoutes(template: TemplateJson, stack: string): void {
   }
 }
 
-// D7.3: pinned function shape.
+// D7.3: pinned function shape (Plan 63 S2: command/timeout parameterized
+// so the worker shape can share this helper with the API/seller shapes).
 function assertFunctionShape(
   template: TemplateJson,
+  command: string,
   memory: number,
+  timeout: number,
   stack: string,
 ): void {
-  const [, fn] = lambdaFunction(template);
+  const [, fn] = lambdaFunctionByCommand(template, command);
   const props = fn.Properties ?? {};
   assert.equal(props.PackageType, 'Image', `${stack} must be image-packaged`);
   const imageUriJson = JSON.stringify(props.Code?.ImageUri ?? {});
@@ -236,11 +389,11 @@ function assertFunctionShape(
   );
   assert.deepEqual(
     props.ImageConfig?.Command,
-    ['app.handler'],
-    `${stack} ImageConfig.Command must be the Mangum handler override`,
+    [command],
+    `${stack} ImageConfig.Command must be the ${command} override`,
   );
   assert.equal(props.MemorySize, memory, `${stack} memory`);
-  assert.equal(props.Timeout, 29, `${stack} timeout`);
+  assert.equal(props.Timeout, timeout, `${stack} timeout`);
   assert.deepEqual(props.Architectures, ['x86_64'], `${stack} architecture`);
 }
 
@@ -367,7 +520,7 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
   });
 
   it('pins the function shape: image, CMD app.handler, 512MB, 29s, x86_64', () => {
-    assertFunctionShape(template, 512, 'SellerLambdaStack');
+    assertFunctionShape(template, 'app.handler', 512, 29, 'SellerLambdaStack');
   });
 
   it('pins the exact 5-key env set with Fargate-identical literals and plumbing exports', () => {
@@ -460,8 +613,8 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
 describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
   const template = templates.buyerLambda;
 
-  it('has exactly 1 function, 1 API, 8 routes, 1 authorizer, 1 integration', () => {
-    assert.equal(countOfType(template, 'AWS::Lambda::Function'), 1);
+  it('has exactly 2 functions, 1 API, 10 routes, 1 authorizer, 1 integration', () => {
+    assert.equal(countOfType(template, 'AWS::Lambda::Function'), 2);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
     // Sole integration: a duplicate Lambda integration for a new route
@@ -472,12 +625,14 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
       .sort();
     assert.deepEqual(routeKeys, [
       'GET /admin/traces',
+      'GET /chat/tasks/{task_id}',
       'GET /sessions',
       'GET /sessions/{session_id}',
       'GET /settings',
       'GET /traces',
       'POST /admin/invites',
       'POST /chat',
+      'POST /chat/tasks',
       'PUT /settings',
     ]);
     assertLambdaRoutes(template, 'BuyerLambdaStack');
@@ -499,6 +654,9 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
       sellerAddressSecret: secrets.sellerAddressSecret,
       cdpCredentialsSecret: secrets.cdpCredentialsSecret,
     });
+    // Plan 63 §17: BuyerLambdaStack owns its queue pair internally (no
+    // chatTaskQueue prop, no throwaway queue stack); ledger-grant
+    // isolation still holds (no BuyerApiStack grant can leak in here).
     new BuyerLambdaStack(standalone, 'BuyerLambdaStack', {
       cognitoStack: pool,
       kmsStack: kms,
@@ -523,22 +681,40 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     assertZeroForbiddenTypes(template, 'BuyerLambdaStack');
   });
 
-  it('pins the function shape: image, CMD app.handler, 1024MB, 29s, x86_64', () => {
-    assertFunctionShape(template, 1024, 'BuyerLambdaStack');
+  it('pins the API function shape: image, CMD app.handler, 1024MB, 29s, x86_64', () => {
+    assertFunctionShape(template, 'app.handler', 1024, 29, 'BuyerLambdaStack');
   });
 
-  it('pins the exact 8-key env set; SELLER_API_URL wired to the Lambda seller', () => {
+  it('pins the worker function shape: CMD app.worker_handler, 1024MB, 600s, reserved 10, x86_64', () => {
+    assertFunctionShape(
+      template,
+      'app.worker_handler',
+      1024,
+      600,
+      'BuyerLambdaStack worker',
+    );
+    const [, fn] = lambdaFunctionByCommand(template, 'app.worker_handler');
+    assert.equal(
+      fn.Properties?.ReservedConcurrentExecutions,
+      10,
+      'worker ReservedConcurrentExecutions must be 10',
+    );
+  });
+
+  it('pins the exact 9-key env set; SELLER_API_URL wired to the Lambda seller', () => {
     const env = lambdaEnv(template);
-    assert.deepEqual(Object.keys(env).sort(), [
-      'COGNITO_USER_POOL_CLIENT_ID',
-      'COGNITO_USER_POOL_ID',
-      'DYNAMODB_TASK_LEDGER_TABLE',
-      'DYNAMODB_USER_SETTINGS_TABLE',
-      'LEDGER_BACKEND',
-      'SELLER_ADDRESS_SECRET_ARN',
-      'SELLER_API_URL',
-      'X402_KMS_KEY_ID',
-    ]);
+    assert.deepEqual(
+      Object.keys(env).sort(),
+      EXPECTED_BUYER_LAMBDA_ENV_KEYS,
+    );
+    // Plan 63 §17: queue URL refs this stack's own main queue (same-stack
+    // intrinsic, never an import from BuyerApiStack).
+    const chatQueueJson = JSON.stringify(env.CHAT_TASK_QUEUE_URL ?? {});
+    assertSameStackQueueRef(
+      chatQueueJson,
+      queueLogicalId(template, 'buyer-chat-tasks.fifo'),
+      'CHAT_TASK_QUEUE_URL',
+    );
     const fargate = fargateEnv(fargateContainer(templates.buyerFargate));
     for (const literal of [
       'LEDGER_BACKEND',
@@ -590,6 +766,24 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     assert.equal('SELLER_ADDRESS' in env, false, 'SELLER_ADDRESS must be loader-injected');
     assert.equal('CDP_API_KEY_ID' in env, false);
     assert.equal('CDP_API_KEY_SECRET' in env, false);
+  });
+
+  it('pins the worker function env: exact same 9-key set as the API function', () => {
+    const [, fn] = lambdaFunctionByCommand(template, 'app.worker_handler');
+    const env = fn.Properties?.Environment?.Variables ?? {};
+    assert.deepEqual(
+      Object.keys(env).sort(),
+      EXPECTED_BUYER_LAMBDA_ENV_KEYS,
+    );
+    const chatQueueJson = JSON.stringify(env.CHAT_TASK_QUEUE_URL ?? {});
+    assertSameStackQueueRef(
+      chatQueueJson,
+      queueLogicalId(template, 'buyer-chat-tasks.fifo'),
+      'worker CHAT_TASK_QUEUE_URL',
+    );
+    assert.equal(env.LEDGER_BACKEND, 'dynamo');
+    assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');
+    assert.equal(env.DYNAMODB_USER_SETTINGS_TABLE, 'user-settings');
   });
 
   it('sets no reserved Lambda env keys on the function (runtime-injected)', () => {
@@ -846,6 +1040,39 @@ describe('default kms stack (Plan 52 D5 flag OFF)', () => {
       false,
     );
   });
+
+  it('still grants the unconditional dual-queue SQS statements (Plan 63 §17)', () => {
+    // §17: KmsStack SQS grants are unconditional (both allowLambdaSign
+    // modes) — the Fargate path needs its grant even when the Lambda
+    // stacks are absent, and a grant on a not-yet-created queue ARN
+    // string is harmless. Only the trust principal differs by mode.
+    const json = JSON.stringify(templates.defaultKms);
+    for (const literal of [
+      'buyer-chat-tasks.fifo',
+      'buyer-chat-tasks-fargate.fifo',
+    ]) {
+      assert.ok(
+        json.includes(literal),
+        `default KmsStack must grant SQS on ${literal}`,
+      );
+    }
+    for (const dlqLiteral of [
+      'buyer-chat-tasks-dlq.fifo',
+      'buyer-chat-tasks-fargate-dlq.fifo',
+    ]) {
+      assert.equal(
+        json.includes(dlqLiteral),
+        false,
+        `default KmsStack SQS grants must carry no DLQ ARN (${dlqLiteral})`,
+      );
+    }
+    assert.equal(json.includes('sqs:*'), false, 'default KmsStack: sqs:*');
+    assert.equal(
+      json.includes('"sqs:SendMessage"'),
+      true,
+      'default KmsStack must grant sqs:SendMessage unconditionally',
+    );
+  });
 });
 
 describe('buyer CORS preflight (live preflight fix)', () => {
@@ -920,9 +1147,11 @@ describe('buyer CORS preflight (live preflight fix)', () => {
 
 describe('cross-cutting (D7.8)', () => {
   it('no Lambda/KMS template carries secret values, placeholder image or context lookups', () => {
+    // Plan 63 S2: buyerLambda is out of the /tasks ban (it legitimately
+    // carries /chat/tasks routes, scoped-asserted below); the other
+    // templates stay banned.
     const named: Record<string, TemplateJson> = {
       sellerLambda: templates.sellerLambda,
-      buyerLambda: templates.buyerLambda,
       gatedKms: templates.kms,
       defaultKms: templates.defaultKms,
     };
@@ -937,6 +1166,211 @@ describe('cross-cutting (D7.8)', () => {
         false,
         `${name}: availability-zones context`,
       );
+    }
+  });
+
+  it('scopes buyerLambda /tasks occurrences to the two chat-task route keys (Plan 63 S2)', () => {
+    const taskRouteKeys = resourcesOfType(
+      templates.buyerLambda,
+      'AWS::ApiGatewayV2::Route',
+    )
+      .map(([, r]) => r.Properties?.RouteKey)
+      .filter((k) => typeof k === 'string' && k.includes('/tasks'))
+      .sort();
+    assert.deepEqual(taskRouteKeys, [
+      'GET /chat/tasks/{task_id}',
+      'POST /chat/tasks',
+    ]);
+  });
+});
+
+describe('async chat infra (Plan 63 S2 + §17 queue-move)', () => {
+  it('owns FIFO main queue + DLQ in BuyerLambdaStack with pinned attrs and redrive (§17)', () => {
+    assertChatTaskQueuePair(
+      templates.buyerLambda,
+      'buyer-chat-tasks.fifo',
+      'buyer-chat-tasks-dlq.fifo',
+      'BuyerLambdaStack',
+    );
+  });
+
+  it('owns the distinct -fargate FIFO pair in BuyerApiStack with pinned attrs and redrive (§17)', () => {
+    assertChatTaskQueuePair(
+      templates.buyerFargate,
+      'buyer-chat-tasks-fargate.fifo',
+      'buyer-chat-tasks-fargate-dlq.fifo',
+      'BuyerApiStack',
+    );
+  });
+
+  it('carries zero dependency on SellerApiStack/BuyerApiStack in BuyerLambdaStack (§17)', () => {
+    const json = JSON.stringify(templates.buyerLambda);
+    const importTargets = [
+      ...json.matchAll(/"Fn::ImportValue":"([^"]+)"/g),
+    ].map((m) => m[1]);
+    assert.ok(
+      importTargets.length >= 1,
+      'dependency scan must be non-vacuous (imports exist)',
+    );
+    assert.ok(
+      importTargets.some((t) => t.includes('KmsStack:ExportsOutput')),
+      `scan must see allowed KmsStack imports, got ${importTargets}`,
+    );
+    assert.ok(
+      importTargets.some((t) => t.includes('CognitoStack:ExportsOutput')),
+      `scan must see allowed CognitoStack imports, got ${importTargets}`,
+    );
+    for (const target of importTargets) {
+      assert.equal(
+        target.includes('SellerApiStack'),
+        false,
+        `BuyerLambdaStack must not import SellerApiStack, got ${target}`,
+      );
+      assert.equal(
+        target.includes('BuyerApiStack'),
+        false,
+        `BuyerLambdaStack must not import BuyerApiStack, got ${target}`,
+      );
+    }
+    assert.equal(
+      json.includes('BuyerApiStack:ExportsOutput'),
+      false,
+      'BuyerLambdaStack must not reference BuyerApiStack exports',
+    );
+    assert.equal(
+      json.includes('SellerApiStack:ExportsOutput'),
+      false,
+      'BuyerLambdaStack must not reference SellerApiStack exports',
+    );
+    assert.equal(
+      json.includes('BuyerApiStack'),
+      false,
+      'BuyerLambdaStack template must not mention BuyerApiStack at all',
+    );
+  });
+
+  it('wires exactly one ESM in BuyerLambdaStack on its own queue (batch 1, window 0, same-stack ARN) and none in BuyerApiStack (§17)', () => {
+    const [, esm] = onlyResource(
+      templates.buyerLambda,
+      'AWS::Lambda::EventSourceMapping',
+    );
+    assert.equal(esm.Properties?.BatchSize, 1, 'ESM BatchSize');
+    assert.equal(
+      esm.Properties?.MaximumBatchingWindowInSeconds,
+      0,
+      'ESM MaximumBatchingWindowInSeconds',
+    );
+    const arnJson = JSON.stringify(esm.Properties?.EventSourceArn ?? {});
+    assertSameStackQueueRef(
+      arnJson,
+      queueLogicalId(templates.buyerLambda, 'buyer-chat-tasks.fifo'),
+      'ESM EventSourceArn',
+    );
+    assert.equal(
+      countOfType(templates.buyerFargate, 'AWS::Lambda::EventSourceMapping'),
+      0,
+      'BuyerApiStack must carry no ESM',
+    );
+    assert.equal(
+      countOfType(templates.buyerLambda, 'AWS::SQS::Queue'),
+      2,
+      'BuyerLambdaStack must own exactly its queue pair',
+    );
+  });
+
+  it('keeps the SCP sweep clean: CloudFront 0 in both buyer templates, ELB 0 in buyerLambda', () => {
+    assert.equal(
+      countOfType(templates.buyerLambda, 'AWS::CloudFront::Distribution'),
+      0,
+    );
+    assert.equal(
+      countOfType(templates.buyerFargate, 'AWS::CloudFront::Distribution'),
+      0,
+    );
+    assert.equal(
+      countOfType(
+        templates.buyerLambda,
+        'AWS::ElasticLoadBalancingV2::LoadBalancer',
+      ),
+      0,
+    );
+  });
+
+  it('scopes sqs grants on the shared KmsStack role to BOTH queue ARNs exactly, no wildcards, no DLQ (§17)', () => {
+    const statements: Array<Record<string, any>> = [];
+    for (const [, policy] of resourcesOfType(
+      templates.kms,
+      'AWS::IAM::Policy',
+    )) {
+      for (const s of asArray(
+        policy.Properties?.PolicyDocument?.Statement,
+      ) as Array<Record<string, any>>) {
+        statements.push(s);
+      }
+    }
+    const sqsStatements = statements.filter((s) =>
+      asArray(s.Action)
+        .map(String)
+        .some((a) => a.startsWith('sqs:')),
+    );
+    assert.equal(
+      sqsStatements.length,
+      2,
+      'exactly two sqs statements (SendMessage + consume set) on the KmsStack role',
+    );
+    const actions = new Set<string>();
+    for (const s of sqsStatements) {
+      for (const action of asArray(s.Action).map(String)) {
+        assert.equal(
+          action.includes('*'),
+          false,
+          `sqs action must carry no wildcard, got ${action}`,
+        );
+        actions.add(action);
+      }
+    }
+    assert.deepEqual(
+      [...actions].sort(),
+      [
+        'sqs:ChangeMessageVisibility',
+        'sqs:DeleteMessage',
+        'sqs:GetQueueAttributes',
+        'sqs:GetQueueUrl',
+        'sqs:ReceiveMessage',
+        'sqs:SendMessage',
+      ],
+      'sqs action set on the shared role must be exactly SendMessage + the consume set',
+    );
+    for (const s of sqsStatements) {
+      const resourceJson = JSON.stringify(s.Resource ?? {});
+      assert.equal(
+        asArray(s.Resource).length,
+        2,
+        `every sqs statement must carry exactly both queue ARNs, got ${resourceJson}`,
+      );
+      assert.ok(
+        resourceJson.includes('buyer-chat-tasks.fifo'),
+        `every sqs resource must scope to the Lambda-path queue ARN, got ${resourceJson}`,
+      );
+      assert.ok(
+        resourceJson.includes('buyer-chat-tasks-fargate.fifo'),
+        `every sqs resource must scope to the Fargate-path queue ARN, got ${resourceJson}`,
+      );
+      assert.equal(
+        resourceJson.includes('"*"'),
+        false,
+        `sqs resource must never be a bare wildcard, got ${resourceJson}`,
+      );
+      for (const dlqLiteral of [
+        'buyer-chat-tasks-dlq',
+        'buyer-chat-tasks-fargate-dlq',
+      ]) {
+        assert.equal(
+          resourceJson.includes(dlqLiteral),
+          false,
+          `sqs grants must carry no DLQ ARN (${dlqLiteral}), got ${resourceJson}`,
+        );
+      }
     }
   });
 });

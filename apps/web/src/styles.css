@@ -1,46 +1,6 @@
-/* Web semantic tokens — sourced from presentation/slides/assets/deck.css
-   :root (dark-primary v0, Plan 58 §D3). Root design/identity/tokens.css
-   governance is a Phase-5 follow-up; until then deck.css is canonical
-   and this block must not drift from it. Hex canonical; no OKLCH here. */
-
-:root {
-  --surface-ground: #07090d;
-  --surface-ground-2: #0d1117;
-  --surface-card: rgba(255, 255, 255, 0.045);
-  --text-primary: #e8e6df;
-  --text-secondary: #d6dae1;
-  --text-muted: #9aa3ad;
-  --accent-text: #6aa2ff;
-  --accent-brand: #0052ff;
-  --text-on-brand: #ffffff;
-  --proof: #e8b64c;
-  --proof-soft: #f5d78a;
-  --border-hairline: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.18);
-  --danger: #ff8a7a;
-  --danger-surface: rgba(255, 138, 122, 0.10);
-  --warning-surface: rgba(232, 182, 76, 0.08);
-  --warning-border: rgba(232, 182, 76, 0.45);
-  --clarification-surface: rgba(106, 162, 255, 0.08);
-  --clarification-border: rgba(106, 162, 255, 0.35);
-  --bubble-user-surface: rgba(255, 255, 255, 0.12);
-  --bubble-assistant-surface: rgba(255, 255, 255, 0.06);
-  --avatar-surface: rgba(255, 255, 255, 0.12);
-  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-  --font-sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --space-xs: 8px;
-  --space-sm: 16px;
-  --space-md: 24px;
-  --space-lg: 32px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-card: 16px;
-  --radius-panel: 16px;
-  --radius-bubble: 16px;
-  --shadow-auth: 0 24px 64px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.35);
-}
+@import "../../../design/identity/tokens.css";
+/* Canonical tokens live in design/identity/tokens.css (Plan 70);
+   this file must not carry a local :root copy, raw hex, or OKLCH. */
 
 body {
   font-family: var(--font-sans);
@@ -244,7 +204,7 @@ select:focus-visible {
 
 .user-widget-chevron {
   display: inline-block;
-  transition: transform 120ms ease-in-out;
+  transition: transform var(--motion-chevron);
   flex: none;
 }
 
@@ -292,7 +252,7 @@ select:focus-visible {
 
 .panel-chevron {
   display: inline-block;
-  transition: transform 120ms ease-in-out;
+  transition: transform var(--motion-chevron);
 }
 
 .panel-toggle[aria-expanded="false"] .panel-chevron {
@@ -601,15 +561,15 @@ legend {
   height: 7px;
   border-radius: 50%;
   background: var(--text-muted);
-  animation: thinking-dot 1.2s ease-in-out infinite;
+  animation: thinking-dot var(--motion-thinking-dot);
 }
 
 .thinking-dots span:nth-child(2) {
-  animation-delay: 0.2s;
+  animation-delay: var(--motion-thinking-delay-2);
 }
 
 .thinking-dots span:nth-child(3) {
-  animation-delay: 0.4s;
+  animation-delay: var(--motion-thinking-delay-3);
 }
 
 @keyframes thinking-dot {
