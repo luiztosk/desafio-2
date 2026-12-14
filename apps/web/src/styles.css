@@ -714,6 +714,25 @@ legend {
   color: var(--text-muted);
 }
 
+/* --- Admin trace list (Plan 64 §D5): existing tokens only --- */
+
+.trace-list {
+  list-style: none;
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.trace-row {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  padding: 8px 10px;
+}
+
 /* --- Responsive: single-column stack at narrow widths --- */
 
 @media (max-width: 900px) {

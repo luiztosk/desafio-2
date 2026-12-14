@@ -10,6 +10,7 @@ import { createConversation, newId } from "./components/ChatPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import AuthScreen from "./components/AuthScreen";
 import AdminInvitePanel from "./components/AdminInvitePanel";
+import TracePanel from "./components/TracePanel";
 import CollapsiblePanel from "./components/CollapsiblePanel";
 import AccountPanel from "./components/AccountPanel";
 import { ApiError, sendChatMessage } from "./apiClient";
@@ -439,6 +440,15 @@ export default function App() {
             <CollapsiblePanel panelId="panel-invites" title="Convidar usuário">
               <AdminInvitePanel
                 token={idToken ?? ""}
+                onError={handlePanelError}
+              />
+            </CollapsiblePanel>
+          ) : null}
+          {isAdmin ? (
+            <CollapsiblePanel panelId="panel-traces" title="Traces (admin)">
+              <TracePanel
+                token={idToken ?? ""}
+                resolveToken={resolveToken}
                 onError={handlePanelError}
               />
             </CollapsiblePanel>

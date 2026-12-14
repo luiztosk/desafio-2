@@ -6,6 +6,8 @@
 
 import { appConfig } from "./lib/app-config";
 import type {
+  AdminTracesQuery,
+  AdminTracesResponse,
   ChatRequest,
   ChatResponse,
   InviteRequest,
@@ -153,6 +155,21 @@ export function createInvite(
   return requestJson<InviteResponse>(
     "/admin/invites",
     { method: "POST", body: JSON.stringify(request) },
+    token,
+  );
+}
+
+/** GET /admin/traces — admin-group enforced server-side (Plan 64 §D3). */
+export function loadAdminTraces(
+  token: string,
+  query: AdminTracesQuery,
+): Promise<AdminTracesResponse> {
+  const params = new URLSearchParams();
+  params.set("user_id", query.user_id);
+  params.set("limit", String(query.limit));
+  return requestJson<AdminTracesResponse>(
+    `/admin/traces?${params.toString()}`,
+    { method: "GET" },
     token,
   );
 }
