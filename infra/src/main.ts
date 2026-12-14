@@ -96,15 +96,16 @@ if (lambdaHosting) {
     sellerAddressSecret: secretsStack.sellerAddressSecret,
     cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
   });
+  const buyerWsStack = new BuyerWsStack(app, 'BuyerWsStack', {
+    cognitoStack,
+    kmsStack,
+  });
   new BuyerLambdaStack(app, 'BuyerLambdaStack', {
     cognitoStack,
     kmsStack,
+    wsStack: buyerWsStack,
     sellerAddressSecret: secretsStack.sellerAddressSecret,
     sellerApiUrl: sellerLambdaStack.apiUrl,
-  });
-  new BuyerWsStack(app, 'BuyerWsStack', {
-    cognitoStack,
-    kmsStack,
   });
 }
 app.synth();

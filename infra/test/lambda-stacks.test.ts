@@ -9,6 +9,7 @@ import { SellerApiStack } from '../src/stacks/seller-api';
 import { BuyerApiStack } from '../src/stacks/buyer-api';
 import { SellerLambdaStack } from '../src/stacks/seller-lambda';
 import { BuyerLambdaStack } from '../src/stacks/buyer-lambda';
+import { BuyerWsStack } from '../src/stacks/buyer-ws';
 
 // Lambda + HTTP API hosting variant (Plan 52 D7). One App wired as the
 // gated main.ts wires it: foundations with allowLambdaSign: true, the
@@ -34,9 +35,14 @@ const sellerLambdaStack = new SellerLambdaStack(app, 'SellerLambdaStack', {
   sellerAddressSecret: secretsStack.sellerAddressSecret,
   cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
 });
+const buyerWsStack = new BuyerWsStack(app, 'BuyerWsStack', {
+  cognitoStack,
+  kmsStack,
+});
 const buyerLambdaStack = new BuyerLambdaStack(app, 'BuyerLambdaStack', {
   cognitoStack,
   kmsStack,
+  wsStack: buyerWsStack,
   sellerAddressSecret: secretsStack.sellerAddressSecret,
   sellerApiUrl: sellerLambdaStack.apiUrl,
 });
@@ -55,6 +61,7 @@ const templates = {
   buyerFargate: Template.fromStack(buyerApiStack).toJSON() as TemplateJson,
   sellerLambda: Template.fromStack(sellerLambdaStack).toJSON() as TemplateJson,
   buyerLambda: Template.fromStack(buyerLambdaStack).toJSON() as TemplateJson,
+  buyerWs: Template.fromStack(buyerWsStack).toJSON() as TemplateJson,
   defaultKms: Template.fromStack(defaultKmsStack).toJSON() as TemplateJson,
 };
 
@@ -126,8 +133,9 @@ function lambdaEnv(template: TemplateJson): Record<string, any> {
   return fn.Properties?.Environment?.Variables ?? {};
 }
 
-// Plan 63 S2 §15: the API and worker functions share this exact
-// 9-key env set (CHAT_TASK_QUEUE_URL included; AWS_REGION excluded).
+// Plan 63 S2 §15: the API function carries exactly this 9-key env set
+// (CHAT_TASK_QUEUE_URL included; AWS_REGION excluded). Plan 67 §16:
+// the worker adds exactly the two WS keys on top of this set.
 const EXPECTED_BUYER_LAMBDA_ENV_KEYS = [
   'CHAT_TASK_QUEUE_URL',
   'COGNITO_USER_POOL_CLIENT_ID',
@@ -139,6 +147,75 @@ const EXPECTED_BUYER_LAMBDA_ENV_KEYS = [
   'SELLER_API_URL',
   'X402_KMS_KEY_ID',
 ];
+
+// Plan 67 §16.4 pin 2: the worker Function's exact 11-key env set
+// (the 9 API keys plus the two WS keys, sorted).
+const EXPECTED_BUYER_WORKER_ENV_KEYS = [
+  ...EXPECTED_BUYER_LAMBDA_ENV_KEYS,
+  'DYNAMODB_WS_CONNECTIONS_TABLE',
+  'WS_API_ENDPOINT',
+].sort();
+
+// Plan 67 §16.4 pin 5: exactly two statements scoped to ws-connections
+// resources on the shared KmsStack role — Query on [table, exact index]
+// and DeleteItem on [table] — no wildcards, no other DynamoDB actions.
+function assertWsConnectionsGrants(kmsTemplate: TemplateJson, label: string): void {
+  const statements: Array<Record<string, any>> = [];
+  for (const [, policy] of resourcesOfType(kmsTemplate, 'AWS::IAM::Policy')) {
+    for (const s of asArray(
+      policy.Properties?.PolicyDocument?.Statement,
+    ) as Array<Record<string, any>>) {
+      statements.push(s);
+    }
+  }
+  const wsStatements = statements.filter((s) =>
+    JSON.stringify(s.Resource ?? {}).includes('ws-connections'),
+  );
+  assert.equal(
+    wsStatements.length,
+    2,
+    `${label}: exactly 2 ws-connections statements, got ${JSON.stringify(wsStatements)}`,
+  );
+  const actionSet = new Set<string>();
+  for (const s of wsStatements) {
+    const actions = asArray(s.Action).map(String);
+    assert.equal(actions.length, 1, `${label}: each ws statement carries exactly one action, got ${actions}`);
+    for (const action of actions) {
+      actionSet.add(action);
+      assert.equal(
+        ['dynamodb:PutItem', 'dynamodb:GetItem', 'dynamodb:Scan', 'dynamodb:UpdateItem'].includes(action),
+        false,
+        `${label}: no Put/Get/Scan/UpdateItem on ws-connections, got ${action}`,
+      );
+    }
+    const resourceJson = JSON.stringify(s.Resource ?? {});
+    assert.equal(resourceJson.includes('*'), false, `${label}: no wildcard in ws-connections resources, got ${resourceJson}`);
+    assert.equal(resourceJson.includes('ws-connections/*'), false, `${label}: no ws-connections/* wildcard, got ${resourceJson}`);
+    assert.equal(resourceJson.includes('"*"'), false, `${label}: no bare wildcard resource, got ${resourceJson}`);
+  }
+  assert.deepEqual(
+    [...actionSet].sort(),
+    ['dynamodb:DeleteItem', 'dynamodb:Query'],
+    `${label}: action set on ws-connections resources must be exactly {Query, DeleteItem}`,
+  );
+  const query = wsStatements.find((s) => asArray(s.Action).includes('dynamodb:Query'));
+  assert.ok(query, `${label}: dynamodb:Query statement on ws-connections must exist`);
+  const queryResources = asArray(query.Resource);
+  assert.equal(queryResources.length, 2, `${label}: Query must carry exactly [table ARN, index ARN], got ${JSON.stringify(queryResources)}`);
+  const queryTexts = queryResources.map((r) => JSON.stringify(r));
+  const indexTexts = queryTexts.filter((t) => t.includes(':table/ws-connections/index/user_id-index'));
+  assert.equal(indexTexts.length, 1, `${label}: Query must carry exactly one exact .../index/user_id-index ARN, got ${queryTexts}`);
+  const plainTexts = queryTexts.filter((t) => !t.includes('/index/'));
+  assert.equal(plainTexts.length, 1, `${label}: Query must carry exactly one plain table ARN, got ${queryTexts}`);
+  assert.ok(plainTexts[0].includes(':table/ws-connections'), `${label}: Query table ARN must scope to ws-connections, got ${plainTexts[0]}`);
+  const del = wsStatements.find((s) => asArray(s.Action).includes('dynamodb:DeleteItem'));
+  assert.ok(del, `${label}: dynamodb:DeleteItem statement on ws-connections must exist`);
+  const delResources = asArray(del.Resource);
+  assert.equal(delResources.length, 1, `${label}: DeleteItem must carry exactly [table ARN], got ${JSON.stringify(delResources)}`);
+  const delText = JSON.stringify(delResources[0]);
+  assert.ok(delText.includes(':table/ws-connections'), `${label}: DeleteItem resource must scope to ws-connections, got ${delText}`);
+  assert.equal(delText.includes('/index/'), false, `${label}: DeleteItem must carry no index resource, got ${delText}`);
+}
 
 // Reserved Lambda env keys (AWS docs "Defined runtime environment
 // variables" + legacy AWS_SECURITY_TOKEN): CreateFunction rejects any
@@ -657,9 +734,14 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     // Plan 63 §17: BuyerLambdaStack owns its queue pair internally (no
     // chatTaskQueue prop, no throwaway queue stack); ledger-grant
     // isolation still holds (no BuyerApiStack grant can leak in here).
+    const ws = new BuyerWsStack(standalone, 'BuyerWsStack', {
+      cognitoStack: pool,
+      kmsStack: kms,
+    });
     new BuyerLambdaStack(standalone, 'BuyerLambdaStack', {
       cognitoStack: pool,
       kmsStack: kms,
+      wsStack: ws,
       sellerAddressSecret: secrets.sellerAddressSecret,
       sellerApiUrl: seller.apiUrl,
     });
@@ -675,6 +757,10 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     ]) {
       assert.ok(policyJson.includes(needle), `standalone buyer lambda IAM must contain ${needle}`);
     }
+    // Plan 67 §16.4 pin 5 (standalone): BuyerWsStack contributes only
+    // ManageConnections here, so the ws-connections statements can only
+    // come from buyer-lambda.ts.
+    assertWsConnectionsGrants(kmsTemplate, 'standalone');
   });
 
   it('contains zero ELB/ECS/EC2/CloudFront/VpcLink/table types (SCP point)', () => {
@@ -707,6 +793,9 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
       Object.keys(env).sort(),
       EXPECTED_BUYER_LAMBDA_ENV_KEYS,
     );
+    // Plan 67 §16.4 pin 1: WS keys are worker-only, explicitly absent here.
+    assert.equal('WS_API_ENDPOINT' in env, false, 'API Function must not set WS_API_ENDPOINT');
+    assert.equal('DYNAMODB_WS_CONNECTIONS_TABLE' in env, false, 'API Function must not set DYNAMODB_WS_CONNECTIONS_TABLE');
     // Plan 63 §17: queue URL refs this stack's own main queue (same-stack
     // intrinsic, never an import from BuyerApiStack).
     const chatQueueJson = JSON.stringify(env.CHAT_TASK_QUEUE_URL ?? {});
@@ -768,12 +857,12 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     assert.equal('CDP_API_KEY_SECRET' in env, false);
   });
 
-  it('pins the worker function env: exact same 9-key set as the API function', () => {
-    const [, fn] = lambdaFunctionByCommand(template, 'app.worker_handler');
-    const env = fn.Properties?.Environment?.Variables ?? {};
+  it('pins the worker function env: exact 11-key set (9 API keys + 2 WS keys, Plan 67 §16)', () => {
+    const [, workerFn] = lambdaFunctionByCommand(template, 'app.worker_handler');
+    const env = workerFn.Properties?.Environment?.Variables ?? {};
     assert.deepEqual(
       Object.keys(env).sort(),
-      EXPECTED_BUYER_LAMBDA_ENV_KEYS,
+      EXPECTED_BUYER_WORKER_ENV_KEYS,
     );
     const chatQueueJson = JSON.stringify(env.CHAT_TASK_QUEUE_URL ?? {});
     assertSameStackQueueRef(
@@ -784,6 +873,48 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
     assert.equal(env.LEDGER_BACKEND, 'dynamo');
     assert.equal(env.DYNAMODB_TASK_LEDGER_TABLE, 'task-ledger');
     assert.equal(env.DYNAMODB_USER_SETTINGS_TABLE, 'user-settings');
+    // §16.4 pin 3 (amended): WS_API_ENDPOINT is exactly the Fn::Join
+    // importing the WsApi Ref export — segment-for-segment equal to the
+    // BuyerWsUrl output composition modulo ImportValue-vs-Ref on WsApi.
+    const join = (env.WS_API_ENDPOINT as Record<string, any>)?.['Fn::Join'];
+    assert.ok(Array.isArray(join), `WS_API_ENDPOINT must be an Fn::Join, got ${JSON.stringify(env.WS_API_ENDPOINT)}`);
+    assert.equal(join[0], '', 'WS_API_ENDPOINT Fn::Join delimiter must be empty');
+    const segments = join[1] as unknown[];
+    assert.equal(segments.length, 6, `WS_API_ENDPOINT must have exactly 6 segments, got ${JSON.stringify(segments)}`);
+    const importValue = (segments[0] as Record<string, any>)?.['Fn::ImportValue'];
+    assert.equal(typeof importValue, 'string', `first segment must be an Fn::ImportValue, got ${JSON.stringify(segments[0])}`);
+    assert.ok(
+      (importValue as string).includes('BuyerWsStack:ExportsOutputRefWsApi'),
+      `WS_API_ENDPOINT must import the WsApi Ref export, got ${importValue}`,
+    );
+    assert.deepEqual(segments.slice(1), [
+      '.execute-api.',
+      { Ref: 'AWS::Region' },
+      '.',
+      { Ref: 'AWS::URLSuffix' },
+      '/prod',
+    ]);
+    const wsUrlOutput = (
+      templates.buyerWs.Outputs?.BuyerWsUrl as Record<string, any> | undefined
+    )?.Value;
+    const outputJoin = (wsUrlOutput as Record<string, any>)?.['Fn::Join'];
+    assert.ok(Array.isArray(outputJoin), `BuyerWsUrl output must be an Fn::Join, got ${JSON.stringify(wsUrlOutput)}`);
+    assert.equal(outputJoin[0], join[0], 'BuyerWsUrl and WS_API_ENDPOINT Fn::Join delimiters must match');
+    const outputSegments = outputJoin[1] as unknown[];
+    assert.equal(outputSegments.length, segments.length, 'BuyerWsUrl and WS_API_ENDPOINT segment counts must match');
+    assert.deepEqual(
+      outputSegments.slice(1),
+      segments.slice(1),
+      'BuyerWsUrl and WS_API_ENDPOINT must be segment-for-segment equal after the WsApi segment',
+    );
+    assert.equal(
+      typeof (outputSegments[0] as Record<string, any>)?.Ref,
+      'string',
+      `BuyerWsUrl first segment must Ref the WsApi, got ${JSON.stringify(outputSegments[0])}`,
+    );
+    // §16.4 pin 4: plain-string literal, never an intrinsic.
+    assert.equal(typeof env.DYNAMODB_WS_CONNECTIONS_TABLE, 'string');
+    assert.equal(env.DYNAMODB_WS_CONNECTIONS_TABLE, 'ws-connections');
   });
 
   it('sets no reserved Lambda env keys on the function (runtime-injected)', () => {
@@ -1034,6 +1165,14 @@ describe('gated kms stack (Plan 52 D5)', () => {
 });
 
 describe('default kms stack (Plan 52 D5 flag OFF)', () => {
+  it('carries no ws-connections grants (Plan 67 §16.4 pin 7)', () => {
+    assert.equal(
+      JSON.stringify(templates.defaultKms).includes('ws-connections'),
+      false,
+      'flag-OFF KmsStack must contain no ws-connections statements',
+    );
+  });
+
   it('carries no lambda principal anywhere', () => {
     assert.equal(
       JSON.stringify(templates.defaultKms).includes('lambda.amazonaws.com'),
@@ -1220,6 +1359,12 @@ describe('async chat infra (Plan 63 S2 + §17 queue-move)', () => {
       importTargets.some((t) => t.includes('CognitoStack:ExportsOutput')),
       `scan must see allowed CognitoStack imports, got ${importTargets}`,
     );
+    // Plan 67 §16.4 pin 6: the single BuyerWsStack import (WsApi Ref
+    // export for the worker WS_API_ENDPOINT join) is allowlisted.
+    assert.ok(
+      importTargets.some((t) => t.includes('BuyerWsStack:ExportsOutput')),
+      `scan must see the allowed BuyerWsStack import, got ${importTargets}`,
+    );
     for (const target of importTargets) {
       assert.equal(
         target.includes('SellerApiStack'),
@@ -1372,5 +1517,11 @@ describe('async chat infra (Plan 63 S2 + §17 queue-move)', () => {
         );
       }
     }
+  });
+});
+
+describe('ws worker wiring (Plan 67 §16)', () => {
+  it('grants exactly Query + DeleteItem on ws-connections in the main-harness KmsStack (§16.4 pin 5)', () => {
+    assertWsConnectionsGrants(templates.kms, 'main harness');
   });
 });

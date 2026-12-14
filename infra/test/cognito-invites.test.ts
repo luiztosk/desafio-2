@@ -9,6 +9,7 @@ import { SellerApiStack } from '../src/stacks/seller-api';
 import { BuyerApiStack } from '../src/stacks/buyer-api';
 import { SellerLambdaStack } from '../src/stacks/seller-lambda';
 import { BuyerLambdaStack } from '../src/stacks/buyer-lambda';
+import { BuyerWsStack } from '../src/stacks/buyer-ws';
 
 // Cognito login hardening + admin invites (Plan 55 slice A §D1/D3/D4.1/
 // D5.2). One App wired as the gated main.ts wires it (allowLambdaSign
@@ -31,9 +32,14 @@ const sellerLambdaStack = new SellerLambdaStack(app, 'SellerLambdaStack', {
   sellerAddressSecret: secretsStack.sellerAddressSecret,
   cdpCredentialsSecret: secretsStack.cdpCredentialsSecret,
 });
+const buyerWsStack = new BuyerWsStack(app, 'BuyerWsStack', {
+  cognitoStack,
+  kmsStack,
+});
 const buyerLambdaStack = new BuyerLambdaStack(app, 'BuyerLambdaStack', {
   cognitoStack,
   kmsStack,
+  wsStack: buyerWsStack,
   sellerAddressSecret: secretsStack.sellerAddressSecret,
   sellerApiUrl: sellerLambdaStack.apiUrl,
 });

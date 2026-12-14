@@ -10,11 +10,13 @@ import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import { CognitoStack } from './cognito';
 import { KmsStack } from './kms';
+import { BuyerWsStack } from './buyer-ws';
 import { REPO_ROOT, RUNTIME_ASSET_EXCLUDES } from './fargate-api';
 
 export interface BuyerLambdaStackProps extends StackProps {
   cognitoStack: CognitoStack;
   kmsStack: KmsStack;
+  wsStack: BuyerWsStack;
   sellerAddressSecret: Secret;
   sellerApiUrl: string;
 }
@@ -71,6 +73,30 @@ export class BuyerLambdaStack extends Stack {
     dynamodb.Table.fromTableName(this, 'UserSettingsTable', 'user-settings')
       .grantReadWriteData(role);
 
+    // WS connections (Plan 67 §16): worker queries by user_id-index and
+    // deletes on Gone; explicit statements, no grant helper.
+    // fromTableName creates no table resource here.
+    const wsConnectionsTable = dynamodb.Table.fromTableName(
+      this,
+      'WsConnectionsTable',
+      'ws-connections',
+    );
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['dynamodb:Query'],
+        resources: [
+          wsConnectionsTable.tableArn,
+          `${wsConnectionsTable.tableArn}/index/user_id-index`,
+        ],
+      }),
+    );
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['dynamodb:DeleteItem'],
+        resources: [wsConnectionsTable.tableArn],
+      }),
+    );
+
     // Async chat-task queue + DLQ (Plan 63 S2 §15 numbers, §17 ownership):
     // FIFO, visibility 660s (worker timeout 600s + 60s grace), 14-day
     // retention, redrive to the DLQ after 3 receives. Owned here so the
@@ -112,9 +138,10 @@ export class BuyerLambdaStack extends Stack {
       }),
     );
 
-    // Shared env for the API and worker functions (Plan 63 S2 §15:
-    // 9 keys each, CHAT_TASK_QUEUE_URL on both). AWS_REGION stays out:
-    // the Lambda runtime injects it (reserved key, see below).
+    // Shared env for the API function (Plan 63 S2 §15: 9 keys,
+    // CHAT_TASK_QUEUE_URL on both). AWS_REGION stays out: the Lambda
+    // runtime injects it (reserved key, see below). The worker adds
+    // the two WS keys (Plan 67 §16); the API Function keeps exactly 9.
     const functionEnvironment = {
       X402_KMS_KEY_ID: props.kmsStack.key.keyId,
       LEDGER_BACKEND: 'dynamo',
@@ -163,7 +190,11 @@ export class BuyerLambdaStack extends Stack {
       timeout: Duration.seconds(600),
       architecture: lambda.Architecture.X86_64,
       reservedConcurrentExecutions: 10,
-      environment: functionEnvironment,
+      environment: {
+        ...functionEnvironment,
+        WS_API_ENDPOINT: props.wsStack.wsUrl,
+        DYNAMODB_WS_CONNECTIONS_TABLE: 'ws-connections',
+      },
     });
 
     // ESM consume (Plan 63 S2 §15): batch size 1 (one turn per
