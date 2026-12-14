@@ -60,7 +60,7 @@ required. The production container images serve these same entrypoints
 | Seller | `uv run uvicorn seller_api.main:app --port 4021` | 4021 | `infra/runtime/seller-api/app.py` (`app:app`, port 8080) |
 | Buyer (production composition) | `uv run uvicorn app:app --app-dir infra/runtime/buyer-api --port 8000` | 8000 | same entrypoint, port 8080 |
 | Buyer (local shim, optional) | `uv run uvicorn buyer_app:app --app-dir infra/local --port 8000` | 8000 | LOCAL-ONLY, never deployed |
-| Web | `npm run dev --prefix apps/web` | 5173 | `apps/web/dist` on S3 + CloudFront |
+| Web | `npm run dev --prefix apps/web` | 5173 | `apps/web/dist` on S3 (REST endpoint live; CloudFront `WebStack` path SCP-blocked in this account — Plans 52/66) |
 
 ### 0. Clone and sync
 
@@ -154,7 +154,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X PUT http://localhost:8000/settings \
 # expect: 401
 
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/chat
-# expect: 405 — the production ALB health-check probe (routing layer live)
+# expect: 405 — method not allowed (the production composition exposes POST /chat only)
 ```
 
 #### Buyer local-shim variant (host-side, optional)
@@ -187,7 +187,7 @@ Cognito, or a facilitator. It is a local smoke shim only — never production.
 ```bash
 npm ci --prefix apps/web          # lockfile is tracked; reproducible install
 npm run dev --prefix apps/web     # http://localhost:5173
-npm run build --prefix apps/web   # production build -> apps/web/dist (deployed via WebStack)
+npm run build --prefix apps/web   # production build -> apps/web/dist (live publish: manual S3 bucket, Plan 66)
 ```
 
 In dev (and preview), Vite proxies `/buyer-api/*` to
@@ -229,10 +229,15 @@ when you specifically need the DynamoDB-backed rehearsal.
 ## Deploy to AWS (manual only — not executed by this flow)
 
 Deployment is always **manual from the terminal; never CI/CD** (Plan 05 §D.2).
-GitHub Actions may run `lint`, `test`, `build`, `cdk synth`, but **not**
-`cdk deploy`. The steps below are the operator runbook (Plans 45/48);
-synth-level verification is pinned there — an actual deploy was **not**
-executed as part of verifying this README.
+GitHub Actions (`.github/workflows/ci.yml`: Lint, Test, Build web jobs since
+PR #66) runs no `cdk synth` and **not** `cdk deploy`; mutation/complexity/
+duplication stay in the local aggregate only. The live shape in this account
+is the Lambda + HTTP API seller/buyer (`SellerLambdaStack`/`BuyerLambdaStack`)
+plus the S3 web frontend (Plans 52/65/66/73); the Fargate+ALB stacks
+(`SellerApiStack`/`BuyerApiStack`) and the CloudFront `WebStack` remain in
+the repo for unrestricted accounts and are SCP-blocked here. The steps below
+are the operator runbook (Plans 45/48/52); synth-level verification is
+pinned there.
 
 ```bash
 # 0. Build the web app FIRST (dist/ must exist before infra test/synth):
@@ -296,7 +301,7 @@ The spend cap comes from DynamoDB (`task-ledger`, by `task_id`) — never from `
 2. **x402 integration:** 3 paid routes returning 402 with `accepts`; buyer pays on Base Sepolia.
 3. **Access test:** `POST /chat` without token → 401; with a valid Cognito Bearer token → 200 turn outcome.
 4. **Wallet and budget:** `BudgetGuard` blocks paid calls when the cap runs out; ledger is atomic (`ConditionExpression`).
-5. **Economic viability:** pending `docs/plans/06-economic-viability.md` (seller/buyer cost table at two monthly volumes; see the doc map in `docs/README.md`).
+5. **Economic viability:** `docs/plans/53-unit-economics.md` (seller/buyer cost table at monthly volumes, break-even; the Plan 06 file named in Plans 05/08 was never created — Plan 53 is the landed cost report; see the doc map in `docs/README.md`).
 
 ---
 
