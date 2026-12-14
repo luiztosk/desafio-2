@@ -16,6 +16,7 @@ from shared_python.schemas import OrderCommit
 from .paid import (
     AggregatorCouponsInput,
     ApplicableCouponsInput,
+    CartItem,
     PaidCallExecutor,
     ShippingQuoteInput,
     aggregator_request,
@@ -54,7 +55,12 @@ def commit_order(tool_context: Any, commit: OrderCommit) -> str:
     Call this tool LAST, once. Records store, product_id, and coupon_code in
     agent.state for the evaluator to inspect. Prices and shipping are computed
     by the checkout oracle from commit + invocation_state — never reported here.
+    (strands loop passes ``commit`` as a plain dict after pydantic
+    ``model_dump()`` validation, so dict input is coerced here; direct
+    ``OrderCommit`` callers are unaffected).
     """
+    if isinstance(commit, dict):
+        commit = OrderCommit(**commit)
     state = tool_context.agent.state
     state.set("product_id", commit.product_id)
     state.set("locked_store", commit.store)
@@ -109,3 +115,98 @@ class PaidTools:
         return self.executor.execute(
             "shipping_quotes", task_id, tool_use_id, shipping_request(inp)
         )
+
+    def model_tools(self) -> dict[str, Any]:
+        """Return strands-decorated model-facing wrappers for the paid trio.
+
+        ``strands`` is imported lazily here only (Plan 23 D7): importing
+        this module never pulls the LLM framework. Each wrapper exposes
+        only business parameters in its schema; ``task_id``/``tool_use_id``
+        are sourced server-side from the tool context and the typed
+        ``*Input`` dataclass is built here, then delegated to the plain
+        internal method above.
+        """
+        from strands import tool  # lazy: LLM framework only in agent path
+
+        paid = self
+
+        @tool(context=True)
+        def aggregator_coupons(
+            tool_context: Any, product_id: str | None = None, limit: int = 20
+        ) -> dict[str, Any]:
+            """List coupons across stores, optionally filtered by product.
+
+            Returns available coupons (code, store, discount) for the
+            selected product, or all coupons when no product is given.
+            """
+            return paid.aggregator_coupons(
+                tool_context.invocation_state["task_id"],
+                tool_context.tool_use["toolUseId"],
+                AggregatorCouponsInput(product_id=product_id, limit=limit),
+            )
+
+        @tool(context=True)
+        def store_applicable_coupons(
+            tool_context: Any,
+            store: str,
+            cart: list[CartItem] | None = None,
+            customer_profile: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            """Check which coupons apply to a cart at a specific store.
+
+            Returns the best applicable coupon and the discounted subtotal
+            for the given cart at the given store.
+            """
+            return paid.store_applicable_coupons(
+                tool_context.invocation_state["task_id"],
+                tool_context.tool_use["toolUseId"],
+                ApplicableCouponsInput(
+                    store=store,
+                    cart=list(cart) if cart is not None else [],
+                    customer_profile=customer_profile or {},
+                ),
+            )
+
+        @tool(context=True)
+        def shipping_quotes(
+            tool_context: Any,
+            store: str,
+            postal_code: str,
+            cart: list[CartItem] | None = None,
+        ) -> dict[str, Any]:
+            """Get shipping quotes for a cart delivered to a postal code.
+
+            Returns available shipping options (method, cost, ETA) for the
+            given store and destination postal code.
+            """
+            return paid.shipping_quotes(
+                tool_context.invocation_state["task_id"],
+                tool_context.tool_use["toolUseId"],
+                ShippingQuoteInput(
+                    store=store,
+                    postal_code=postal_code,
+                    cart=list(cart) if cart is not None else [],
+                ),
+            )
+
+        return {
+            "aggregator_coupons": aggregator_coupons,
+            "store_applicable_coupons": store_applicable_coupons,
+            "shipping_quotes": shipping_quotes,
+        }
+
+
+def free_model_tools() -> list:
+    """Return strands-decorated free trio (strands imported lazily here).
+
+    The ``tool_context`` parameter is excluded from the model-facing
+    schema by ``context=True``; the plain functions keep their direct
+    call signatures for driver/tests.
+    """
+    from strands import tool  # lazy: LLM framework only in agent path
+
+    return [
+        tool(context=True)(get_checkout_context),
+        tool(context=True)(commit_order),
+        tool(context=True)(clear_product_lock),
+    ]

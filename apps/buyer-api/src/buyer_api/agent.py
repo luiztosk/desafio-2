@@ -17,7 +17,7 @@ from shared_python.prompts import SYSTEM_PROMPT
 from shared_python.schemas import InvocationState
 
 from .hooks import create_budget_guard
-from .tools import clear_product_lock, commit_order, get_checkout_context
+from .tools import PaidTools, free_model_tools
 
 
 def _resolve_profile_tools(profile: str, paid_tools: Any) -> list:
@@ -53,6 +53,29 @@ def _resolve_profile_tools(profile: str, paid_tools: Any) -> list:
     return resolved
 
 
+def _model_tools_for_resolved(resolved: list) -> list:
+    """Map bound ``PaidTools`` methods to their model-facing wrappers.
+
+    Bound methods whose ``__self__`` is a ``PaidTools`` instance become
+    ``owner.model_tools()[__name__]`` (cached per owner for this call, so
+    one wrapper dict is built per owner). Everything else — plain
+    fakes, already-decorated tools, sentinels — passes through unchanged.
+    """
+    cache: dict[int, dict[str, Any]] = {}
+    transformed: list = []
+    for entry in resolved:
+        owner = getattr(entry, "__self__", None)
+        name = getattr(entry, "__name__", None)
+        if isinstance(owner, PaidTools) and isinstance(name, str):
+            key = id(owner)
+            if key not in cache:
+                cache[key] = owner.model_tools()
+            transformed.append(cache[key][name])
+        else:
+            transformed.append(entry)
+    return transformed
+
+
 def build_agent(
     ledger,
     model: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0",
@@ -71,16 +94,20 @@ def build_agent(
     before any Agent is constructed.
     """
     resolved = _resolve_profile_tools(profile, paid_tools)
+    transformed = _model_tools_for_resolved(resolved)
 
     from strands import Agent  # lazy: LLM framework only in the agent path
+
+    if isinstance(model, str):
+        from strands.models.bedrock import BedrockModel
+
+        model = BedrockModel(model_id=model, temperature=0)
 
     return Agent(
         model=model,
         tools=[
-            get_checkout_context,
-            commit_order,
-            clear_product_lock,
-            *resolved,
+            *free_model_tools(),
+            *transformed,
         ],
         system_prompt=SYSTEM_PROMPT,
         hooks=[create_budget_guard(ledger)],

@@ -19,7 +19,6 @@ import run as bench_run
 
 from buyer_api import PaidTools
 from buyer_api.paid import AggregatorCouponsInput
-from buyer_api.tools import clear_product_lock, commit_order, get_checkout_context
 from shared_python import (
     CASES,
     EXPECTED_COMMITS,
@@ -38,7 +37,18 @@ RUN_RESULT_FIELDS = {
     "spend_usdc",
     "blocked_calls",
 }
-FREE_TRIO = [get_checkout_context, commit_order, clear_product_lock]
+FREE_TOOL_NAMES = ["get_checkout_context", "commit_order", "clear_product_lock"]
+
+
+def _agent_tool_names(tools):
+    """Names of tools handed to Agent: wrappers via tool_name/spec, fakes via __name__."""
+    names = []
+    for tool in tools:
+        name = getattr(tool, "tool_name", None) or getattr(tool, "__name__", None)
+        if name is None and hasattr(tool, "tool_spec"):
+            name = tool.tool_spec["name"]
+        names.append(name)
+    return names
 PAID_TOOL_NAMES = [
     "aggregator_coupons",
     "store_applicable_coupons",
@@ -384,8 +394,9 @@ def test_run_case_real_build_agent_all_constructs_offline(monkeypatch, stub_traj
     inventory = captured["inventory"]
     assert [tool.__name__ for tool in inventory] == PAID_TOOL_NAMES
     tools = constructed[0]["tools"]
-    assert tools == [*FREE_TRIO, *inventory]
-    assert all(tool is expected for tool, expected in zip(tools[3:], inventory))
+    assert _agent_tool_names(tools) == [*FREE_TOOL_NAMES, *PAID_TOOL_NAMES]
+    assert all(tool is not expected for tool, expected in zip(tools[3:], inventory))
+    assert [t.tool_spec["name"] for t in tools[3:]] == PAID_TOOL_NAMES
     assert not any(isinstance(tool, str) for tool in tools)
     assert result.spend_usdc == 0.0
     assert result.commits == [EXPECTED_COMMITS[CHINA_CASE_NAME]]
@@ -414,9 +425,9 @@ def test_run_case_real_build_agent_plus_profiles_singleton_identities(
         assert [tool.__name__ for tool in inventory] == PAID_TOOL_NAMES
         expected = inventory[PAID_TOOL_NAMES.index(paid_name)]
         tools = constructed[0]["tools"]
-        assert tools == [*FREE_TRIO, expected]
-        assert tools[-1] is expected
-        assert tools[-1].__name__ == paid_name
+        assert _agent_tool_names(tools) == [*FREE_TOOL_NAMES, paid_name]
+        assert tools[-1] is not expected
+        assert tools[-1].tool_spec["name"] == paid_name
         assert not any(isinstance(tool, str) for tool in tools)
         assert result.spend_usdc == 0.0
 
@@ -433,7 +444,7 @@ def test_run_case_real_build_agent_public_only_trio_only_default(
 
     assert len(constructed) == 1
     assert [tool.__name__ for tool in captured["inventory"]] == PAID_TOOL_NAMES
-    assert constructed[0]["tools"] == FREE_TRIO
+    assert _agent_tool_names(constructed[0]["tools"]) == FREE_TOOL_NAMES
     assert result.spend_usdc == 0.0
     assert result.commits == [EXPECTED_COMMITS[CHINA_CASE_NAME]]
 
@@ -451,7 +462,7 @@ def test_run_case_explicit_empty_inventory_public_only_trio_only(
     # Explicit [] is honored verbatim: no default inventory is built.
     assert "inventory" not in captured
     assert len(constructed) == 1
-    assert constructed[0]["tools"] == FREE_TRIO
+    assert _agent_tool_names(constructed[0]["tools"]) == FREE_TOOL_NAMES
     assert result.spend_usdc == 0.0
 
 
@@ -537,12 +548,7 @@ def test_run_case_explicit_paid_tools_precedence_in_profile_order(
     assert sentinel.calls == []
     assert len(constructed) == 1
     tools = constructed[0]["tools"]
-    assert tools == [
-        *FREE_TRIO,
-        aggregator_coupons,
-        store_applicable_coupons,
-        shipping_quotes,
-    ]
+    assert _agent_tool_names(tools[:3]) == FREE_TOOL_NAMES
     assert tools[3] is aggregator_coupons
     assert tools[4] is store_applicable_coupons
     assert tools[5] is shipping_quotes

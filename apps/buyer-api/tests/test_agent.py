@@ -18,7 +18,6 @@ from driver import (
 )
 
 from buyer_api.agent import build_agent, invocation_state_for
-from buyer_api.tools import clear_product_lock, commit_order, get_checkout_context
 from shared_python.profiles import PROFILES
 from shared_python.prompts import SYSTEM_PROMPT
 
@@ -290,7 +289,18 @@ def shipping_quotes():
     return {}
 
 
-FREE_TRIO = [get_checkout_context, commit_order, clear_product_lock]
+FREE_NAMES = ["get_checkout_context", "commit_order", "clear_product_lock"]
+
+
+def _names_of(tools):
+    """Tool names for decorated wrappers (tool_name) and plain fakes (__name__)."""
+    names = []
+    for tool in tools:
+        name = getattr(tool, "tool_name", None) or getattr(tool, "__name__", None)
+        if name is None and hasattr(tool, "tool_spec"):
+            name = tool.tool_spec["name"]
+        names.append(name if name is not None else tool)
+    return names
 
 
 def _install_counting_agent(monkeypatch):
@@ -325,16 +335,22 @@ def test_build_agent_construction(monkeypatch):
     )
     assert isinstance(agent, _CapturingAgent)
     kwargs = _CapturingAgent.captured
-    assert kwargs["model"] == "fake-model-x"
+    from strands.models.bedrock import BedrockModel
+
+    assert isinstance(kwargs["model"], BedrockModel)
+    assert kwargs["model"].get_config()["model_id"] == "fake-model-x"
+    assert kwargs["model"].get_config()["temperature"] == 0
     assert kwargs["system_prompt"] is SYSTEM_PROMPT
     assert len(kwargs["hooks"]) == 1
     assert isinstance(kwargs["hooks"][0], LazyBudgetGuard)
-    assert kwargs["tools"] == [
-        get_checkout_context,
-        commit_order,
-        clear_product_lock,
-        aggregator_coupons,
+    assert _names_of(kwargs["tools"]) == [
+        "get_checkout_context",
+        "commit_order",
+        "clear_product_lock",
+        "aggregator_coupons",
     ]
+    assert all(hasattr(tool, "tool_spec") for tool in kwargs["tools"][:3])
+    assert kwargs["tools"][3] is aggregator_coupons
     assert not any(isinstance(tool, str) for tool in kwargs["tools"])
     assert kwargs["state"] == {
         "product_id": None,
@@ -370,7 +386,9 @@ def test_build_agent_resolves_hit_in_profile_order_not_inventory_order(monkeypat
     )
     assert len(constructed) == 1
     tools = constructed[0]["tools"]
-    assert tools == [*FREE_TRIO, shipping_quotes, aggregator_coupons]
+    assert _names_of(tools) == [*FREE_NAMES, "shipping_quotes", "aggregator_coupons"]
+    assert tools[3] is shipping_quotes
+    assert tools[4] is aggregator_coupons
     assert not any(isinstance(tool, str) for tool in tools)
 
 
@@ -384,7 +402,8 @@ def test_build_agent_profile_subset_governs_and_drops_extras(monkeypatch):
     )
     assert len(constructed) == 1
     tools = constructed[0]["tools"]
-    assert tools == [*FREE_TRIO, shipping_quotes]
+    assert _names_of(tools) == [*FREE_NAMES, "shipping_quotes"]
+    assert tools[-1] is shipping_quotes
     assert aggregator_coupons not in tools
     assert store_applicable_coupons not in tools
 
@@ -398,8 +417,8 @@ def test_build_agent_public_only_trio_only_with_inventory_and_none(monkeypatch):
     )
     build_agent(object(), profile="public_only", paid_tools=None)
     assert len(constructed) == 2
-    assert constructed[0]["tools"] == FREE_TRIO
-    assert constructed[1]["tools"] == FREE_TRIO
+    assert _names_of(constructed[0]["tools"]) == FREE_NAMES
+    assert _names_of(constructed[1]["tools"]) == FREE_NAMES
 
 
 def test_build_agent_unknown_tool_name_raises_before_construction(monkeypatch):
@@ -475,7 +494,8 @@ def test_build_agent_duplicate_inventory_names_first_wins(monkeypatch):
     )
     assert len(constructed) == 1
     tools = constructed[0]["tools"]
-    assert tools == [*FREE_TRIO, first_shipping]
+    assert _names_of(tools) == [*FREE_NAMES, "shipping_quotes"]
+    assert tools[-1] is first_shipping
     assert second_shipping not in tools
 
 
@@ -494,7 +514,7 @@ def test_build_agent_unnamed_inventory_entries_skipped(monkeypatch):
     assert constructed == []
     build_agent(object(), profile="public_only", paid_tools=[object(), odd_named])
     assert len(constructed) == 1
-    assert constructed[0]["tools"] == FREE_TRIO
+    assert _names_of(constructed[0]["tools"]) == FREE_NAMES
 
 
 def test_build_agent_string_in_inventory_never_indexed(monkeypatch):
@@ -515,11 +535,10 @@ def test_build_agent_non_string_profile_entry_passthrough(monkeypatch):
     )
     build_agent(object(), profile="custom_mixed", paid_tools=[shipping_quotes])
     assert len(constructed) == 1
-    assert constructed[0]["tools"] == [
-        *FREE_TRIO,
-        sentinel_profile_tool,
-        shipping_quotes,
-    ]
+    tools = constructed[0]["tools"]
+    assert _names_of(tools[:3]) == FREE_NAMES
+    assert tools[3] is sentinel_profile_tool
+    assert tools[4] is shipping_quotes
 
 
 def test_build_agent_unknown_profile_keyerror_before_construction(monkeypatch):
@@ -529,7 +548,7 @@ def test_build_agent_unknown_profile_keyerror_before_construction(monkeypatch):
     assert constructed == []
 
 
-def test_build_agent_resolves_real_bound_paid_tools_identity(monkeypatch):
+def test_build_agent_resolves_real_bound_paid_tools_to_wrapper(monkeypatch):
     constructed = _install_counting_agent(monkeypatch)
     stack = make_stack()
     bound_aggregator = stack.tools.aggregator_coupons
@@ -542,8 +561,9 @@ def test_build_agent_resolves_real_bound_paid_tools_identity(monkeypatch):
     )
     assert len(constructed) == 1
     tools = constructed[0]["tools"]
-    assert tools == [*FREE_TRIO, bound_aggregator]
-    assert tools[-1] is bound_aggregator
+    assert _names_of(tools) == [*FREE_NAMES, "aggregator_coupons"]
+    assert tools[-1] is not bound_aggregator
+    assert tools[-1].tool_spec["name"] == "aggregator_coupons"
     assert bound_shipping not in tools
 
 
@@ -617,6 +637,14 @@ def test_build_agent_real_strands_construction_all_and_public_only(monkeypatch):
     )
     assert isinstance(bound_agent, RealAgent)
     assert bound_agent.model is bound_model
+    assert set(bound_agent.tool_registry.registry) == {
+        "get_checkout_context",
+        "commit_order",
+        "clear_product_lock",
+        "aggregator_coupons",
+        "store_applicable_coupons",
+        "shipping_quotes",
+    }
 
     public_model = _FakeModel()
     public_agent = build_agent(
