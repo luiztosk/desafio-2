@@ -72,13 +72,13 @@ def test_acc048_last_commit_wins_when_last_mismatches_expected():
         outs,
         score=0.0,
         test_pass=False,
-        reason="final_price: expected 205.15, got 208.25",
+        reason="final_price: expected 180.29, got 190.26",
     )
 
 
 def test_acc048_agent_reported_price_is_ignored():
     trajectory = [
-        {"name": "show_result", "input": {"final_price": 205.15}},
+        {"name": "show_result", "input": {"final_price": 180.29}},
         commit(LIBRE),
     ]
     outs = evaluate_case(trajectory)
@@ -86,7 +86,7 @@ def test_acc048_agent_reported_price_is_ignored():
         outs,
         score=0.0,
         test_pass=False,
-        reason="final_price: expected 205.15, got 208.25",
+        reason="final_price: expected 180.29, got 190.26",
     )
 
 
@@ -127,7 +127,7 @@ def test_acc050_libre_commit_against_china_expected_reports_oracle_prices():
         outs,
         score=0.0,
         test_pass=False,
-        reason="final_price: expected 205.15, got 208.25",
+        reason="final_price: expected 180.29, got 190.26",
     )
 
 

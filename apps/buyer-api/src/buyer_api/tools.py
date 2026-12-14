@@ -7,6 +7,8 @@
   injected ``PaidCallExecutor`` — tool bodies never construct KMS/HTTP
   clients; composition (executor + transport + signer + recorder + ledger
   core) is injected by the composition root.
+- PaidTools.catalog_product: internal free (non-x402) presentation read over
+  the executor's transport — not a model tool, never spends (Plan 60 §4).
 """
 
 from typing import Any
@@ -18,6 +20,7 @@ from .paid import (
     ApplicableCouponsInput,
     CartItem,
     PaidCallExecutor,
+    SellerTimeoutError,
     ShippingQuoteInput,
     aggregator_request,
     applicable_request,
@@ -116,6 +119,37 @@ class PaidTools:
             "shipping_quotes", task_id, tool_use_id, shipping_request(inp)
         )
 
+    def catalog_product(self, product_id: str) -> dict[str, Any]:
+        """Free per-store catalog read for presentation (internal, not a model tool).
+
+        Delegates to the executor's transport: ``GET /catalog/products/{id}``
+        (positional like ``PaidCallExecutor._send``). Never reserves, signs,
+        settles, or spends (no ``executor.execute``). On 200 returns the
+        seller body (``product_id, name, brand, prices_by_store, weight_kg,
+        category``). Honest structured failures; never raises and never
+        fabricates a price.
+        """
+        transport = getattr(self.executor, "transport", None)
+        if transport is None:
+            return {"error": "catalog_unavailable", "product_id": product_id}
+        try:
+            response = transport.request(
+                "GET", f"/catalog/products/{product_id}", None, None, None
+            )
+        except SellerTimeoutError:
+            return {
+                "blocked": "timeout",
+                "tool": "catalog_product",
+                "product_id": product_id,
+            }
+        if response.status_code != 200:
+            return {
+                "error": f"unexpected_status_{response.status_code}",
+                "product_id": product_id,
+                "status": response.status_code,
+            }
+        return response.json_body or {}
+
     def model_tools(self) -> dict[str, Any]:
         """Return strands-decorated model-facing wrappers for the paid trio.
 
@@ -138,6 +172,8 @@ class PaidTools:
 
             Returns available coupons (code, store, discount) for the
             selected product, or all coupons when no product is given.
+            Coupons are listed per store selling the selected product;
+            each entry names its store.
             """
             return paid.aggregator_coupons(
                 tool_context.invocation_state["task_id"],
@@ -155,7 +191,8 @@ class PaidTools:
             """Check which coupons apply to a cart at a specific store.
 
             Returns the best applicable coupon and the discounted subtotal
-            for the given cart at the given store.
+            for the given cart at the given store. The subtotal is computed
+            from that store's own price for each cart item.
             """
             return paid.store_applicable_coupons(
                 tool_context.invocation_state["task_id"],
@@ -177,7 +214,8 @@ class PaidTools:
             """Get shipping quotes for a cart delivered to a postal code.
 
             Returns available shipping options (method, cost, ETA) for the
-            given store and destination postal code.
+            given store and destination postal code. The shipping cost is
+            that store's quote for the cart.
             """
             return paid.shipping_quotes(
                 tool_context.invocation_state["task_id"],

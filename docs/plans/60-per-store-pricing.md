@@ -840,6 +840,71 @@ hardender → qa, 0 gate-cause loops).
 
 ---
 
+### S3 outcome (2026-12-14, slice/per-store-s3-buyer)
+
+Implemented and QA-PASS (gauntlet sequence coder → cleaner → architect →
+hardender → qa; loops: coder step-cap ×1 resumed, cleaner step-cap ×1
+resumed, qa step-cap ×1 with verdict delivered; **mutation-cause loops
+×2** — see Gates. No threshold renegotiated. Delivery (commit/push/PR
+on this branch) per human authorization relayed by the coordinator;
+no deploy — coordinator deploys BuyerLambda on top after merge, no
+destroy.)
+
+- **Buyer presentation (Q5/§3.2/§3.4):** `SYSTEM_PROMPT` amended —
+  presentation MAY report per-store BRL prices/totals from tool
+  results (paid applicable/shipping + free catalog data); ranking by
+  total (store price − discount + shipping) → lowest shipping →
+  highest discount; exact ties present ALL tied offers (canonical
+  order only in commit selection); the blanket "do not report prices"
+  is removed, scoped to the commit path. Paid `@tool` wrapper
+  docstrings (PR #78 shapes/registry untouched — exactly 6 model
+  tools) state the per-store semantics; paid wire unchanged.
+- **Free catalog read:** internal `PaidTools.catalog_product` (not a
+  model tool) reads `GET /catalog/products/{id}` over the injected
+  transport — never reserve/sign/settle/spend; honest error dicts on
+  non-200/timeout/missing transport, never a fabricated price.
+- **Degradation honesty (§5 ACC-087…090 behavior part; features are
+  S4):** prompt now requires blocked paid tools to be listed with the
+  ranking marked partial (missing term named unverified, never
+  partial-as-full), reusing the existing ACC-006/020/021 blocked-dict
+  hooks; no new spend path.
+- **Evaluator:** no prod change needed — `compute_final_price`
+  both-sides recompute was already per-store via the S1 oracle;
+  `EXPECTED_COMMITS` recomputed for all 7 cases (china std 180.29,
+  china pickup 175.14, libre+PRIMEIRA30 172.06, mara 216.53) — **no
+  flips**, `cases.py` untouched. Agent-reported prices remain ignored
+  (ACC-048/050 legs re-pinned to 180.29/190.26); run aggregates
+  re-pinned (198.41 / 176.175 / 180.29).
+- **Previously-red legs now green:** `test_paid_tools` aggregator
+  (prices_by_store-keys derivation) + applicable (mara DESCONTO20 15%
+  on 216.53 → 184.05), `test_buyer_hardening` dual-header derivation,
+  evaluator ×3, run ×3 — baseline 9 failed → 0.
+- **Gates (`./scripts/gates/check.sh` exit 0, principal run):** PASS
+  test (2110 passed / 20 skipped), lint, complexity (364 functions,
+  0 at/over CRAP 10), deps (4 KEPT), duplication (19 clones / 0.78%,
+  baseline 18 / 0.75% — +1 transport-fake snippet clone in buyer
+  tests, gate PASS), mutation (**survived=0**, unchecked=0; 1
+  pre-existing `traces` timeout mutant uncounted by the gate).
+  Mutation loops: first collectable mutmut run since S1/S2 reported
+  survived=41 — 38 pre-existing on main in S1/S2/PR#78/PR#79 lines
+  untouched by S3 (oracle ×8, derivation ×4, seller ×1, agent ×13,
+  tools ×5, paid ×4, turn_runner ×2), 3 in S3's `catalog_product`.
+  Loop-1 (hardender, tests-only): 40 killed by new root-mirror pins,
+  1 proven equivalent — `derive_price_brl` mut6 omits explicit
+  `"big"` (`int.from_bytes` default is already big-endian).
+  Loop-2 (hardender, tests-only): killed via an AST pin asserting the
+  explicit `"big"` byteorder per §2.3's formula (targeted mutmut run
+  🎉); disclosed here and in the PR — a sim-data prod cleanup
+  (drop the redundant arg) remains available to a future slice if
+  preferred at PR review.
+- **Acceptance:** QA PASS on fresh runs — features/009 8 passed;
+  ACC-006/020/021 3 passed; ACC-001…066 unit-bound legs incl.
+  ACC-048/049/050/051 pass (BDD legs for 046/048–052 remain
+  pre-existing SKIP-unbound); ACC-079..086 regression-free;
+  ACC-087..090 unwritten (S4 freeze), `features/**` untouched.
+
+---
+
 **Handoff (specifier → human gate):** goal: per-store pricing spec;
 acceptance: none changed in this doc slice (ACC-001…078 untouched;
 re-freeze + ACC-079…086 approved Q4, literals frozen at S1-output

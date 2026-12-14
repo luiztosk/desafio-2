@@ -663,8 +663,8 @@ def test_aggregate_skips_empty_commits_for_prices_but_counts_result():
     assert aggregated == {
         "profile": "all",
         "pass_rate": 0.6666666666666666,
-        "avg_final_price": 202.575,
-        "avg_expected_price": 202.575,
+        "avg_final_price": 198.41,
+        "avg_expected_price": 198.41,
         "total_spend_usdc": 0.07,
         "blocked_call_count": 1,
         "case_results": [
@@ -728,8 +728,8 @@ def test_aggregate_excludes_expected_price_for_absent_case(monkeypatch):
     assert aggregated == {
         "profile": "all",
         "pass_rate": 1.0,
-        "avg_final_price": 196.7,
-        "avg_expected_price": 205.15,
+        "avg_final_price": 176.175,
+        "avg_expected_price": 180.29,
         "total_spend_usdc": 0.05,
         "blocked_call_count": 1,
         "case_results": [
@@ -765,8 +765,8 @@ def _main_pin_expected():
     expected_row = {
         "profile": "all",
         "pass_rate": 1.0,
-        "avg_final_price": 205.15,
-        "avg_expected_price": 205.15,
+        "avg_final_price": 180.29,
+        "avg_expected_price": 180.29,
         "total_spend_usdc": 0.04,
         "blocked_call_count": 1,
         "case_results": [
@@ -782,8 +782,8 @@ def _main_pin_expected():
         f"{'profile':22s} {'pass_rate':>10s} "
         f"{'avg_final_price':>18s} {'avg_expected':>16s} "
         f"{'spend_usdc':>12s} {'blocked':>8s}\n"
-        f"{'all':22s} {1.0:>10.0%} {205.15:>18.2f} "
-        f"{205.15:>16.2f} {0.04:>12.3f} {1:>8d}\n"
+        f"{'all':22s} {1.0:>10.0%} {180.29:>18.2f} "
+        f"{180.29:>16.2f} {0.04:>12.3f} {1:>8d}\n"
         "\nWrote benchmarks/results.json\n"
     )
     return expected_row, expected_out

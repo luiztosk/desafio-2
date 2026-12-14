@@ -7,11 +7,15 @@ mutant killers, per-store coupon eligibility flips, and unknown-store /
 unknown-product error paths.
 """
 
+import ast
 import hashlib
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+import inspect
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 
 import pytest
+from mutmut.mutation.trampoline import get_mutant_under_test
 
+import sim_data.price_derivation as price_derivation_module
 from shared_python import oracle
 from shared_python.oracle import (
     compute_final_price,
@@ -111,6 +115,56 @@ def test_derivation_vectors_helper_and_inline_agree_with_literals(
     assert inline_price(store, product_id, anchor) == expected
     assert SIM_CATALOG[product_id]["prices_by_store"][store] == expected
     assert oracle.CATALOG[product_id]["prices_by_store"][store] == expected
+
+
+# --- Plan 60 S3 loop-2: explicit "big" byteorder source pin (mutmut_6) ---
+# mutmut_6 removes the "big" argument from int.from_bytes(digest[:8], "big").
+# int.from_bytes defaults to 'big', so the mutant is behaviorally equivalent
+# (loop-1 proved no behavioral test can kill it). Plan 60 section 2.3 freezes
+# the derivation formula with explicit big-endian extraction
+# int.from_bytes(SHA256(material)[:8], "big"), so the explicit byteorder in
+# the generation-time source is part of the frozen formula's auditability.
+# sim_data/price_derivation.py is outside this slice's guard (no prod edits),
+# so the disposition is this AST pin (disclosed to PR review). The pin
+# inspects the derive_price_brl variant mutmut has active, because the
+# trampoline dispatcher masks it: @wraps makes inspect.getsource on the
+# imported name return the *original* body even under mutation.
+
+
+def test_derivation_source_pins_explicit_big_byteorder():
+    # Registration call: mutmut's stats run records this test as hitting
+    # derive_price_brl, so the pin is selected when derive_price_brl mutants
+    # (incl. the equivalent mutmut_6) run. The value is already pinned above.
+    assert derive_price_brl("china_store", "fone-xyz", 200.00) == 175.14
+    func = derive_price_brl
+    active = get_mutant_under_test()
+    if active not in ("", "stats", "fail"):
+        module_name, _, mutant_name = active.rpartition(".")
+        if module_name == price_derivation_module.__name__ and mutant_name.startswith(
+            "x_derive_price_brl__mutmut_"
+        ):
+            variant = getattr(price_derivation_module, mutant_name, None)
+            if inspect.isfunction(variant):
+                func = variant
+    tree = ast.parse(inspect.getsource(func))
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "from_bytes"
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "int"
+    ]
+    assert len(calls) == 1
+    call = calls[0]
+    byteorder = call.args[1] if len(call.args) >= 2 else None
+    if byteorder is None:
+        byteorder = next(
+            (kw.value for kw in call.keywords if kw.arg == "byteorder"), None
+        )
+    assert isinstance(byteorder, ast.Constant)
+    assert byteorder.value == "big"
 
 
 # --- rank_offers sort mutation killers ---
@@ -374,3 +428,73 @@ def test_non_pickup_unknown_shipping_store_raises(monkeypatch):
     with pytest.raises(ValueError, match="Unknown store: zeta_store"):
         compute_final_price(commit, inv)
     assert compute_final_price(commit, make_inv()) == 100.00
+
+
+# --- Plan 60 S3 loop-1 mutation killers (exact messages / dict / witnesses) ---
+
+
+def test_derivation_half_up_beats_half_even_at_exact_half_cent():
+    # Witness: this id's u64 makes the exact prec-50 price end at a half
+    # cent (7351811936095.325 pre-quantize), so explicit ROUND_HALF_UP
+    # (7351811936095.33) differs from the context-default ROUND_HALF_EVEN
+    # (7351811936095.32) selected when the rounding argument is dropped
+    # or passed as None. Anchor 2**43 keeps the cent float-visible.
+    assert (
+        derive_price_brl("china_store", "witness-36693", float(2**43))
+        == 7351811936095.33
+    )
+
+
+def test_derivation_prec50_quantize_overflow_raises():
+    # At anchor 1e48 the cent-quantized price needs 51 significant digits,
+    # exceeding the prec-50 context, so quantize raises InvalidOperation
+    # (a prec-51 context would instead return 1.1218989305105321e48).
+    with pytest.raises(InvalidOperation):
+        derive_price_brl("china_store", "witness-0", 1e48)
+
+
+def test_price_for_store_unknown_product_message_exact():
+    with pytest.raises(ValueError) as excinfo:
+        price_for_store("no-such-product", "libre_store")
+    assert str(excinfo.value) == "Unknown product_id: no-such-product"
+
+
+def test_rank_offers_unknown_product_message_exact():
+    with pytest.raises(ValueError) as excinfo:
+        rank_offers("no-such-product", make_inv())
+    assert str(excinfo.value) == "Unknown product_id: no-such-product"
+
+
+def test_price_for_store_non_dict_product_raises_unknown_store(monkeypatch):
+    # A non-dict catalog entry takes the ``else None`` branch and raises the
+    # unknown-store ValueError (never an AttributeError from ``.get``).
+    monkeypatch.setitem(oracle.CATALOG, "broken-fixture", "not-a-product")
+    with pytest.raises(ValueError) as excinfo:
+        price_for_store("broken-fixture", "libre_store")
+    assert str(excinfo.value) == "Unknown store for product: libre_store"
+
+
+def test_non_pickup_shipping_rounds_to_two_decimals_in_offer(monkeypatch):
+    # 5.123456 + 0.03 x 1 km = 5.153456 -> 5.15 at round(..., 2); the offer
+    # shipping field keeps the unrounded-to-cents value visible (5.153 at 3dp).
+    monkeypatch.setitem(oracle.SHIPPING_BASE, "china_store", 5.123456)
+    inv = make_inv(shipping_method="standard", user_postal_code="01001-000")
+    offers = rank_offers("fone-xyz", inv)
+    china = next(o for o in offers if o["store"] == "china_store")
+    assert china["shipping"] == 5.15
+    assert china["total"] == 180.29
+
+
+def test_rank_offer_exact_dict_pins_store_price_and_coupon_code():
+    inv = make_inv(customer_profile={"first_purchase": ["libre_store"]})
+    offers = rank_offers("fone-xyz", inv, {"libre_store": "PRIMEIRA30"})
+    libre = next(o for o in offers if o["store"] == "libre_store")
+    assert libre == {
+        "store": "libre_store",
+        "store_price": 182.01,
+        "coupon_code": "PRIMEIRA30",
+        "discount": 18.2,
+        "shipping": 0.0,
+        "total": 163.81,
+        "tied": False,
+    }

@@ -1327,7 +1327,7 @@ def test_seller_happy_paths_dual_header_once_each():
     assert [c["code"] for c in agg["coupons"]] == [
         code
         for code, coupon in COUPON_DB.items()
-        if coupon["store"] in CATALOG["fone-xyz"]["stores"]
+        if coupon["store"] in CATALOG["fone-xyz"]["prices_by_store"]
     ]
     app_result = stack.tools.store_applicable_coupons(
         TASK_ID,
@@ -1339,6 +1339,9 @@ def test_seller_happy_paths_dual_header_once_each():
         ),
     )
     assert app_result["best_coupon"] == "DESCONTO20"
+    # Per-store subtotal (Plan 60 S3 hardening): mara fone-xyz 216.53,
+    # DESCONTO20 15% -> 216.53 - 32.48 = 184.05 (live seller verified).
+    assert app_result["subtotal_after_discount"] == 184.05
     ship = stack.tools.shipping_quotes(TASK_ID, "tu-ship", shipping_input())
     assert ship["options"][0] == {"method": "standard", "cost": 8.25, "eta_days": 7}
     assert len(stack.seller_transport.requests) == 6
@@ -6601,3 +6604,263 @@ def test_timeoutmirror_runner_none_tools_inventory_never_warms():
     assert events == ["agent_factory"]
     assert factory.calls[0]["paid_tools"] is None
     assert outcome.status == "completed" and outcome.blocked == []
+
+
+# ---------------------------------------------------------------------------
+# Plan 60 S3 loop-1 mutation killers (raw-args / exact-identity pins)
+# ---------------------------------------------------------------------------
+class _Loop1RawTransport:
+    """Records raw ``*args``/``**kwargs`` (arity-visible, unlike defaults)."""
+
+    def __init__(self, response=None, exc=None):
+        self.calls: list = []
+        self._response = response
+        self._exc = exc
+
+    def request(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        if self._exc is not None:
+            raise self._exc
+        return self._response
+
+
+class _Loop1CountingPaidTools(PaidTools):
+    """PaidTools counting ``model_tools()`` builds per owner instance."""
+
+    def __init__(self, executor, calls):
+        super().__init__(executor)
+        self._calls = calls
+
+    def model_tools(self):
+        self._calls.append(id(self))
+        return super().model_tools()
+
+
+class _Loop1GuardCore:
+    """Guard stub recording exact settle kwargs (identity-checkable)."""
+
+    def __init__(self):
+        self.settles: list = []
+
+    def reserve_for(self, tool_name, task_id, tool_use_id):
+        return {"price": "0.02"}
+
+    def settle_for(
+        self, tool_name, task_id, tool_use_id, success=False, was_cancelled=False
+    ):
+        self.settles.append(
+            {
+                "tool_name": tool_name,
+                "task_id": task_id,
+                "tool_use_id": tool_use_id,
+                "success": success,
+                "was_cancelled": was_cancelled,
+            }
+        )
+
+
+def _loop1_tool_context():
+    return SimpleNamespace(
+        invocation_state={"task_id": TASK_ID},
+        tool_use={"toolUseId": "tu-loop1"},
+    )
+
+
+def test_loop1_commit_order_dict_coerced_exact_state():
+    state = RecordingState()
+    message = commit_order(
+        _tool_context(state=state),
+        {"store": "mara_stores", "product_id": "fone-abc", "coupon_code": "DESCONTO20"},
+    )
+    assert (
+        message == "Committed order: fone-abc from mara_stores with coupon DESCONTO20"
+    )
+    assert state.set_calls == [
+        ("product_id", "fone-abc"),
+        ("locked_store", "mara_stores"),
+        ("coupon_code", "DESCONTO20"),
+    ]
+    state2 = RecordingState()
+    message2 = commit_order(
+        _tool_context(state=state2),
+        {"store": "china_store", "product_id": "fone-xyz"},
+    )
+    assert message2 == "Committed order: fone-xyz from china_store"
+    assert state2.set_calls == [
+        ("product_id", "fone-xyz"),
+        ("locked_store", "china_store"),
+        ("coupon_code", None),
+    ]
+
+
+def test_loop1_catalog_product_requests_five_positional_args():
+    body = {"product_id": "fone-xyz", "name": "Fone XYZ"}
+    raw = _Loop1RawTransport(response=SimpleNamespace(status_code=200, json_body=body))
+    tools = PaidTools(SimpleNamespace(transport=raw))
+    assert tools.catalog_product("fone-xyz") == body
+    assert raw.calls == [(("GET", "/catalog/products/fone-xyz", None, None, None), {})]
+
+
+def test_loop1_paid_model_tools_wrappers_delegate_to_paid_owner():
+    executor = RecordingExecutor()
+    paid = PaidTools(executor)
+    wrappers = paid.model_tools()
+    assert set(wrappers) == {
+        "aggregator_coupons",
+        "store_applicable_coupons",
+        "shipping_quotes",
+    }
+    result = wrappers["shipping_quotes"](
+        tool_context=_loop1_tool_context(),
+        store="libre_store",
+        postal_code="01310-000",
+    )
+    assert result is executor.sentinel
+    assert executor.calls == [
+        (
+            "shipping_quotes",
+            TASK_ID,
+            "tu-loop1",
+            shipping_request(
+                ShippingQuoteInput(
+                    store="libre_store", postal_code="01310-000", cart=[]
+                )
+            ),
+        )
+    ]
+
+
+def test_loop1_free_model_tools_context_true_no_tool_context_leak():
+    from buyer_api.tools import free_model_tools
+
+    tools = free_model_tools()
+    assert [t.tool_spec["name"] for t in tools] == [
+        "get_checkout_context",
+        "commit_order",
+        "clear_product_lock",
+    ]
+    for tool in tools:
+        assert "tool_context" not in json.dumps(tool.tool_spec)
+
+
+def test_loop1_model_tools_for_resolved_cache_per_owner():
+    from buyer_api.agent import _model_tools_for_resolved
+
+    calls: list = []
+    executor_a = RecordingExecutor()
+    executor_b = RecordingExecutor()
+    paid_a = _Loop1CountingPaidTools(executor_a, calls)
+    paid_b = _Loop1CountingPaidTools(executor_b, calls)
+
+    def plain_fake():
+        return {}
+
+    sentinel = object()
+    odd_name = SimpleNamespace(__self__=paid_a, __name__=123)
+    foreign_owner = SimpleNamespace(__self__=object(), __name__="shipping_quotes")
+
+    resolved = _model_tools_for_resolved(
+        [
+            odd_name,
+            paid_a.aggregator_coupons,
+            paid_a.shipping_quotes,
+            paid_b.shipping_quotes,
+            plain_fake,
+            sentinel,
+            foreign_owner,
+        ]
+    )
+    # One wrapper dict per owner, built on first encounter of that owner.
+    assert calls == [id(paid_a), id(paid_b)]
+    assert resolved[0] is odd_name
+    assert resolved[4] is plain_fake
+    assert resolved[5] is sentinel
+    assert resolved[6] is foreign_owner
+    assert [t.tool_spec["name"] for t in resolved[1:4]] == [
+        "aggregator_coupons",
+        "shipping_quotes",
+        "shipping_quotes",
+    ]
+    assert resolved[1](tool_context=_loop1_tool_context()) is executor_a.sentinel
+    assert executor_a.calls[-1][:3] == ("aggregator_coupons", TASK_ID, "tu-loop1")
+    # The second owner's wrapper delegates to the second owner (cache keyed
+    # per owner, never shared across owners).
+    assert (
+        resolved[3](
+            tool_context=_loop1_tool_context(),
+            store="libre_store",
+            postal_code="01310-000",
+        )
+        is executor_b.sentinel
+    )
+    assert len(executor_b.calls) == 1
+    assert executor_b.calls[-1][0] == "shipping_quotes"
+
+
+def test_loop1_timeout_result_settles_success_false_exactly():
+    guard = _Loop1GuardCore()
+    raw = _Loop1RawTransport(exc=SellerTimeoutError("slow"))
+    executor = PaidCallExecutor(
+        guard_core=guard,
+        signer=SimpleNamespace(),
+        transport=raw,
+        recorder=SimpleNamespace(record=lambda *args: None),
+    )
+    result = executor.execute(
+        "shipping_quotes", TASK_ID, "tu-loop1", shipping_request(shipping_input())
+    )
+    assert result == {"blocked": "timeout", "tool": "shipping_quotes"}
+    assert guard.settles == [
+        {
+            "tool_name": "shipping_quotes",
+            "task_id": TASK_ID,
+            "tool_use_id": "tu-loop1",
+            "success": False,
+            "was_cancelled": False,
+        }
+    ]
+    assert guard.settles[0]["success"] is False
+
+
+def test_loop1_warm_seller_raw_five_positional_args_and_timeout():
+    raw = _Loop1RawTransport(response=TransportResponse(200, {"routes": []}, {}))
+    executor = PaidCallExecutor(
+        guard_core=SimpleNamespace(),
+        signer=SimpleNamespace(),
+        transport=raw,
+        recorder=SimpleNamespace(),
+    )
+    assert executor.warm_seller() is None
+    assert raw.calls == [(("GET", "/offers", None, None, None), {"timeout": 2.0})]
+
+
+def test_loop1_warm_sellers_skips_nonpaid_and_seen_then_continues():
+    from buyer_api.turn_runner import _warm_sellers
+
+    warmed: list = []
+    paid_a = PaidTools(SimpleNamespace(warm_seller=lambda: warmed.append("a")))
+    paid_b = PaidTools(SimpleNamespace(warm_seller=lambda: warmed.append("b")))
+
+    def plain_tool():
+        return {}
+
+    _warm_sellers(
+        [
+            plain_tool,
+            paid_a.aggregator_coupons,
+            paid_a.shipping_quotes,
+            paid_b.shipping_quotes,
+            object(),
+        ]
+    )
+    assert warmed == ["a", "b"]
+
+
+def test_loop1_warm_sellers_missing_warm_continues_to_next_owner():
+    from buyer_api.turn_runner import _warm_sellers
+
+    warmed: list = []
+    paid_no_warm = PaidTools(SimpleNamespace(warm_seller=None))
+    paid_b = PaidTools(SimpleNamespace(warm_seller=lambda: warmed.append("b")))
+    _warm_sellers([paid_no_warm.aggregator_coupons, paid_b.shipping_quotes])
+    assert warmed == ["b"]

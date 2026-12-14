@@ -2415,3 +2415,9 @@ def test_coupon_eligible_min_total_boundary():
         main_module._coupon_eligible(coupon, "mara_stores", 200.00, [], [], source=None)
         is True
     )
+
+
+def test_shipping_cost_unknown_store_message_exact():
+    with pytest.raises(main_module._UnknownReference) as excinfo:
+        main_module._shipping_cost("no_such_store", "01310-000", 10.0)
+    assert str(excinfo.value) == "unknown store: no_such_store"
