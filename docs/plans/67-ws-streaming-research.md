@@ -1,4 +1,4 @@
-# 66 — WebSocket streaming for buyer chat: research-only evaluation (issue #70 follow-up / Plan 63)
+# 67 — WebSocket streaming for buyer chat: research-only evaluation (issue #70 follow-up / Plan 63)
 
 > **Status: RESEARCH-ONLY. No code, no AWS calls made by this slice
 > (coordinator-probed facts are cited as such), no deploy. This
@@ -711,9 +711,9 @@ research started from.**
 ## 11. Handoff
 
 ```
-goal: research-only evaluation of WS streaming proposal vs Plan 63 async question (docs/plans/66-ws-streaming-research.md)
+goal: research-only evaluation of WS streaming proposal vs Plan 63 async question (docs/plans/67-ws-streaming-research.md)
 acceptance: none bound (ADR 0005 item 3 — QA verdict is human review of this doc; Plan 63 Q1-Q8 remain the human gate, amended §7 with proposed Q9-Q12)
-diff: docs/plans/66-ws-streaming-research.md only (research-only; no code, no AWS calls, no features/**, no DONT-MODIFY)
+diff: docs/plans/67-ws-streaming-research.md only (research-only; no code, no AWS calls, no features/**, no DONT-MODIFY)
 gates: N/A (research slice; verification = in-repo anchors §1 + gh api reads of Gabriel/D1 §3 + botocore/AWS-docs probes §10, dated 2026-12-14)
 loops: 0
 pending: human gate Plan 63 Q1-Q8 (Q1 check discharged §6) + new Q9 (A2 now vs fast-follow; recommend ship A poll-only first, stub emitter seam in S3) → S0 spec; Q10-Q12 fold into S5a/S5b/S5c specs only if A2 adopted
