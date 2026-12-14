@@ -801,6 +801,45 @@ seed after merge.)
 
 ---
 
+### S2-route follow-up outcome (2026-12-13, slice/catalog-route)
+
+Live defect found post-merge of PR #76: the deployed SellerLambda
+returned APIGW 404 `{message: Not Found}` for
+`GET /catalog/products/fone-xyz` although the FastAPI route exists —
+CDK HttpApi routes are enumerated in stack code and S2 scope did not
+include stack route registration. Fixed infra-only; QA-PASS
+(INFRA-CAT-1…10; gauntlet specifier → coder → cleaner → architect →
+hardender → qa, 0 gate-cause loops).
+
+- **Lambda:** one `CatalogProductRoute`
+  (`GET /catalog/products/{product_id}`) on SellerLambdaStack reusing
+  the sole Lambda integration; no authorizer, no CORS change, no x402
+  gate (Q5 free endpoint; app-level route already shipped).
+- **Fargate:** no code change — the ALB listener default-forwards
+  every path to the container (`fargate-api.ts:122-138`; zero
+  `ListenerRule` resources repo-wide). Parity is synth-pinned instead
+  (0 ListenerRule, 1 Listener default-forwarding to the sole target
+  group, 0 HttpApi resources).
+- **Synth delta (HEAD → after):** seller-lambda +1
+  `ApiGatewayV2::Route` +1 `Lambda::Permission`, removed 0, outputs
+  identical; sole modified leaf is the container-assets 64-hex tag
+  (build inputs `infra/runtime/` + `apps/` byte-identical — CAT-8
+  exception adjudicated by QA). Seller-api template identical modulo
+  the same tag.
+- **Gates:** infra lambda-stacks suite 30/30; full infra suite 56/1
+  (sole failure pre-existing `app-stacks` CannotFindAsset
+  `apps/web/dist`, baseline-identical); `check.sh` lint/complexity/
+  deps/duplication PASS, test+mutation FAIL only on the 9 pre-existing
+  S3-owned Python legs (zero Python touched). Manual TS mutants
+  M1–M7 (route delete/path/method/duplicate/CORS/Fargate path-rule/
+  authorizer) all killed.
+- **Delivery:** commit/push/PR on `slice/catalog-route` per coordinator
+  authorization; no deploy — coordinator redeploys SellerLambdaStack
+  after merge and verifies `GET /catalog/products/fone-xyz` → 200
+  with `prices_by_store`.
+
+---
+
 **Handoff (specifier → human gate):** goal: per-store pricing spec;
 acceptance: none changed in this doc slice (ACC-001…078 untouched;
 re-freeze + ACC-079…086 approved Q4, literals frozen at S1-output

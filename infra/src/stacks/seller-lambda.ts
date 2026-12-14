@@ -110,6 +110,14 @@ export class SellerLambdaStack extends Stack {
       ),
       integration,
     });
+    new apigwv2.HttpRoute(this, 'CatalogProductRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/catalog/products/{product_id}',
+        apigwv2.HttpMethod.GET,
+      ),
+      integration,
+    });
 
     this.apiUrl = this.httpApi.apiEndpoint;
 
