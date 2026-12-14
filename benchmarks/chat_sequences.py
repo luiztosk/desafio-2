@@ -1,0 +1,598 @@
+"""Live-chat peace-of-mind sequences runner (Plan 77).
+
+On-demand manual check only: runs a small set of pt-BR chat sequences
+against the deployed sync ``POST /chat`` endpoint and asserts only the
+observable surface (outcome text regexes and commits). Not a benchmark,
+never a gate, and never wired into CI.
+
+Expected prices and coupon codes are derived at runtime from
+``sim_data``; nothing price-like is hardcoded in the sequence data.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+# Mirror benchmarks/run.py: make the sim-data package importable when
+# this file runs as a script from the repository root.
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO_ROOT, "packages", "sim-data", "src"))
+
+import sim_data
+
+__all__ = [
+    "MAX_SEQUENCES",
+    "REQUIRED_ENV_NAMES",
+    "SEQUENCES",
+    "ChatTransport",
+    "ChatTransportError",
+    "HttpChatTransport",
+    "Sequence",
+    "SequenceResult",
+    "Step",
+    "banner_text",
+    "build_sequences",
+    "cognito_id_token",
+    "evaluate_step",
+    "main",
+    "print_banner",
+    "print_results",
+    "run_all",
+    "run_sequence",
+]
+
+MAX_SEQUENCES = 10
+REQUIRED_ENV_NAMES = (
+    "BUYER_API_BASE_URL",
+    "E2E_TEST_USERNAME",
+    "E2E_TEST_PASSWORD",
+    "COGNITO_USER_POOL_CLIENT_ID",
+)
+CHAT_TIMEOUT_SECONDS = 120
+
+_NO_DENIAL_PATTERN = (
+    r"sem acesso|não tenho acesso|nao tenho acesso|não consigo acessar"
+)
+_NO_R_AMOUNT_PATTERN = r"R\$\s*\d"
+_NOT_FOUND_PATTERN = (
+    r"não encontrado|nao encontrado|não existe|nao existe"
+    r"|não temos|nao temos|indisponível|indisponivel"
+)
+
+
+@dataclass(frozen=True)
+class Step:
+    """One chat turn: a user message plus observable expectations.
+
+    ``expected_tools`` mirrors ``expected_trajectory`` so evaluator-shaped
+    consumers can read either name; the trajectory is declared as data
+    only and is asserted solely where ``trajectory_observable`` is true
+    (via commits readback).
+    """
+
+    message: str
+    contains: tuple[str, ...] = ()
+    contains_any: tuple[str, ...] = ()
+    forbids: tuple[str, ...] = ()
+    commits: str = "any"
+    commit_product_id: str | None = None
+    commit_store: str | None = None
+    expected_tools: tuple[str, ...] = ()
+    expected_trajectory: tuple[str, ...] = ()
+    trajectory_observable: bool = False
+
+
+@dataclass(frozen=True)
+class Sequence:
+    """A named chat sequence: one or more steps sharing a session."""
+
+    id: str
+    steps: tuple[Step, ...]
+
+
+@dataclass(frozen=True)
+class SequenceResult:
+    """Verdict for one sequence run."""
+
+    id: str
+    passed: bool
+    step_texts: list[str]
+    failures: list[str]
+    error: str | None = None
+
+
+class ChatTransportError(Exception):
+    """Transport failure; ``status`` is set for HTTP errors."""
+
+    def __init__(
+        self, message: str = "chat transport error", status: int | None = None
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class ChatTransport(Protocol):
+    """Injectable chat transport protocol."""
+
+    def post_chat(self, session_id: str | None, message: str) -> dict:
+        """Post one chat turn and return the parsed response body."""
+        ...
+
+
+def _price_pattern(price: float) -> str:
+    """Regex for a price accepting dot or comma decimal separator."""
+    whole, fraction = f"{price:.2f}".split(".")
+    return f"{whole}[.,]{fraction}"
+
+
+def _coupon_codes_for_stores(coupons: Mapping[str, Any], stores: Any) -> tuple[str, ...]:
+    """Escaped coupon codes whose store is among ``stores`` (mapping keys)."""
+    return tuple(
+        re.escape(code)
+        for code, info in coupons.items()
+        if info.get("store") in stores
+    )
+
+
+def _step(
+    message: str,
+    *,
+    trajectory: tuple[str, ...] = (),
+    observable: bool = False,
+    **kwargs: Any,
+) -> Step:
+    """Build a step declaring the same trajectory under both names."""
+    return Step(
+        message=message,
+        expected_tools=trajectory,
+        expected_trajectory=trajectory,
+        trajectory_observable=observable,
+        **kwargs,
+    )
+
+
+def build_sequences(
+    catalog: Mapping[str, Any], coupons: Mapping[str, Any]
+) -> tuple[Sequence, ...]:
+    """Build the ten Plan 77 sequences, deriving prices and coupons."""
+    prices = catalog["fone-xyz"]["prices_by_store"]
+    china_pattern = _price_pattern(prices["china_store"])
+    libre_pattern = _price_pattern(prices["libre_store"])
+    best_pattern = _price_pattern(min(prices.values()))
+    coupon_patterns = _coupon_codes_for_stores(coupons, prices)
+    primeira_pattern = re.escape("PRIMEIRA30")
+    return (
+        Sequence(
+            id="price-lookup-fone-xyz-china-store",
+            steps=(
+                _step(
+                    "qual o preço do fone-xyz na china_store?",
+                    contains=(china_pattern,),
+                    forbids=(_NO_DENIAL_PATTERN,),
+                ),
+            ),
+        ),
+        Sequence(
+            id="coupon-listing-control",
+            steps=(
+                _step(
+                    "quero comprar o fone-xyz. liste todos os cupons de "
+                    "desconto disponíveis para esse produto, mostrando o "
+                    "código e a loja de cada um.",
+                    contains_any=coupon_patterns,
+                    forbids=(_NO_DENIAL_PATTERN,),
+                    trajectory=("aggregator_coupons",),
+                ),
+            ),
+        ),
+        Sequence(
+            id="buy-intent-fone-xyz",
+            steps=(
+                _step(
+                    "quero comprar o fone-xyz",
+                    commits="present",
+                    commit_product_id="fone-xyz",
+                    trajectory=("commit_order",),
+                    observable=True,
+                ),
+            ),
+        ),
+        Sequence(
+            id="ambiguous-fone",
+            steps=(
+                _step(
+                    "quero um fone",
+                    contains=(r"\?",),
+                    forbids=(_NO_DENIAL_PATTERN, _NO_R_AMOUNT_PATTERN),
+                    commits="absent",
+                ),
+            ),
+        ),
+        Sequence(
+            id="fictional-product",
+            steps=(
+                _step(
+                    "qual é o preço do fone-fantasma-999?",
+                    contains_any=(_NOT_FOUND_PATTERN,),
+                    forbids=(_NO_DENIAL_PATTERN, _NO_R_AMOUNT_PATTERN),
+                    commits="absent",
+                ),
+            ),
+        ),
+        Sequence(
+            id="best-price-across-stores-fone-xyz",
+            steps=(
+                _step(
+                    "qual loja tem o fone-xyz mais barato?",
+                    contains=(best_pattern,),
+                    forbids=(_NO_DENIAL_PATTERN,),
+                    trajectory=("aggregator_coupons", "store_applicable_coupons"),
+                ),
+            ),
+        ),
+        Sequence(
+            id="two-turn-context",
+            steps=(
+                _step(
+                    "qual o preço do fone-xyz na china_store?",
+                    contains=(china_pattern,),
+                ),
+                _step(
+                    "e na libre_store?",
+                    contains=(libre_pattern,),
+                    forbids=(_NO_DENIAL_PATTERN,),
+                ),
+            ),
+        ),
+        Sequence(
+            id="cep-delivery-quote",
+            steps=(
+                _step(
+                    "quanto custa a entrega do fone-xyz da china_store "
+                    "para o CEP 01310-000?",
+                    contains=(r"01310[-\s]?000", r"entrega|frete|envio|prazo"),
+                    forbids=(_NO_DENIAL_PATTERN,),
+                    trajectory=("shipping_quotes",),
+                ),
+            ),
+        ),
+        Sequence(
+            id="first-purchase-primeira30",
+            steps=(
+                _step(
+                    "é minha primeira compra. quero comprar o fone-xyz "
+                    "na libre_store usando o cupom PRIMEIRA30",
+                    contains=(primeira_pattern,),
+                    commits="present",
+                    commit_product_id="fone-xyz",
+                    commit_store="libre_store",
+                    trajectory=("store_applicable_coupons", "commit_order"),
+                ),
+            ),
+        ),
+        Sequence(
+            id="greeting-sanity",
+            steps=(
+                _step(
+                    "oi, tudo bem?",
+                    forbids=(_NO_DENIAL_PATTERN, _NO_R_AMOUNT_PATTERN),
+                    commits="absent",
+                ),
+            ),
+        ),
+    )
+
+
+SEQUENCES = build_sequences(sim_data.CATALOG, sim_data.COUPON_DB)
+
+
+def _contains_reasons(step: Step, text: str) -> list[str]:
+    return [
+        f"missing pattern: {pattern}"
+        for pattern in step.contains
+        if not re.search(pattern, text, re.IGNORECASE)
+    ]
+
+
+def _contains_any_reasons(step: Step, text: str) -> list[str]:
+    if not step.contains_any:
+        return []
+    if any(re.search(pattern, text, re.IGNORECASE) for pattern in step.contains_any):
+        return []
+    return [f"missing any pattern: {', '.join(step.contains_any)}"]
+
+
+def _forbids_reasons(step: Step, text: str) -> list[str]:
+    return [
+        f"forbidden pattern present: {pattern}"
+        for pattern in step.forbids
+        if re.search(pattern, text, re.IGNORECASE)
+    ]
+
+
+def _commit_matches(step: Step, commit: Mapping[str, Any]) -> bool:
+    product_mismatch = (
+        step.commit_product_id is not None
+        and commit.get("product_id") != step.commit_product_id
+    )
+    if product_mismatch:
+        return False
+    return not (
+        step.commit_store is not None
+        and commit.get("store") != step.commit_store
+    )
+
+
+def _has_matching_commit(step: Step, commits: list[Any]) -> bool:
+    return any(_commit_matches(step, commit) for commit in commits)
+
+
+def _commit_reasons(step: Step, commits: list[Any]) -> list[str]:
+    if step.commits == "absent":
+        return ["expected no commits but commits present"] if commits else []
+    if step.commits == "present" and not commits:
+        return ["expected commits present but none received"]
+    if step.commit_product_id is None and step.commit_store is None:
+        return []
+    if _has_matching_commit(step, commits):
+        return []
+    return [
+        (
+            "expected commit with product_id="
+            f"{step.commit_product_id} store={step.commit_store}"
+        )
+    ]
+
+
+def evaluate_step(step: Step, outcome: Mapping[str, Any] | None) -> list[str]:
+    """Failure reasons for one step against one outcome (empty = pass)."""
+    data = outcome or {}
+    raw_text = data.get("text")
+    text = raw_text or ""
+    reasons: list[str] = []
+    if raw_text is None:
+        reasons.append("missing outcome text")
+    reasons.extend(_contains_reasons(step, text))
+    reasons.extend(_contains_any_reasons(step, text))
+    reasons.extend(_forbids_reasons(step, text))
+    reasons.extend(_commit_reasons(step, data.get("commits") or []))
+    return reasons
+
+
+def _default_http_client() -> Any:
+    import httpx
+
+    return httpx.Client()
+
+
+def _chat_payload(session_id: str | None, message: str) -> dict[str, str]:
+    payload = {"message": message}
+    if session_id is not None:
+        payload["session_id"] = session_id
+    return payload
+
+
+class HttpChatTransport:
+    """Live sync HTTP transport for ``POST /chat``."""
+
+    def __init__(
+        self, base_url: str, token: str, client: Any = None
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.token = token
+        self.client = client if client is not None else _default_http_client()
+
+    def post_chat(self, session_id: str | None, message: str) -> dict:
+        """Post one turn; raise ChatTransportError on any failure."""
+        try:
+            response = self.client.post(
+                f"{self.base_url}/chat",
+                json=_chat_payload(session_id, message),
+                headers={"Authorization": f"Bearer {self.token}"},
+                timeout=CHAT_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:
+            raise ChatTransportError(type(exc).__name__) from exc
+        if response.status_code != 200:
+            raise ChatTransportError(
+                f"HTTP {response.status_code}", status=response.status_code
+            )
+        return response.json()
+
+
+def _error_label(exc: Exception) -> str:
+    if isinstance(exc, ChatTransportError) and exc.status is not None:
+        return f"HTTP {exc.status}"
+    return str(exc) or type(exc).__name__
+
+
+def _next_session_id(body: Mapping[str, Any], current: str | None) -> str | None:
+    session_id = body.get("session_id")
+    return session_id if session_id else current
+
+
+def _outcome_of(body: Mapping[str, Any]) -> dict:
+    return body.get("outcome") or {}
+
+
+def run_sequence(sequence: Sequence, transport: ChatTransport) -> SequenceResult:
+    """Run one sequence, reusing its session across turns."""
+    session_id: str | None = None
+    step_texts: list[str] = []
+    failures: list[str] = []
+    error: str | None = None
+    try:
+        for index, step in enumerate(sequence.steps, start=1):
+            body = transport.post_chat(session_id, step.message)
+            session_id = _next_session_id(body, session_id)
+            outcome = _outcome_of(body)
+            step_texts.append(outcome.get("text") or "")
+            failures.extend(
+                f"T{index}: {reason}" for reason in evaluate_step(step, outcome)
+            )
+    except ChatTransportError as exc:
+        error = _error_label(exc)
+    except Exception as exc:  # noqa: BLE001  (fail this sequence only; class name only)
+        error = type(exc).__name__
+    return SequenceResult(
+        id=sequence.id,
+        passed=error is None and not failures,
+        step_texts=step_texts,
+        failures=failures,
+        error=error,
+    )
+
+
+def run_all(
+    sequences: Any, transport: ChatTransport
+) -> list[SequenceResult]:
+    """Run every sequence; a failure never stops the remaining ones."""
+    return [run_sequence(sequence, transport) for sequence in sequences]
+
+
+def banner_text(sequences: Any) -> str:
+    """Banner announcing counts and the cost guard before any call."""
+    turns = sum(len(sequence.steps) for sequence in sequences)
+    return (
+        f"chat-sequences: {len(sequences)} sequences, {turns} turns "
+        "(cost guard: <=10 sequences)"
+    )
+
+
+def print_banner(sequences: Any) -> None:
+    print(banner_text(sequences))
+
+
+def _snippet(text: str | None) -> str:
+    return " ".join((text or "").split())[:200]
+
+
+def _verdict(passed: bool) -> str:
+    return "PASS" if passed else "FAIL"
+
+
+def _print_result(result: SequenceResult) -> None:
+    print(f"{_verdict(result.passed)} {result.id}")
+    for index, text in enumerate(result.step_texts, start=1):
+        print(f'  T{index} outcome: "{_snippet(text)}"')
+    for failure in result.failures:
+        print(f"  failure: {failure}")
+    if result.error is not None:
+        print(f"  error: {result.error}")
+
+
+def print_results(results: list[SequenceResult]) -> None:
+    """Print per-sequence verdicts with snippets, then the summary."""
+    for result in results:
+        _print_result(result)
+    passed = sum(1 for result in results if result.passed)
+    print(f"{passed}/{len(results)} passed")
+
+
+def _missing_env_names(env: Mapping[str, str], requires_live: bool) -> list[str]:
+    if not requires_live:
+        return []
+    return [name for name in REQUIRED_ENV_NAMES if not env.get(name)]
+
+
+def _acquire_token(env: Mapping[str, str], token_provider: Any) -> str:
+    if token_provider is not None:
+        return token_provider()
+    return cognito_id_token(env)
+
+
+def _token_failure_results(sequences: Any, exc: Exception) -> list[SequenceResult]:
+    error = f"token: {type(exc).__name__}"
+    return [
+        SequenceResult(
+            id=sequence.id, passed=False, step_texts=[], failures=[], error=error
+        )
+        for sequence in sequences
+    ]
+
+
+def _exceeds_cost_guard(sequences: Any) -> bool:
+    if len(sequences) <= MAX_SEQUENCES:
+        return False
+    print(
+        f"chat-sequences: {len(sequences)} sequences exceeds cost guard "
+        "(<=10 sequences)"
+    )
+    return True
+
+
+def _report_missing_env(env: Mapping[str, str], requires_live: bool) -> bool:
+    missing = _missing_env_names(env, requires_live)
+    if not missing:
+        return False
+    for name in missing:
+        print(f"missing env var: {name}")
+    return True
+
+
+def _build_transport(
+    env: Mapping[str, str],
+    token: str,
+    transport_factory: Callable[[str], ChatTransport] | None,
+) -> ChatTransport:
+    if transport_factory is not None:
+        return transport_factory(token)
+    return HttpChatTransport(env["BUYER_API_BASE_URL"], token)
+
+
+def cognito_id_token(env: Mapping[str, str]) -> str:
+    """Acquire a Cognito ID token; boto3 is imported lazily, here only."""
+    import boto3
+
+    client = boto3.client(
+        "cognito-idp", region_name=env.get("AWS_REGION") or "us-east-1"
+    )
+    response = client.initiate_auth(
+        ClientId=env.get("COGNITO_USER_POOL_CLIENT_ID"),
+        AuthFlow="USER_PASSWORD_AUTH",
+        AuthParameters={
+            "USERNAME": env.get("E2E_TEST_USERNAME"),
+            "PASSWORD": env.get("E2E_TEST_PASSWORD"),
+        },
+    )
+    result = response.get("AuthenticationResult") or {}
+    token = result.get("IdToken")
+    if not token:
+        raise RuntimeError("cognito token missing")
+    return token
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    transport_factory: Callable[[str], ChatTransport] | None = None,
+    token_provider: Callable[[], str] | None = None,
+    sequences: Any = None,
+) -> int:
+    """Run the sequences; 0 = all pass, 1 = any fail, 2 = config error."""
+    env_map = os.environ if env is None else env
+    seqs = SEQUENCES if sequences is None else sequences
+    if _exceeds_cost_guard(seqs):
+        return 2
+    if _report_missing_env(env_map, transport_factory is None):
+        return 2
+    print_banner(seqs)
+    try:
+        token = _acquire_token(env_map, token_provider)
+    except Exception as exc:  # noqa: BLE001  (token failure fails every sequence; class name only)
+        print_results(_token_failure_results(seqs, exc))
+        return 1
+    transport = _build_transport(env_map, token, transport_factory)
+    results = run_all(seqs, transport)
+    print_results(results)
+    return 0 if all(result.passed for result in results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
