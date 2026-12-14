@@ -51,6 +51,7 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 | `39-local-shim-removal.md` | LocalDynamoClientAdapter shim removal; stack re-verified on production composition | Landed via PR #29 (2026-12-12) |
 | `40-facilitator-wiring.md` | Facilitator wiring: contract asset + domain extra, buyer refusals, script-local EIP-712 signer, ACC-026/032 freeze delta | Landed via PR #30 (2026-12-12) |
 | `41-wrap-up-status.md` | Wrap-up record 2026-12-12: merged state, gates, next steps 1–7, caveats register, resume instructions | Landed via PR #31 (2026-12-12) |
+| `65-overnight-wrapup-2026-12-14.md` | Overnight wrap-up 2026-12-14 at `main` `cee0944` (successor to Plan 41): merged + deployed state, numbered human queue, caveats register, resume instructions | Wrap-up record (2026-12-14) |
 
 ## 3. References (`docs/references/`)
 
