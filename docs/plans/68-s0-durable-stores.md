@@ -555,3 +555,63 @@ pending: human freeze G1-G5 (§10) → S0a (DynamoSessionStore) → S0b (TaskSto
 risks: R-S0a sync 500-after-settle on double-conflict/size (detected, never silent) · R-S0b 400KB history ceiling (guard + recorded trigger) · headline: settings already durable (PR #83) — S0 closes the last in-memory store (sessions) and proves claim-once at the store layer before any queue exists
 verdict: reuse task-ledger for SESSION+TASK items (zero infra delta); snapshot+CAS session protocol in both impls preserving sync semantics incl. exception-path history; claim token = started_at; no blocked task status (G1)
 ```
+
+## 12. S0a outcome (DynamoSessionStore, gauntlet complete)
+
+> Executed 2026-12-14 on branch `slice/s0a-session-store` under the
+> coordinator relay (async program fork-owned; merge routes to the MAIN
+> coordinator only — this slice never self-merges, never deploys).
+> Sequence: coder (TDD, loop-back 2 for step-cap) → cleaner → architect →
+> hardender → coder (mutation loop 1) → QA. Downstream roles received
+> diff + raw gate output only. Human freeze questions G1–G5 (§10) remain
+> PENDING; implemented per spec recommendations and flagged as assumptions
+> in the PR body for the main-coordinator merge gate.
+
+**Delivered (§3):** `DynamoSessionStore` over `task-ledger`
+(`pk=SESSION#…`, `sk=SESSION`, `schema_version=1`, trio `agent_state`,
+embedded `history`, CAS `version` counter); snapshot+CAS `save()` in BOTH
+impls (`SessionVersionConflict`; Dynamo-only `SessionItemTooLarge`
+pre-write guard, 350,000 chars, list-form serialization); production
+composition injects the Dynamo impl when `LEDGER_BACKEND=dynamo` reusing
+the already-resolved shared Table — NO new env var, NO infra delta
+(both stacks already grant RW on `task-ledger` + pin the backend;
+`infra/runtime/buyer-api/app.py` untouched); sync `/chat` externally
+unchanged (exception path best-effort save preserving
+`[user, user, assistant]`; success path reload-retry-once then generic
+500 `"Session unavailable"` per D10). No TASK records, routes, queue,
+worker, or TRACE changes (S0b+).
+
+**Adaptations (all test-side, reported):** identity pins → value pins
+(re-get after each turn) in `test_chat.py` + root mirrors; composition
+fakes extended/injected per Plan 62 precedent; `botocore`-absence import
+pins relaxed to boto3/strands/dynamo_ledger absence (module-level
+`botocore.exceptions.ClientError` import per §3.3 constructs no resource);
+ACC-012 binding (`features/steps/buyer_steps.py` ONLY — zero `.feature`
+edits): entry history pinned as stored pre-append `[]` + post-turn first
+entry, since snapshot stores cannot expose the unsaved mid-turn append
+the old live-object capture observed. QA judged intent preserved.
+
+**Gates (principal re-run, `scripts/gates/check.sh`, exit 0):**
+`PASS test (1 ACC-012 failure pre-hardender → fixed) / PASS lint / PASS
+complexity (0 at/over CRAP 10) / PASS deps (4/4) / PASS duplication
+(0.71% < 0.8) / PASS mutation (survived=0 unchecked=0)`. Frozen suite:
+76 passed, 20 skipped (baseline). Mutation path: 51 survived/256
+unchecked → root-mirror pins (PR #83 precedent) → 6 equivalent →
+coder micro-simplifications retired by construction. Architect PASS
+(2 non-blocking debt notes: botocore-at-import, traces private-helper
+import). QA verdict: **PASS**, 0 bounce to coder.
+
+**Loops:** coder-cap 2 (exploration, mechanical completion); mutation 1
+(hardender internal 2 + coder equivalent-retirement). No cause hit the
+2-loop escalation cap at principal level except coder-cap closure
+(work completed within loop 2).
+
+```
+goal: Plan 68 S0a — DynamoSessionStore snapshot+CAS over task-ledger, sync /chat unchanged, zero infra delta
+acceptance: Plan 68 §7 S0a rows verified; frozen ACC-001…086 zero-delta (.feature untouched; ACC-012 binding capture adapted, QA-approved); proposed ACC-098…102 NOT written (G5 pending)
+diff: apps/buyer-api (stores/main + test_session_store + test_chat/test_ledger_composition adaptations), tests/test_buyer_hardening.py mirrors+pins, features/steps/buyer_steps.py ACC-012 capture, this plan outcome — PR on slice/s0a-session-store, no merge, no deploy
+gates: check.sh PASS test/lint/complexity/deps/duplication/mutation (survived=0 unchecked=0); features 76 passed/20 skipped
+loops: coder-cap 2, mutation 1 (hardender 2 internal); QA bounce 0
+pending: human freeze G1–G5 (assumptions flagged in PR body) → main-coordinator merge gate → S0b TaskStore claim layer; coordinator deploy + post-deploy smoke (one sync turn + cross-env session continuation)
+risks: R-S0a sync generic-500 after paid settles on double-conflict/size-guard (detected, never silent); Dynamo parity proven vs fake table, not live AWS; duplication margin 0.71% vs 0.8 ceiling — watch next slices
+```

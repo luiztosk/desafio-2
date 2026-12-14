@@ -25,6 +25,8 @@ Importing this module never imports ``strands``: the production runner
 is injected by composition and lands in sub-slice 4.4c-b.
 """
 
+import copy
+import logging
 import os
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -49,11 +51,13 @@ from .invites import (
 )
 from .stores import (
     AccountSettings,
+    DynamoSessionStore,
     DynamoSettingsStore,
     InMemorySessionStore,
     InMemorySettingsStore,
     SessionRecord,
     SessionStore,
+    SessionVersionConflict,
     SettingsStore,
 )
 from .traces import (
@@ -64,6 +68,8 @@ from .traces import (
     log_trace_record_failure,
 )
 from .turn_runner import TurnRequest, TurnRunner
+
+logger = logging.getLogger("buyer_api.main")
 
 
 class ChatRequest(BaseModel):
@@ -404,6 +410,79 @@ def _resolve_settings_store(
     return DynamoSettingsStore(_user_settings_table(env))
 
 
+def _resolve_session_store(
+    session_store=None, *, ledger=None, table=None, dynamo_client=None, environ=None
+):
+    """Resolve the session store (Plan 68 §3.6), mirroring traces.
+
+    Injected store wins; an injected ledger (tests) keeps sessions
+    in-memory; the dynamo backend reuses the ledger's already-resolved
+    shared Table when given (no second factory lookup), else builds it
+    via the lazy ``_task_ledger_table`` fallback.
+    """
+    if session_store is not None:
+        return session_store
+    if ledger is not None:
+        return InMemorySessionStore()
+    env, backend = _ledger_backend(environ)
+    if backend == "memory":
+        return InMemorySessionStore()
+    if table is not None:
+        return DynamoSessionStore(table)
+    return DynamoSessionStore(_task_ledger_table(env, dynamo_client))
+
+
+def _log_session_unavailable() -> None:
+    """One generic line for a swallowed/mapped session-store fault."""
+    logger.warning("session unavailable")
+
+
+def _session_unavailable() -> HTTPException:
+    _log_session_unavailable()
+    return HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Session unavailable",
+    )
+
+
+def _persist_session(
+    session_store: SessionStore,
+    record: SessionRecord,
+    user_entry: dict,
+    assistant_entry: dict,
+) -> None:
+    """Success-finalize save with reload-retry-once (Plan 68 §3.6).
+
+    A version conflict reloads fresh state, replaces ``agent_state``
+    wholesale with this turn's final trio, appends this turn's two
+    entries after the fresh history, and saves once more. Any second
+    fault (conflict, too-large, schema, missing, other) maps to the
+    generic 500 — exception text never leaks.
+    """
+    try:
+        session_store.save(record)
+        return
+    except SessionVersionConflict:
+        pass
+    except Exception:  # noqa: BLE001  (generic 500; never leak store text)
+        raise _session_unavailable() from None
+    try:
+        fresh = session_store.get(record.session_id)
+    except Exception:  # noqa: BLE001  (incl. unsupported-schema ValueError)
+        raise _session_unavailable() from None
+    if fresh is None:
+        raise _session_unavailable()
+    fresh.agent_state = copy.deepcopy(record.agent_state)
+    fresh.history = fresh.history + [
+        copy.deepcopy(user_entry),
+        copy.deepcopy(assistant_entry),
+    ]
+    try:
+        session_store.save(fresh)
+    except Exception:  # noqa: BLE001  (second fault -> generic 500)
+        raise _session_unavailable() from None
+
+
 def create_app(
     *,
     verify_fn: Callable[[str], dict[str, Any]] | None = None,
@@ -426,8 +505,8 @@ def create_app(
     resolved_settings: SettingsStore = _resolve_settings_store(
         settings_store, ledger=ledger, settings_table=settings_table
     )
-    resolved_sessions: SessionStore = (
-        session_store if session_store is not None else InMemorySessionStore()
+    resolved_sessions: SessionStore = _resolve_session_store(
+        session_store, ledger=ledger, table=resolved_table
     )
     # Table already resolved above; the dynamo_client fallback in
     # _resolve_trace_store is unreachable from here.
@@ -447,7 +526,10 @@ def create_app(
         payload: ChatRequest, claims: dict[str, Any] = auth_dependency
     ) -> dict[str, Any]:
         sub = _require_sub(claims)
-        record = _resolve_session(resolved_sessions, payload.session_id, sub)
+        try:
+            record = _resolve_session(resolved_sessions, payload.session_id, sub)
+        except ValueError:  # unsupported session schema_version (Plan 68 §3.5)
+            raise _session_unavailable() from None
         with record.lock:
             snapshot = _settings_snapshot(resolved_settings, sub)
             task_id = str(uuid4())
@@ -460,7 +542,8 @@ def create_app(
                 customer_profile=dict(snapshot.customer_profile),
                 remaining_credits=remaining_credits,
             )
-            record.history.append({"role": "user", "content": payload.message})
+            user_entry = {"role": "user", "content": payload.message}
+            record.history.append(user_entry)
             request = TurnRequest(
                 message=payload.message,
                 task_id=task_id,
@@ -471,7 +554,18 @@ def create_app(
                 agent_state=record.agent_state,
                 settings_snapshot=snapshot,
             )
-            outcome = turn_runner.run(request)
+            try:
+                outcome = turn_runner.run(request)
+            except Exception:
+                # Best-effort single save (Plan 68 §3.6): preserves the
+                # user append + pre-crash agent_state mutations exactly
+                # as live-object persistence did; any store fault is
+                # swallowed with one generic log, original error wins.
+                try:
+                    resolved_sessions.save(record)
+                except Exception:  # noqa: BLE001  (swallow; generic log only)
+                    _log_session_unavailable()
+                raise
             _release_unsettled(resolved_ledger, task_id, outcome.unsettled)
             # Plan 59 §D-B: metadata-only trace at finalize. Recording
             # failure must never break /chat (off the critical path).
@@ -491,13 +585,15 @@ def create_app(
                 resolved_traces.record(trace)
             except Exception:  # noqa: BLE001  (swallow; generic log only)
                 log_trace_record_failure()
-            record.history.append(
-                {
-                    "role": "assistant",
-                    "content": outcome.text,
-                    "status": outcome.status,
-                    "clarification": outcome.clarification,
-                }
+            assistant_entry = {
+                "role": "assistant",
+                "content": outcome.text,
+                "status": outcome.status,
+                "clarification": outcome.clarification,
+            }
+            record.history.append(assistant_entry)
+            _persist_session(
+                resolved_sessions, record, user_entry, assistant_entry
             )
             return _chat_response(task_id, record.session_id, outcome)
 
