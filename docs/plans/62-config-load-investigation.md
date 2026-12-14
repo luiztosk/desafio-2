@@ -355,7 +355,15 @@ risks: R1 load/edit race, R2 process-local prod store, R3 first-run default-disp
 > is **not** edited by this slice: the ACC ids below are a proposal for
 > the coordinator/human freeze gate (ADR 0005). Note: ACC-079…086 are
 > already taken by `features/009-per-store-pricing.feature`, so the next
-> free working ids are **ACC-087…**.
+> free working ids are **ACC-097…**.
+
+> **Collision-resolution note (2026-12-14, human freeze relay):**
+> ACC-087..090 are frozen to Plan 60 budget degradation
+> (`features/010-budget-degradation.feature`), ACC-091..096 are
+> reserved by Plan 63 proposals, and the config-load proposal in
+> this document is renumbered to **ACC-097…**. It remains proposed
+> pending its own freeze; no feature file is written for the
+> config ACCs.
 
 ### 6.1 Durability DECISION: DynamoSettingsStore over `user-settings`
 
@@ -468,7 +476,7 @@ untouched: stacks already set `LEDGER_BACKEND=dynamo`, so the env path
   existing copy/save tests await load settlement before interacting
   (their save-call assertions are unchanged).
 
-### 6.6 Proposed frozen acceptance (ACC-087…, pending human freeze)
+### 6.6 Proposed frozen acceptance (ACC-097…, pending human freeze)
 
 Own-user GET returns stored values; unset-account GET returns
 defaults (null/null/`{}`/0.05); no-token and bad-`token_use` GET → 401
@@ -497,11 +505,11 @@ panel load; (5) the four named test injections (§6.3); (6) full gates.
 
 ```
 goal: FIX slice issue #73 — GET /settings + DynamoSettingsStore + frontend load-on-login (Plan 62 §6 spec)
-acceptance: proposed ACC-087… (human freeze gate; features/ untouched this slice)
+acceptance: proposed ACC-097… (human freeze gate; features/ untouched this slice)
 diff: pending coder
 gates: pending coder
 loops: 0
-pending: human/coordinator freeze of ACC-087… + the four named composition-test injections (§6.3)
+pending: human/coordinator freeze of ACC-097… + the four named composition-test injections (§6.3)
 risks: R1 closed by disabled-until-loaded (§6.5); R2 closed by Dynamo decision (§6.1); R3 first-run shows 0.05 default (intended, Plan 59)
 ```
 
@@ -554,10 +562,10 @@ load adoption, ruff literal). No cause reached the 2-loop cap.
 
 ```
 goal: FIX slice issue #73 — GET /settings + DynamoSettingsStore + frontend load-on-login (Plan 62 §6 spec)
-acceptance: proposed ACC-087… (§6.6) verified by QA through public interfaces; frozen ACC-001…086 green (76 passed/20 skipped); features/ untouched — human freeze of ACC-087… still pending
+acceptance: proposed ACC-097… (§6.6) verified by QA through public interfaces; frozen ACC-001…086 green (76 passed/20 skipped); features/ untouched — human freeze of ACC-097… still pending
 diff: apps/buyer-api (main/stores + test_settings_load.py + composition injections), apps/web (apiClient/SettingsPanel+tests), infra buyer stacks+tests, tests/test_buyer_hardening.py mirrors, this plan — PR on slice/settings-load, no merge, no deploy
 gates: check.sh exit 0 — PASS test/lint/complexity/deps/duplication/mutation (survived=0 unchecked=0); web 66/66+typecheck; infra 81/81
 loops: duplication 1 (cleaner), mutation 1 (hardender mirror), coder test-side 3; QA bounce 0
-pending: human/coordinator freeze ACC-087… into features/ (separate gate); coordinator deploys BuyerLambda + publishes web + deployed smoke (§3 of §3-variant-ii, incl. re-login persistence leg now meaningful on Dynamo)
+pending: human/coordinator freeze ACC-097… into features/ (separate gate); coordinator deploys BuyerLambda + publishes web + deployed smoke (§3 of §3-variant-ii, incl. re-login persistence leg now meaningful on Dynamo)
 risks: Dynamo parity proven vs fake table, not live AWS; web load legs mock apiClient (mitigated by QA backend HTTP run); duplication margin 0.74% vs 0.8% ceiling — watch next slices; stores->traces private-helper import flagged by architect as debt (extract to neutral module when next touched)
 ```

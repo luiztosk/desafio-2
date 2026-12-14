@@ -905,6 +905,90 @@ destroy.)
 
 ---
 
+### S4 outcome (2026-12-14, slice/per-store-s4-benchmarks)
+
+Implemented and QA-PASS (gauntlet sequence coder → cleaner →
+architect-light → hardender → qa; loops: coder step-cap ×1 resumed,
+cleaner step-cap with report delivered (no-op PASS), hardender
+stale-coverage complexity ×1 + ruff ×1 resolved in-scope — **0
+gate-cause loop-backs to the coder**, no threshold renegotiated.
+Human freeze relayed 2026-12-14: ACC-087..090 APPROVED as proposed
+in §5 (as amended) and Plan 62 config ACCs renumbered 087→097
+(§5 collision note below). Delivery (commit/push/PR on this branch)
+per coordinator authorization; **no merge from this session** —
+the main coordinator session is the sole merging authority
+(2026-12-14 rule); no deploy, no live benchmark runs.
+
+- **Frozen acceptance:** `features/010-budget-degradation.feature`
+  written once from §5 items 9–12 and frozen (never edited after);
+  ACC-087..090 all **bound + passing** (4 passed, 0 skipped).
+  Bindings (hardender scope: `features/steps/buyer_steps.py` budget
+  section + additive `features/conftest.py` registration — file +
+  4 tags, justification: the conftest binds per-scenario only via
+  those two sets) run the real `PaidTools` flow over guard/ledger/
+  seller transport with fake KMS: ACC-087 funding order 0.01+0.03,
+  shipping blocked dict (required 0.02 > remaining 0.01), spend
+  0.04 ≤ cap, exactly 2 signatures; ACC-088 blocked listing by
+  name/route (production request builders) + cost alongside
+  `rank_offers` offers; ACC-089 three real flows (caps
+  0.06/0.05/0.00) through `outcome_class`/`aggregate`
+  (`outcome_counts {full:1, partial:1, blocked:1}`,
+  `total_spend_usdc` == ledger-spend sum); ACC-090 cap 0 — all
+  paid blocked, KMS/settle calls 0, transport only the free
+  `GET /catalog/products/fone-xyz` read, price-alone ranking,
+  spend exactly 0.00. Presentation wordings ("marked partial")
+  bind to the deterministic `outcome_class`/blocked-listing
+  artifacts over the real flow — disclosed in-code, judged honest
+  by QA under the ACC-001..007 dictated-driver precedent; no
+  live-model wording is claimed (no live calls in gates).
+- **Benchmarks KPI (`benchmarks/run.py`):** `outcome_class(result,
+  needed_paid_tools)` — blocked-needed ∩ funded (spend > 0 or a
+  non-cancelled needed trajectory entry) → `partial`;
+  blocked-needed unfunded → `blocked`; else `full` (docstring
+  records the unattempted-tool observability limit of the frozen
+  `RunResult`). `_needed_paid_tools` derives from `PROFILES[profile]`
+  minus `shipping_quotes` under pickup; caps never change
+  needed-ness. `aggregate()` gains additive fields only —
+  `"outcome_counts": {"full","partial","blocked"}` per profile and
+  per-case `"outcome"` in `case_results`; `_print_summary`,
+  `_collect_rows` (shared CASES × PROFILES, 35-run smoke) and
+  `total_spend_usdc` unchanged. Exact-dict pins updated with S4
+  justification comments. `evaluate_result` now fails an absent
+  expected commit explicitly by name (fallback-dict behavior
+  preserved) so benchmarks-local cases can aggregate.
+- **Budget cases:** `benchmarks/budget_cases.py` (new, import-free
+  data) — `budget-cap-0-05-partial-ranking` (0.05),
+  `budget-cap-0-03-constrained` (0.03),
+  `budget-zero-cap-price-only` (0.0), same dict/CaseMetadata shape.
+  Disjoint from the shared 7-case grid (ACC-051 intact; packages
+  untouched) and never collected by `_collect_rows`; exercised
+  unit-level only under the fake executor.
+- **Plan 62 renumber (collision resolved):** all six proposed
+  config-load `ACC-087…` references → `ACC-097…` (§6 intro, §6.6,
+  §6.7 handoff, §7 outcome) + one dated collision note:
+  ACC-087..090 frozen here (`features/010`), ACC-091..096 reserved
+  by Plan 63 proposals, config-load = ACC-097… still proposed
+  pending its own freeze (no feature file written for it). Stale
+  `ACC-087+` comments in `apps/**` tests are outside this slice's
+  guard and remain flagged for their owner.
+- **Gates (principal run, `./scripts/gates/check.sh` exit 0):**
+  PASS test (2333 passed / 20 skipped — 20 pre-existing unbound;
+  benchmarks/tests 75 passed, features combined 155/20), lint,
+  complexity (399 functions, 0 at/over CRAP 10; touched max 9.0),
+  deps (4 KEPT), duplication (20 clones / 0.74%, baseline — 0
+  clones in touched benchmark files), mutation (survived=0,
+  unchecked=0; 3944 mutants, 2 pre-existing timeouts — pinned
+  mutmut scope is foundation packages only, so `benchmarks/`
+  generates no mutants; hardender added truth-table pins in
+  `benchmarks/tests/test_run.py` killing the classic
+  `outcome_class` mutants semantically, disclosed rather than
+  misread as gate coverage). QA verdict: **PASS** on fresh runs
+  (features/010 4 passed; clause-by-clause §5 check; binding
+  honesty audit; scope audit — only benchmarks/**, features/010,
+  steps/conftest bindings, plans 60/62 touched).
+
+---
+
 **Handoff (specifier → human gate):** goal: per-store pricing spec;
 acceptance: none changed in this doc slice (ACC-001…078 untouched;
 re-freeze + ACC-079…086 approved Q4, literals frozen at S1-output

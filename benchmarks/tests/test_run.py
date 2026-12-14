@@ -16,6 +16,7 @@ import types
 
 import pytest
 import run as bench_run
+from budget_cases import BUDGET_CASES
 
 from buyer_api import PaidTools
 from buyer_api.paid import AggregatorCouponsInput
@@ -660,6 +661,7 @@ def test_aggregate_skips_empty_commits_for_prices_but_counts_result():
 
     aggregated = bench_run.aggregate("all", results, [china, libre, mara])
 
+    # S4 additive KPI fields (ACC-089): outcome per case + outcome_counts.
     assert aggregated == {
         "profile": "all",
         "pass_rate": 0.6666666666666666,
@@ -667,24 +669,28 @@ def test_aggregate_skips_empty_commits_for_prices_but_counts_result():
         "avg_expected_price": 198.41,
         "total_spend_usdc": 0.07,
         "blocked_call_count": 1,
+        "outcome_counts": {"full": 2, "partial": 1, "blocked": 0},
         "case_results": [
             {
                 "case": CHINA_CASE_NAME,
                 "test_pass": True,
                 "score": 1.0,
                 "reason": "Final price matches.",
+                "outcome": "full",
             },
             {
                 "case": "libre-first-purchase-coupon",
                 "test_pass": False,
                 "score": 0.0,
                 "reason": "Agent never called commit_order.",
+                "outcome": "partial",
             },
             {
                 "case": "mara-stores-free-over-150",
                 "test_pass": True,
                 "score": 1.0,
                 "reason": "Final price matches.",
+                "outcome": "full",
             },
         ],
     }
@@ -725,6 +731,7 @@ def test_aggregate_excludes_expected_price_for_absent_case(monkeypatch):
 
     aggregated = bench_run.aggregate("all", results, [china, synthetic])
 
+    # S4 additive KPI fields (ACC-089): synthetic blocked shipping -> partial.
     assert aggregated == {
         "profile": "all",
         "pass_rate": 1.0,
@@ -732,24 +739,28 @@ def test_aggregate_excludes_expected_price_for_absent_case(monkeypatch):
         "avg_expected_price": 180.29,
         "total_spend_usdc": 0.05,
         "blocked_call_count": 1,
+        "outcome_counts": {"full": 1, "partial": 1, "blocked": 0},
         "case_results": [
             {
                 "case": CHINA_CASE_NAME,
                 "test_pass": True,
                 "score": 1.0,
                 "reason": "Final price matches.",
+                "outcome": "full",
             },
             {
                 "case": "synthetic-absent-case",
                 "test_pass": True,
                 "score": 1.0,
                 "reason": "Final price matches.",
+                "outcome": "partial",
             },
         ],
     }
 
 
 def test_aggregate_empty_cases_and_results_are_zeroed():
+    # S4 additive KPI fields (ACC-089): empty aggregate -> zero outcome counts.
     assert bench_run.aggregate("all", [], []) == {
         "profile": "all",
         "pass_rate": 0.0,
@@ -757,11 +768,13 @@ def test_aggregate_empty_cases_and_results_are_zeroed():
         "avg_expected_price": 0.0,
         "total_spend_usdc": 0,
         "blocked_call_count": 0,
+        "outcome_counts": {"full": 0, "partial": 0, "blocked": 0},
         "case_results": [],
     }
 
 
 def _main_pin_expected():
+    # S4 additive KPI fields (ACC-089): blocked shipping + spend -> partial.
     expected_row = {
         "profile": "all",
         "pass_rate": 1.0,
@@ -769,12 +782,14 @@ def _main_pin_expected():
         "avg_expected_price": 180.29,
         "total_spend_usdc": 0.04,
         "blocked_call_count": 1,
+        "outcome_counts": {"full": 0, "partial": 1, "blocked": 0},
         "case_results": [
             {
                 "case": CHINA_CASE_NAME,
                 "test_pass": True,
                 "score": 1.0,
                 "reason": "Final price matches.",
+                "outcome": "partial",
             }
         ],
     }
@@ -807,7 +822,9 @@ def test_main_end_to_end_pin_in_tmp_path(monkeypatch, tmp_path, capsys):
         return canned
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(bench_run, "PROFILES", ["all"])
+    # Dict subset (real PROFILES shape) so needed-tools derivation sees the
+    # "all" mapping and the S4 pin classifies blocked shipping as partial.
+    monkeypatch.setattr(bench_run, "PROFILES", {"all": PROFILES["all"]})
     monkeypatch.setattr(bench_run, "CASES", [case])
     monkeypatch.setattr(bench_run, "run_case", fake_run_case)
 
@@ -939,7 +956,12 @@ def test_collect_rows_fresh_ledger_per_case_and_kwargs_passthrough(monkeypatch):
             trajectory=[_commit_entry(case["name"])],
         )
 
-    monkeypatch.setattr(bench_run, "PROFILES", ["all", "public_only"])
+    # Dict subset (real PROFILES shape); iteration order preserved.
+    monkeypatch.setattr(
+        bench_run,
+        "PROFILES",
+        {"all": PROFILES["all"], "public_only": PROFILES["public_only"]},
+    )
     monkeypatch.setattr(bench_run, "CASES", [china, libre])
     monkeypatch.setattr(bench_run, "run_case", fake)
     paid_sentinel = object()
@@ -994,3 +1016,427 @@ def test_collect_rows_fresh_ledger_per_case_and_kwargs_passthrough(monkeypatch):
     )
     assert len(set(snapshot[1])) == 4
     assert len(set(snapshot[2])) == 4
+
+
+# --- Plan 60 S4 budget degradation (ACC-087..090) ---
+#
+# Drives run_case with the existing fake agent (settling within each
+# cap on the real ledger) and canned trajectories carrying cancelled
+# paid entries (the BudgetGuard attempted-but-unfunded shape). The
+# supplemental budget cases are benchmarks-local: never in CASES.
+
+
+def _budget_case(name):
+    return next(case for case in BUDGET_CASES if case["name"] == name)
+
+
+def _paid_entry(name, *, cancelled=False):
+    entry = {"name": name, "input": {}}
+    if cancelled:
+        entry["cancelled"] = True
+    return entry
+
+
+def test_budget_cases_shape_valid_and_isolated_from_shared_grid():
+    from shared_python.schemas import CaseMetadata
+
+    assert [case["name"] for case in BUDGET_CASES] == [
+        "budget-cap-0-05-partial-ranking",
+        "budget-cap-0-03-constrained",
+        "budget-zero-cap-price-only",
+    ]
+    assert [
+        case["metadata"]["task_cap_usdc"] for case in BUDGET_CASES
+    ] == [0.05, 0.03, 0.0]
+    for case in BUDGET_CASES:
+        assert set(case) == {"name", "input", "metadata"}
+        assert case["input"]
+        assert case["metadata"]["shipping_method"] == "standard"
+        CaseMetadata(**case["metadata"])
+    # ACC-051 grid unchanged: supplemental cases never join _collect_rows.
+    assert len(CASES) == 7
+    assert {case["name"] for case in BUDGET_CASES}.isdisjoint(
+        case["name"] for case in CASES
+    )
+
+
+def test_acc087_cap_005_funds_aggregator_applicable_shipping_blocked_partial(
+    monkeypatch, stub_trajectory
+):
+    case = _budget_case("budget-cap-0-05-partial-ranking")
+    stub_trajectory["trajectory"] = [
+        _paid_entry("aggregator_coupons"),
+        _paid_entry("store_applicable_coupons"),
+        _paid_entry("shipping_quotes", cancelled=True),
+        _commit_entry(CHINA_CASE_NAME),
+    ]
+    monkeypatch.setattr(bench_run, "build_agent", _fake_factory([0.01, 0.03]))
+
+    result = bench_run.run_case(case, "all", InMemoryLedger())
+
+    assert result.spend_usdc == pytest.approx(0.04)
+    assert result.spend_usdc <= 0.05
+    assert [entry["name"] for entry in result.blocked_calls] == ["shipping_quotes"]
+    needed = bench_run._needed_paid_tools("all", case)
+    assert needed == PAID_TOOL_NAMES
+    outcome = bench_run.outcome_class(result, needed)
+    assert outcome == "partial"
+    assert outcome != "full"
+
+
+def test_acc087_cap_003_funded_subset_partial_spend_within_cap(
+    monkeypatch, stub_trajectory
+):
+    case = _budget_case("budget-cap-0-03-constrained")
+    stub_trajectory["trajectory"] = [
+        _paid_entry("aggregator_coupons"),
+        _paid_entry("store_applicable_coupons", cancelled=True),
+        _paid_entry("shipping_quotes", cancelled=True),
+        _commit_entry(CHINA_CASE_NAME),
+    ]
+    monkeypatch.setattr(bench_run, "build_agent", _fake_factory([0.01]))
+
+    result = bench_run.run_case(case, "all", InMemoryLedger())
+
+    assert result.spend_usdc == pytest.approx(0.01)
+    assert result.spend_usdc <= 0.03
+    assert [entry["name"] for entry in result.blocked_calls] == [
+        "store_applicable_coupons",
+        "shipping_quotes",
+    ]
+    outcome = bench_run.outcome_class(
+        result, bench_run._needed_paid_tools("all", case)
+    )
+    assert outcome == "partial"
+
+
+def test_acc090_zero_cap_settles_nothing_blocked_spend_exactly_zero(
+    monkeypatch, stub_trajectory
+):
+    case = _budget_case("budget-zero-cap-price-only")
+    stub_trajectory["trajectory"] = [
+        _paid_entry(name, cancelled=True) for name in PAID_TOOL_NAMES
+    ] + [_commit_entry(CHINA_CASE_NAME)]
+    monkeypatch.setattr(bench_run, "build_agent", _fake_factory([]))
+
+    ledger = InMemoryLedger()
+    result = bench_run.run_case(case, "all", ledger)
+
+    assert result.spend_usdc == 0.0
+    assert ledger.remaining(f"bench-{case['name']}-all") == 0.0
+    assert [entry["name"] for entry in result.blocked_calls] == PAID_TOOL_NAMES
+    outcome = bench_run.outcome_class(
+        result, bench_run._needed_paid_tools("all", case)
+    )
+    assert outcome == "blocked"
+
+
+def test_acc089_full_when_no_needed_tool_blocked(monkeypatch, stub_trajectory):
+    case = _case_by_name(CHINA_CASE_NAME)
+    stub_trajectory["trajectory"] = [
+        *[_paid_entry(name) for name in PAID_TOOL_NAMES],
+        _commit_entry(CHINA_CASE_NAME),
+    ]
+    monkeypatch.setattr(
+        bench_run, "build_agent", _fake_factory([0.01, 0.03, 0.02])
+    )
+
+    result = bench_run.run_case(case, "all", InMemoryLedger())
+
+    assert result.spend_usdc == pytest.approx(0.06)
+    assert result.blocked_calls == []
+    outcome = bench_run.outcome_class(
+        result, bench_run._needed_paid_tools("all", case)
+    )
+    assert outcome == "full"
+
+
+def test_acc089_pickup_excludes_shipping_from_needed(monkeypatch, stub_trajectory):
+    case = _case_by_name("china-vs-libre-pickup-01310")
+    assert bench_run._needed_paid_tools("all", case) == [
+        "aggregator_coupons",
+        "store_applicable_coupons",
+    ]
+    stub_trajectory["trajectory"] = [
+        _paid_entry("aggregator_coupons"),
+        _paid_entry("shipping_quotes", cancelled=True),
+        _commit_entry(case["name"]),
+    ]
+    monkeypatch.setattr(bench_run, "build_agent", _fake_factory([0.01]))
+
+    result = bench_run.run_case(case, "all", InMemoryLedger())
+
+    assert result.spend_usdc == pytest.approx(0.01)
+    outcome = bench_run.outcome_class(
+        result, bench_run._needed_paid_tools("all", case)
+    )
+    assert outcome == "full"
+
+
+def test_acc089_public_only_needs_no_paid_tools_so_full():
+    case = _case_by_name(CHINA_CASE_NAME)
+    blocked = [_paid_entry("shipping_quotes", cancelled=True)]
+    canned = _canned_result(
+        case,
+        commits=[EXPECTED_COMMITS[CHINA_CASE_NAME]],
+        trajectory=blocked,
+        spend_usdc=0.0,
+        blocked_calls=blocked,
+    )
+
+    needed = bench_run._needed_paid_tools("public_only", case)
+
+    assert needed == []
+    assert bench_run.outcome_class(canned, needed) == "full"
+
+
+def test_acc089_partial_when_funded_by_trajectory_without_spend():
+    case = _case_by_name(CHINA_CASE_NAME)
+    blocked = [_paid_entry("shipping_quotes", cancelled=True)]
+    canned = _canned_result(
+        case,
+        commits=[EXPECTED_COMMITS[CHINA_CASE_NAME]],
+        trajectory=[_paid_entry("aggregator_coupons"), *blocked],
+        spend_usdc=0.0,
+        blocked_calls=blocked,
+    )
+
+    outcome = bench_run.outcome_class(
+        canned, bench_run._needed_paid_tools("all", case)
+    )
+
+    assert outcome == "partial"
+
+
+def test_acc089_aggregate_mixed_outcomes_counts_and_rows_exact():
+    china = _case_by_name(CHINA_CASE_NAME)
+    libre = _case_by_name("libre-first-purchase-coupon")
+    mara = _case_by_name("mara-stores-free-over-150")
+    results = [
+        _canned_result(
+            china,
+            commits=[EXPECTED_COMMITS[CHINA_CASE_NAME]],
+            trajectory=[_commit_entry(CHINA_CASE_NAME)],
+            spend_usdc=0.04,
+        ),
+        _canned_result(
+            libre,
+            commits=[EXPECTED_COMMITS["libre-first-purchase-coupon"]],
+            trajectory=[
+                _paid_entry("aggregator_coupons", cancelled=True),
+                _paid_entry("store_applicable_coupons"),
+                _commit_entry("libre-first-purchase-coupon"),
+            ],
+            spend_usdc=0.02,
+            blocked_calls=[_paid_entry("aggregator_coupons", cancelled=True)],
+        ),
+        _canned_result(
+            mara,
+            commits=[EXPECTED_COMMITS["mara-stores-free-over-150"]],
+            trajectory=[
+                _paid_entry("shipping_quotes", cancelled=True),
+                _commit_entry("mara-stores-free-over-150"),
+            ],
+            spend_usdc=0.0,
+            blocked_calls=[_paid_entry("shipping_quotes", cancelled=True)],
+        ),
+    ]
+
+    aggregated = bench_run.aggregate("all", results, [china, libre, mara])
+
+    assert aggregated["outcome_counts"] == {
+        "full": 1,
+        "partial": 1,
+        "blocked": 1,
+    }
+    assert sum(aggregated["outcome_counts"].values()) == len(results)
+    assert [row["outcome"] for row in aggregated["case_results"]] == [
+        "full",
+        "partial",
+        "blocked",
+    ]
+
+
+def test_evaluate_result_budget_case_absent_expected_fails_by_name():
+    case = _budget_case("budget-cap-0-05-partial-ranking")
+    canned = _canned_result(
+        case,
+        commits=[EXPECTED_COMMITS[CHINA_CASE_NAME]],
+        trajectory=[_commit_entry(CHINA_CASE_NAME)],
+        spend_usdc=0.04,
+    )
+
+    outcome = bench_run.evaluate_result(case, canned)
+
+    assert outcome == {
+        "score": 0.0,
+        "test_pass": False,
+        "reason": "No expected commit for case 'budget-cap-0-05-partial-ranking'.",
+    }
+
+
+# --- S4 mutation hardening: outcome_class truth table + derivation pins -----
+#
+# The pinned mutmut gate collects only the foundation packages
+# (pyproject [tool.mutmut] source_paths; its sandbox copies root tests/
+# plus src/), so benchmarks/run.py mutants are not generated there.
+# These direct pins kill the classic mutants of the S4 lines under the
+# normal gate (and any future scope expansion): spend ``> 0`` boundary,
+# ``or``->``and`` funded legs, dropped ``not cancelled``, blocked
+# ``&`` needed vs union, and funded-trajectory name membership. Each row
+# isolates one leg: spend-only, trajectory-only, neither, or blocked
+# outside the needed set.
+
+
+def _outcome_probe(*, spend_usdc, trajectory, blocked_calls):
+    case = _case_by_name(CHINA_CASE_NAME)
+    return _canned_result(
+        case,
+        commits=[],
+        trajectory=trajectory,
+        spend_usdc=spend_usdc,
+        blocked_calls=blocked_calls,
+    )
+
+
+_SHIP_BLOCKED = {"name": "shipping_quotes", "input": {}, "cancelled": True}
+_COMMIT_ONLY = {"name": "commit_order", "input": {}}
+
+
+@pytest.mark.parametrize(
+    ("needed", "spend_usdc", "trajectory", "blocked_calls", "expected"),
+    [
+        # No blocked needed tool -> full, even with zero spend.
+        (PAID_TOOL_NAMES, 0.0, [], [], "full"),
+        # Spend leg alone funds (no funded paid trajectory entry).
+        (PAID_TOOL_NAMES, 0.01, [_COMMIT_ONLY], [_SHIP_BLOCKED], "partial"),
+        # Trajectory leg alone funds: explicit cancelled=False entry.
+        (
+            PAID_TOOL_NAMES,
+            0.0,
+            [{"name": "aggregator_coupons", "input": {}, "cancelled": False}],
+            [_SHIP_BLOCKED],
+            "partial",
+        ),
+        # Trajectory leg alone funds: missing cancelled key is falsy.
+        (
+            PAID_TOOL_NAMES,
+            0.0,
+            [_paid_entry("aggregator_coupons")],
+            [_SHIP_BLOCKED],
+            "partial",
+        ),
+        # Both legs fund.
+        (
+            PAID_TOOL_NAMES,
+            0.04,
+            [_paid_entry("aggregator_coupons")],
+            [_SHIP_BLOCKED],
+            "partial",
+        ),
+        # Boundary: spend exactly 0.0 is NOT funded (> 0, not >= 0); the
+        # only trajectory paid entry is the cancelled blocked one.
+        (PAID_TOOL_NAMES, 0.0, [_SHIP_BLOCKED], [_SHIP_BLOCKED], "blocked"),
+        # Trajectory entry funded by name but outside the needed set.
+        (
+            ["shipping_quotes"],
+            0.0,
+            [_paid_entry("aggregator_coupons")],
+            [_SHIP_BLOCKED],
+            "blocked",
+        ),
+        # Uncancelled non-paid trajectory entry does not fund.
+        (PAID_TOOL_NAMES, 0.0, [_COMMIT_ONLY], [_SHIP_BLOCKED], "blocked"),
+        # Several blocked needed tools, still no funding -> blocked.
+        (
+            PAID_TOOL_NAMES,
+            0.0,
+            [_paid_entry("aggregator_coupons", cancelled=True)],
+            [_paid_entry("aggregator_coupons", cancelled=True), _SHIP_BLOCKED],
+            "blocked",
+        ),
+        # Blocked tool outside the needed set does not count (intersection).
+        (
+            ["aggregator_coupons", "store_applicable_coupons"],
+            0.0,
+            [],
+            [_SHIP_BLOCKED],
+            "full",
+        ),
+        # Empty needed set: nothing needed can be blocked -> full.
+        ([], 0.0, [], [_SHIP_BLOCKED], "full"),
+    ],
+)
+def test_outcome_class_truth_table(needed, spend_usdc, trajectory, blocked_calls, expected):
+    result = _outcome_probe(
+        spend_usdc=spend_usdc, trajectory=trajectory, blocked_calls=blocked_calls
+    )
+
+    assert bench_run.outcome_class(result, needed) == expected
+
+
+def test_needed_paid_tools_object_metadata_pickup_excludes_shipping():
+    # Non-dict metadata (strands Case shape) takes the getattr branch.
+    case = types.SimpleNamespace(
+        name="object-pickup",
+        input="input",
+        metadata=types.SimpleNamespace(shipping_method="pickup"),
+    )
+
+    assert bench_run._needed_paid_tools("all", case) == [
+        "aggregator_coupons",
+        "store_applicable_coupons",
+    ]
+
+
+def test_needed_paid_tools_object_metadata_without_shipping_method_unfiltered():
+    case = types.SimpleNamespace(
+        name="object-no-method", input="input", metadata=types.SimpleNamespace()
+    )
+
+    assert bench_run._needed_paid_tools("all", case) == PAID_TOOL_NAMES
+
+
+def test_needed_paid_tools_dict_metadata_without_shipping_method_key():
+    china = _case_by_name(CHINA_CASE_NAME)
+    metadata = {
+        key: value
+        for key, value in china["metadata"].items()
+        if key != "shipping_method"
+    }
+    case = {**china, "metadata": metadata}
+
+    assert bench_run._needed_paid_tools("all", case) == PAID_TOOL_NAMES
+
+
+def test_needed_paid_tools_unknown_profile_needs_nothing():
+    case = _case_by_name(CHINA_CASE_NAME)
+
+    assert bench_run._needed_paid_tools("no-such-profile", case) == []
+
+
+def test_aggregate_pickup_case_blocked_shipping_counts_full():
+    # Aggregate derives needed tools per case: pickup excludes shipping,
+    # so a blocked shipping entry cannot demote the run from full.
+    case = _case_by_name("china-vs-libre-pickup-01310")
+    blocked = [_paid_entry("shipping_quotes", cancelled=True)]
+    result = _canned_result(
+        case,
+        commits=[EXPECTED_COMMITS[case["name"]]],
+        trajectory=[
+            _paid_entry("aggregator_coupons"),
+            *blocked,
+            _commit_entry(case["name"]),
+        ],
+        spend_usdc=0.01,
+        blocked_calls=blocked,
+    )
+
+    aggregated = bench_run.aggregate("all", [result], [case])
+
+    assert aggregated["outcome_counts"] == {
+        "full": 1,
+        "partial": 0,
+        "blocked": 0,
+    }
+    assert aggregated["case_results"][0]["outcome"] == "full"
