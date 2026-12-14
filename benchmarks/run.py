@@ -159,6 +159,46 @@ def run_case(
     )
 
 
+def outcome_class(result: RunResult, needed_paid_tools) -> str:
+    """KPI outcome class for one run (ACC-089): full / partial / blocked.
+
+    ``full`` means no needed paid tool was blocked in this run.
+    Unattempted-tool coverage is not observable in ``RunResult`` (no
+    such field, and ``RunResult`` is packages-owned/frozen here): the
+    fake/real harness models attempted-but-unfunded tools as
+    cancelled/blocked entries (the real BudgetGuard shape), and only
+    those surface in ``blocked_calls``.
+    """
+    needed = set(needed_paid_tools)
+    blocked_needed = {entry.get("name") for entry in result.blocked_calls} & needed
+    funded = result.spend_usdc > 0 or any(
+        not entry.get("cancelled") and entry.get("name") in needed
+        for entry in result.trajectory
+    )
+    if not blocked_needed:
+        return "full"
+    return "partial" if funded else "blocked"
+
+
+def _needed_paid_tools(profile: str, case: Any) -> list[str]:
+    """Paid tools a case needs under a profile (ACC-089 derivation).
+
+    From ``PROFILES[profile]``; pickup excludes ``shipping_quotes``.
+    Caps do not change needed-ness (a zero-cap delivery still needs
+    the tools, so it classifies as blocked, not full).
+    """
+    metadata = _case_fields(case)[2]
+    shipping_method = (
+        metadata.get("shipping_method")
+        if isinstance(metadata, dict)
+        else getattr(metadata, "shipping_method", None)
+    )
+    needed = list(PROFILES.get(profile, []))
+    if shipping_method == "pickup":
+        needed = [tool for tool in needed if tool != "shipping_quotes"]
+    return needed
+
+
 def evaluate_result(case: Case, result: RunResult) -> dict[str, Any]:
     """Apply the oracle-based evaluator to a single run result."""
     evaluator = FinalPriceEvaluator()
@@ -170,9 +210,16 @@ def evaluate_result(case: Case, result: RunResult) -> dict[str, Any]:
             self.metadata = metadata
 
     case_name = _case_name(case)
+    expected = EXPECTED_COMMITS.get(case_name, {})
+    if not hasattr(expected, "model_dump"):
+        return {
+            "score": 0.0,
+            "test_pass": False,
+            "reason": f"No expected commit for case '{case_name}'.",
+        }
     eval_case = _Case(
         actual_trajectory=result.trajectory,
-        expected_output=EXPECTED_COMMITS.get(case_name, {}).model_dump(),
+        expected_output=expected.model_dump(),
         metadata={"invocation_state": result.invocation_state},
     )
     outs = evaluator.evaluate(eval_case)
@@ -207,15 +254,16 @@ def _pass_rate(pass_results) -> float:
     return _average_or_zero([1.0 if p["test_pass"] else 0.0 for p in pass_results])
 
 
-def _case_result_rows(cases, pass_results) -> list[dict]:
+def _case_result_rows(cases, pass_results, outcomes) -> list[dict]:
     return [
         {
             "case": _case_name(c),
             "test_pass": p["test_pass"],
             "score": p["score"],
             "reason": p["reason"],
+            "outcome": outcome,
         }
-        for c, p in zip(cases, pass_results)
+        for c, p, outcome in zip(cases, pass_results, outcomes)
     ]
 
 
@@ -225,6 +273,10 @@ def aggregate(profile: str, results: list[RunResult], cases: list[Case]) -> dict
     pass_results = [
         evaluate_result(c, r) for c, r in zip(cases, results)
     ]
+    outcomes = [
+        outcome_class(r, _needed_paid_tools(profile, c))
+        for c, r in zip(cases, results)
+    ]
 
     return {
         "profile": profile,
@@ -233,7 +285,13 @@ def aggregate(profile: str, results: list[RunResult], cases: list[Case]) -> dict
         "avg_expected_price": avg_expected_price,
         "total_spend_usdc": sum(r.spend_usdc for r in results),
         "blocked_call_count": sum(len(r.blocked_calls) for r in results),
-        "case_results": _case_result_rows(cases, pass_results),
+        # S4 additive KPI fields (ACC-089): counts per profile + per-case outcome.
+        "outcome_counts": {
+            "full": outcomes.count("full"),
+            "partial": outcomes.count("partial"),
+            "blocked": outcomes.count("blocked"),
+        },
+        "case_results": _case_result_rows(cases, pass_results, outcomes),
     }
 
 

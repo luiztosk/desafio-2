@@ -50,6 +50,7 @@ from x402 import PaymentRequirements
 
 from buyer_api.agent import invocation_state_for
 from buyer_api.hooks import QUOTA_CANCEL_REASON, TOOL_PRICES_USDC, BudgetGuardCore
+from buyer_api.main import create_app as buyer_create_app
 from buyer_api.paid import (
     AggregatorCouponsInput,
     ApplicableCouponsInput,
@@ -57,24 +58,28 @@ from buyer_api.paid import (
     PaidCallExecutor,
     ShippingQuoteInput,
     TransportResponse,
+    aggregator_request,
+    applicable_request,
+    shipping_request,
 )
 from buyer_api.signer import PriceMismatchError, Signer
-from buyer_api.main import create_app as buyer_create_app
 from buyer_api.stores import (
     AccountSettings,
     InMemorySessionStore,
     InMemorySettingsStore,
 )
-from buyer_api.turn_runner import TurnOutcome, UnsettledReservation
 from buyer_api.tools import (
     PaidTools,
     clear_product_lock,
     commit_order,
     get_checkout_context,
 )
+from buyer_api.turn_runner import TurnOutcome, UnsettledReservation
 from seller_api.main import InMemoryReplayStore, SettleResult, VerifyResult, create_app
+from shared_python import CASES
 from shared_python.in_memory_ledger import InMemoryLedger
-from shared_python.schemas import OrderCommit
+from shared_python.oracle import rank_offers
+from shared_python.schemas import InvocationState, OrderCommit, RunResult
 
 TEST_SELLER = "0x" + "11" * 20
 TEST_PRIVATE_SCALAR = int("11" * 32, 16)
@@ -97,6 +102,30 @@ _driver_spec = importlib.util.spec_from_file_location("buyer_scripted_driver", _
 driver_mod = importlib.util.module_from_spec(_driver_spec)
 sys.modules["buyer_scripted_driver"] = driver_mod
 _driver_spec.loader.exec_module(driver_mod)
+
+# Path-load the benchmark runner (benchmarks/run.py; not a package — same
+# by-path loading precedent as the driver above). Its ``from evaluator
+# import FinalPriceEvaluator`` needs benchmarks/evaluator.py registered
+# under the plain ``evaluator`` name first (no sys.path mutation; no other
+# step module imports a top-level ``evaluator``). The runner itself is
+# registered under a unique name so it cannot collide with the
+# benchmarks/tests ``import run`` binding in the same pytest process.
+_BENCHMARKS_DIR = Path(__file__).resolve().parents[2] / "benchmarks"
+_bench_module = _bench_spec = None
+for _bench_name, _bench_file in (
+    ("evaluator", "evaluator.py"),
+    ("benchmarks_run_bdd", "run.py"),
+):
+    if _bench_name not in sys.modules:
+        _bench_spec = importlib.util.spec_from_file_location(
+            _bench_name, _BENCHMARKS_DIR / _bench_file
+        )
+        assert _bench_spec is not None and _bench_spec.loader is not None
+        _bench_module = importlib.util.module_from_spec(_bench_spec)
+        sys.modules[_bench_name] = _bench_module
+        _bench_spec.loader.exec_module(_bench_module)
+benchmark_run_mod = sys.modules["benchmarks_run_bdd"]
+del _bench_name, _bench_file, _bench_module, _bench_spec
 
 
 @dataclass
@@ -317,6 +346,15 @@ class BuyerContext:
     chat_b_probes: dict = field(default_factory=dict)
     chat_b_settings_before: object = None
     chat_b_new_spending: float = 0.03
+    # --- Plan 60 S4 budget degradation (010 / ACC-087..090) ---
+    budget_cap: float | None = None
+    budget_flow: dict | None = None
+    budget_flows: list = field(default_factory=list)
+    budget_outcomes: list = field(default_factory=list)
+    budget_aggregate: dict | None = None
+    budget_presentation: dict | None = None
+    budget_catalog: dict | None = None
+    budget_ranked: list = field(default_factory=list)
 
     def __post_init__(self):
         self.signer = Signer(kms_signer=self.kms, seller_address=TEST_SELLER)
@@ -2636,5 +2674,575 @@ def chat_060_paid_call_exceeding_new_cap_blocked(buyer_ctx):
     assert buyer_ctx.chat_b_response2.json()["outcome"]["blocked"] == [shipping]
     assert buyer_ctx.chat_b_probes["next_remaining_after"] == pytest.approx(0.0)
     assert buyer_ctx.chat_ledger.remaining(buyer_ctx.chat_b_task2) == pytest.approx(0.0)
+
+
+# --- Plan 60 S4: budget-limited degradation (010 / ACC-087..090) -------------
+#
+# Deterministic cores only, over this module's BuyerContext machinery
+# (real PaidTools -> PaidCallExecutor -> BudgetGuardCore -> counting
+# ledger -> seller TestClient transport, fake KMS signer). The paid
+# trio is executed in frozen flow order (aggregator 0.01, applicable
+# 0.03, shipping 0.02) under a task cap; funded results are the seller
+# payloads, unfunded results are the exact structured budget-blocked
+# dicts. "Presented ranking is partial / marked partial" wordings bind
+# to the benchmark runner's deterministic outcome_class artifact
+# (path-loaded above) computed from a RunResult built out of the real
+# flow snapshots — never to live-model chat wording. Blocked listings
+# derive name/route from the production request builders in
+# buyer_api.paid and cost from the guard's blocked dict.
+
+BUDGET_FLOW_ORDER = [
+    "aggregator_coupons",
+    "store_applicable_coupons",
+    "shipping_quotes",
+]
+BUDGET_PRODUCT_ID = "fone-xyz"
+BUDGET_CASE_NAME = "china-vs-libre-standard-01310"
+
+
+def _budget_china_case():
+    return next(case for case in CASES if case["name"] == BUDGET_CASE_NAME)
+
+
+def _call_paid_tool(buyer_ctx, tool_name, tool_use_id):
+    if tool_name == "aggregator_coupons":
+        return buyer_ctx.tools.aggregator_coupons(
+            TASK_ID, tool_use_id, AggregatorCouponsInput(product_id=BUDGET_PRODUCT_ID)
+        )
+    if tool_name == "store_applicable_coupons":
+        return buyer_ctx.tools.store_applicable_coupons(
+            TASK_ID,
+            tool_use_id,
+            ApplicableCouponsInput(
+                store=LIBRE_STORE,
+                cart=[{"product_id": BUDGET_PRODUCT_ID, "qty": 1}],
+                customer_profile={"first_purchase": []},
+            ),
+        )
+    return buyer_ctx.tools.shipping_quotes(
+        TASK_ID, tool_use_id, buyer_ctx.shipping_input()
+    )
+
+
+def _execute_budget_flow(buyer_ctx, cap):
+    """Run the paid trio in flow order under ``cap``; snapshot the artifacts."""
+    buyer_ctx.load_stack(cap=cap)
+    results = {
+        tool: _call_paid_tool(buyer_ctx, tool, f"tu-budget-{tool}")
+        for tool in BUDGET_FLOW_ORDER
+    }
+    return {
+        "cap": cap,
+        "results": results,
+        "funded": [
+            tool
+            for tool in BUDGET_FLOW_ORDER
+            if results[tool].get("blocked") != "budget"
+        ],
+        "blocked": [
+            results[tool]
+            for tool in BUDGET_FLOW_ORDER
+            if results[tool].get("blocked") == "budget"
+        ],
+        "spend_usdc": cap - buyer_ctx.ledger.remaining(TASK_ID),
+        "remaining": buyer_ctx.ledger.remaining(TASK_ID),
+        "kms_calls": buyer_ctx.kms.calls,
+        "settle_calls": buyer_ctx.ledger.settle_calls,
+        "transport_paths": [
+            (request["method"], request["path"])
+            for request in buyer_ctx.transport.requests
+        ],
+    }
+
+
+def _budget_run_result(flow):
+    trajectory = []
+    blocked_calls = []
+    for tool in BUDGET_FLOW_ORDER:
+        entry = {"name": tool, "input": {}}
+        if flow["results"][tool].get("blocked") == "budget":
+            entry["cancelled"] = True
+            blocked_calls.append({**entry})
+        trajectory.append(entry)
+    return RunResult(
+        output="",
+        trajectory=trajectory,
+        invocation_state={
+            "user_id": "bdd-budget-user",
+            "task_id": TASK_ID,
+            "user_postal_code": "01310-000",
+            "shipping_method": "standard",
+            "customer_profile": {"first_purchase": []},
+            "usage_limits": {"remaining_credits": 1000},
+        },
+        agent_state={},
+        commits=[],
+        spend_usdc=flow["spend_usdc"],
+        blocked_calls=blocked_calls,
+    )
+
+
+def _budget_outcome(buyer_ctx, flow):
+    needed = benchmark_run_mod._needed_paid_tools("all", _budget_china_case())
+    return benchmark_run_mod.outcome_class(_budget_run_result(flow), needed)
+
+
+def _paid_route(tool_name):
+    requests = {
+        "aggregator_coupons": aggregator_request(
+            AggregatorCouponsInput(product_id=BUDGET_PRODUCT_ID)
+        ),
+        "store_applicable_coupons": applicable_request(
+            ApplicableCouponsInput(store=LIBRE_STORE, cart=[])
+        ),
+        "shipping_quotes": shipping_request(
+            ShippingQuoteInput(
+                store=LIBRE_STORE,
+                postal_code="01310-000",
+                cart=[{"product_id": BUDGET_PRODUCT_ID, "qty": 1}],
+            )
+        ),
+    }
+    request = requests[tool_name]
+    return request.method, request.path
+
+
+def _blocked_listing(blocked_results):
+    listing = []
+    for entry in blocked_results:
+        method, route = _paid_route(entry["tool"])
+        listing.append(
+            {
+                "tool": entry["tool"],
+                "method": method,
+                "route": route,
+                "cost_usdc": entry["required"],
+            }
+        )
+    return listing
+
+
+def _ranking_invocation(shipping_method):
+    return InvocationState(
+        user_id="bdd-budget-user",
+        task_id=TASK_ID,
+        shipping_method=shipping_method,
+        user_postal_code="01310-000",
+        customer_profile={"first_purchase": []},
+    )
+
+
+def _budget_flow(buyer_ctx):
+    assert buyer_ctx.budget_flow is not None, "budget flow has not run yet"
+    return buyer_ctx.budget_flow
+
+
+# --- ACC-087: cap below the full set degrades to partial ranking -------------
+
+
+@given(
+    "a generic delivery flow needing aggregator_coupons, "
+    "store_applicable_coupons and shipping_quotes"
+)
+def budget_087_flow_needs(buyer_ctx):
+    assert PAID_TOOL_NAMES == set(BUDGET_FLOW_ORDER)
+    assert [float(TOOL_PRICES_USDC[tool]) for tool in BUDGET_FLOW_ORDER] == [
+        0.01,
+        0.03,
+        0.02,
+    ]
+    assert sum(float(TOOL_PRICES_USDC[tool]) for tool in BUDGET_FLOW_ORDER) == (
+        pytest.approx(0.06)
+    )
+
+
+@given(
+    parse("a task cap of {cap} USDC below the full paid set of {full} USDC"),
+    converters={"cap": float, "full": float},
+)
+def budget_087_cap_below_full(buyer_ctx, cap, full):
+    buyer_ctx.budget_cap = cap
+    assert full == pytest.approx(0.06)
+    assert cap < full
+
+
+@when("the run funds paid tools in flow order until the cap binds")
+def budget_087_funds_in_flow_order(buyer_ctx):
+    assert buyer_ctx.budget_cap is not None
+    buyer_ctx.budget_flow = _execute_budget_flow(buyer_ctx, buyer_ctx.budget_cap)
+
+
+@then(
+    "the funded tools are aggregator_coupons and store_applicable_coupons "
+    "settling 0.01 USDC and 0.03 USDC"
+)
+def budget_087_funded_tools_settle(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    assert flow["funded"] == ["aggregator_coupons", "store_applicable_coupons"]
+    assert [float(TOOL_PRICES_USDC[tool]) for tool in flow["funded"]] == [0.01, 0.03]
+    assert flow["results"]["aggregator_coupons"].get("coupons")
+    assert flow["results"]["store_applicable_coupons"].get("best_coupon")
+
+
+@then(
+    "funding stops at the first tool that does not fit the remaining cap "
+    "in flow order, so the shipping term is unfunded"
+)
+def budget_087_funding_stops_at_shipping(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    assert list(flow["results"]) == BUDGET_FLOW_ORDER
+    assert flow["funded"] == BUDGET_FLOW_ORDER[:2]
+    shipping = flow["results"]["shipping_quotes"]
+    assert shipping == {
+        "blocked": "budget",
+        "tool": "shipping_quotes",
+        "required": 0.02,
+        "remaining": 0.01,
+    }
+    assert shipping["required"] > shipping["remaining"]
+    assert "shipping_quotes" not in flow["funded"]
+
+
+@then("the shipping_quotes term is reported blocked")
+def budget_087_shipping_reported_blocked(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    assert flow["blocked"] == [
+        {
+            "blocked": "budget",
+            "tool": "shipping_quotes",
+            "required": 0.02,
+            "remaining": 0.01,
+        }
+    ]
+    assert _blocked_listing(flow["blocked"]) == [
+        {
+            "tool": "shipping_quotes",
+            "method": "POST",
+            "route": "/entregas/cotacoes",
+            "cost_usdc": 0.02,
+        }
+    ]
+
+
+@then(
+    "the presented ranking is partial and derives only from funded tools' data"
+)
+def budget_087_partial_from_funded_only(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    # Honest artifact for the presentation wording: the runner's outcome
+    # class over the real flow snapshot is partial (never full), and the
+    # blocked shipping result carries no quote/coupon payload at all —
+    # only funded tools contributed data.
+    outcome = _budget_outcome(buyer_ctx, flow)
+    assert outcome == "partial"
+    assert outcome != "full"
+    assert set(flow["results"]["shipping_quotes"]) == {
+        "blocked",
+        "tool",
+        "required",
+        "remaining",
+    }
+
+
+@then(
+    parse("spend_usdc is {spend} USDC and no greater than the cap of {cap} USDC"),
+    converters={"spend": float, "cap": float},
+)
+def budget_087_spend_within_cap(buyer_ctx, spend, cap):
+    flow = _budget_flow(buyer_ctx)
+    assert cap == pytest.approx(buyer_ctx.budget_cap)
+    assert flow["spend_usdc"] == pytest.approx(spend)
+    assert flow["spend_usdc"] <= cap
+
+
+@then("no signature or purchase occurs for shipping_quotes after cap exhaustion")
+def budget_087_no_signature_for_shipping(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    # Exactly one KMS signature per funded tool; none for shipping.
+    assert flow["kms_calls"] == len(flow["funded"]) == 2
+    assert flow["settle_calls"] == 2
+    assert flow["transport_paths"] == [
+        ("GET", "/agregador/cupons"),
+        ("GET", "/agregador/cupons"),
+        ("POST", "/loja/cupons/aplicaveis"),
+        ("POST", "/loja/cupons/aplicaveis"),
+    ]
+    assert all(path != "/entregas/cotacoes" for _method, path in flow["transport_paths"])
+
+
+# --- ACC-088: blocked items are reported, not hidden -------------------------
+
+
+@given("a presentation produced under a binding cap below the full paid set")
+def budget_088_binding_cap_presentation(buyer_ctx):
+    buyer_ctx.budget_flow = _execute_budget_flow(buyer_ctx, 0.05)
+    flow = buyer_ctx.budget_flow
+    assert flow["blocked"], "premise requires a binding cap (a blocked term)"
+    full_set = sum(float(TOOL_PRICES_USDC[tool]) for tool in BUDGET_FLOW_ORDER)
+    assert flow["spend_usdc"] <= 0.05 < full_set
+
+
+@when("offers are presented alongside the blocked terms")
+def budget_088_present_offers_with_blocked(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    offers = rank_offers(BUDGET_PRODUCT_ID, _ranking_invocation("standard"))
+    buyer_ctx.budget_presentation = {
+        "offers": offers,
+        "blocked": _blocked_listing(flow["blocked"]),
+    }
+
+
+@then("every blocked tool is listed alongside the offers by name/route and cost")
+def budget_088_every_blocked_listed(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    presentation = buyer_ctx.budget_presentation
+    assert presentation is not None, "presentation has not been produced yet"
+    assert presentation["offers"], "no offers were presented"
+    assert [entry["tool"] for entry in presentation["blocked"]] == [
+        entry["tool"] for entry in flow["blocked"]
+    ]
+    for entry in presentation["blocked"]:
+        assert set(entry) == {"tool", "method", "route", "cost_usdc"}
+        assert entry["cost_usdc"] == pytest.approx(
+            float(TOOL_PRICES_USDC[entry["tool"]])
+        )
+
+
+@then(
+    "the blocked shipping_quotes entry names POST /entregas/cotacoes "
+    "at 0.02 USDC"
+)
+def budget_088_shipping_entry_names_route_and_cost(buyer_ctx):
+    presentation = buyer_ctx.budget_presentation
+    assert presentation is not None, "presentation has not been produced yet"
+    entries = [e for e in presentation["blocked"] if e["tool"] == "shipping_quotes"]
+    assert entries == [
+        {
+            "tool": "shipping_quotes",
+            "method": "POST",
+            "route": "/entregas/cotacoes",
+            "cost_usdc": 0.02,
+        }
+    ]
+
+
+@then("the ranking is marked partial and is never presented as a full ranking")
+def budget_088_ranking_marked_partial(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    presentation = buyer_ctx.budget_presentation
+    assert presentation is not None, "presentation has not been produced yet"
+    assert presentation["blocked"], "blocked terms must accompany the offers"
+    # Honest artifact: deterministic outcome class over the real flow is
+    # partial — no live-model "partial" chat wording is asserted.
+    outcome = _budget_outcome(buyer_ctx, flow)
+    assert outcome == "partial"
+    assert outcome != "full"
+
+
+# --- ACC-089: KPI outcome recorded alongside spend ---------------------------
+
+
+@given(
+    "benchmark runs under tool profiles with funded and blocked paid tools"
+)
+def budget_089_runs_under_profiles(buyer_ctx):
+    needed = benchmark_run_mod._needed_paid_tools("all", _budget_china_case())
+    assert needed == BUDGET_FLOW_ORDER
+    # Three real executor flows: full set funded (cap 0.06), shipping
+    # blocked (cap 0.05), nothing funded (cap 0.00).
+    buyer_ctx.budget_flows = [
+        _execute_budget_flow(buyer_ctx, cap) for cap in (0.06, 0.05, 0.0)
+    ]
+    assert [flow["funded"] for flow in buyer_ctx.budget_flows] == [
+        BUDGET_FLOW_ORDER,
+        ["aggregator_coupons", "store_applicable_coupons"],
+        [],
+    ]
+
+
+@when("the KPI outcome is recorded for each run")
+def budget_089_record_outcomes(buyer_ctx):
+    assert buyer_ctx.budget_flows, "benchmark runs have not produced flows yet"
+    case = _budget_china_case()
+    needed = benchmark_run_mod._needed_paid_tools("all", case)
+    results = [_budget_run_result(flow) for flow in buyer_ctx.budget_flows]
+    buyer_ctx.budget_outcomes = [
+        benchmark_run_mod.outcome_class(result, needed) for result in results
+    ]
+    buyer_ctx.budget_aggregate = benchmark_run_mod.aggregate(
+        "all", results, [case] * len(results)
+    )
+
+
+@then("each run records exactly one outcome class")
+def budget_089_exactly_one_outcome_each(buyer_ctx):
+    assert len(buyer_ctx.budget_outcomes) == len(buyer_ctx.budget_flows) == 3
+    for outcome in buyer_ctx.budget_outcomes:
+        assert isinstance(outcome, str)
+        assert outcome in {"full", "partial", "blocked"}
+
+
+@then("the outcome is full when all needed paid tools are funded")
+def budget_089_full_when_all_funded(buyer_ctx):
+    needed = benchmark_run_mod._needed_paid_tools("all", _budget_china_case())
+    assert buyer_ctx.budget_flows[0]["funded"] == needed
+    assert buyer_ctx.budget_outcomes[0] == "full"
+
+
+@then(
+    "the outcome is partial when at least one paid tool is funded and "
+    "at least one needed paid tool is blocked"
+)
+def budget_089_partial_when_funded_and_blocked(buyer_ctx):
+    flow = buyer_ctx.budget_flows[1]
+    assert flow["funded"]
+    assert [entry["tool"] for entry in flow["blocked"]] == ["shipping_quotes"]
+    assert buyer_ctx.budget_outcomes[1] == "partial"
+
+
+@then(
+    "the outcome is blocked when a needed paid tool is blocked and "
+    "no paid data is funded"
+)
+def budget_089_blocked_when_none_funded(buyer_ctx):
+    flow = buyer_ctx.budget_flows[2]
+    assert flow["funded"] == []
+    assert [entry["tool"] for entry in flow["blocked"]] == BUDGET_FLOW_ORDER
+    assert buyer_ctx.budget_outcomes[2] == "blocked"
+
+
+@then("the outcome is recorded alongside spend_usdc from the ledger")
+def budget_089_outcome_alongside_spend(buyer_ctx):
+    spends = [flow["spend_usdc"] for flow in buyer_ctx.budget_flows]
+    assert spends == pytest.approx([0.06, 0.04, 0.0])
+    aggregate = buyer_ctx.budget_aggregate
+    assert aggregate is not None, "benchmark aggregate has not been recorded yet"
+    assert aggregate["total_spend_usdc"] == pytest.approx(sum(spends))
+    assert [row["outcome"] for row in aggregate["case_results"]] == (
+        buyer_ctx.budget_outcomes
+    )
+
+
+@then("benchmark aggregates report full, partial and blocked counts per profile")
+def budget_089_aggregate_counts_per_profile(buyer_ctx):
+    aggregate = buyer_ctx.budget_aggregate
+    assert aggregate is not None, "benchmark aggregate has not been recorded yet"
+    assert aggregate["profile"] == "all"
+    assert aggregate["outcome_counts"] == {"full": 1, "partial": 1, "blocked": 1}
+    assert sum(aggregate["outcome_counts"].values()) == len(buyer_ctx.budget_flows)
+
+
+# --- ACC-090: zero-cap degradation to price-only ranking ---------------------
+
+
+@given(parse("a task cap of {cap} USDC"), converters={"cap": float})
+def budget_090_zero_cap(buyer_ctx, cap):
+    buyer_ctx.budget_cap = cap
+    assert cap == 0.0
+
+
+@when("offers are presented for a product")
+def budget_090_present_offers_zero_cap(buyer_ctx):
+    assert buyer_ctx.budget_cap is not None
+    flow = _execute_budget_flow(buyer_ctx, buyer_ctx.budget_cap)
+    buyer_ctx.budget_flow = flow
+    buyer_ctx.budget_catalog = buyer_ctx.tools.catalog_product(BUDGET_PRODUCT_ID)
+    buyer_ctx.budget_ranked = rank_offers(
+        BUDGET_PRODUCT_ID, _ranking_invocation("pickup")
+    )
+    # Refresh the snapshot after the free catalog read so transport/sign
+    # artifacts cover the whole when-step.
+    flow["transport_paths"] = [
+        (request["method"], request["path"])
+        for request in buyer_ctx.transport.requests
+    ]
+    flow["kms_calls"] = buyer_ctx.kms.calls
+    flow["settle_calls"] = buyer_ctx.ledger.settle_calls
+
+
+@then(
+    "paid purchases are disabled and no paid tool is funded, signed or settled"
+)
+def budget_090_no_paid_tool_funded_signed_settled(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    assert flow["funded"] == []
+    assert [entry["tool"] for entry in flow["blocked"]] == BUDGET_FLOW_ORDER
+    assert [entry["required"] for entry in flow["blocked"]] == [0.01, 0.03, 0.02]
+    assert flow["kms_calls"] == 0
+    assert flow["settle_calls"] == 0
+    assert flow["transport_paths"] == [("GET", "/catalog/products/fone-xyz")]
+
+
+@then(
+    "the presentation falls back to free catalog data only, using per-store "
+    "prices via the free GET /catalog/products/{product_id} read"
+)
+def budget_090_free_catalog_fallback(buyer_ctx):
+    catalog = buyer_ctx.budget_catalog
+    assert catalog is not None, "free catalog read has not run yet"
+    assert catalog["prices_by_store"] == {
+        "china_store": 175.14,
+        "libre_store": 182.01,
+        "mara_stores": 216.53,
+    }
+    requests = buyer_ctx.transport.requests
+    assert [(r["method"], r["path"]) for r in requests] == [
+        ("GET", "/catalog/products/fone-xyz")
+    ]
+    assert requests[0]["params"] == {}
+    assert requests[0]["json_body"] is None
+
+
+@then("offers are ranked on price alone")
+def budget_090_ranked_on_price_alone(buyer_ctx):
+    catalog = buyer_ctx.budget_catalog
+    assert catalog is not None, "free catalog read has not run yet"
+    ranked = buyer_ctx.budget_ranked
+    assert [offer["store"] for offer in ranked] == [
+        "china_store",
+        "libre_store",
+        "mara_stores",
+    ]
+    for offer in ranked:
+        assert offer["shipping"] == 0.0
+        assert offer["total"] == offer["store_price"]
+        assert offer["total"] == pytest.approx(
+            catalog["prices_by_store"][offer["store"]]
+        )
+    totals = [offer["total"] for offer in ranked]
+    assert totals == sorted(totals)
+
+
+@then("the shipping and coupon terms are explicitly marked unfunded")
+def budget_090_terms_marked_unfunded(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    assert _blocked_listing(flow["blocked"]) == [
+        {
+            "tool": "aggregator_coupons",
+            "method": "GET",
+            "route": "/agregador/cupons",
+            "cost_usdc": 0.01,
+        },
+        {
+            "tool": "store_applicable_coupons",
+            "method": "POST",
+            "route": "/loja/cupons/aplicaveis",
+            "cost_usdc": 0.03,
+        },
+        {
+            "tool": "shipping_quotes",
+            "method": "POST",
+            "route": "/entregas/cotacoes",
+            "cost_usdc": 0.02,
+        },
+    ]
+
+
+@then("spend_usdc is exactly 0.00 USDC")
+def budget_090_spend_exactly_zero(buyer_ctx):
+    flow = _budget_flow(buyer_ctx)
+    assert flow["cap"] == 0.0
+    assert flow["spend_usdc"] == 0.0
+    assert buyer_ctx.ledger.remaining(TASK_ID) == 0.0
 
 
