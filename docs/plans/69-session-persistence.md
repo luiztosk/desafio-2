@@ -538,3 +538,52 @@ loops: coder-cap 3 (resumes), lint 1, duplication 1, mutation 1; QA bounce 0
 pending: human freeze ACC-103…107 → main-coordinator merge gate → infra routes follow-up before deploy (5→8 per buyer stack); per-tool-call capture + USER# index follow-ups (§D-C/R1)
 risks: bounded-scan listing cost (10k budget, index follow-up); duplication margin 0.78% vs 0.8% ceiling — watch next slices; Dynamo parity fake-proven only (no live AWS in gates)
 ```
+
+## 12. §D-H infra follow-up outcome (gauntlet complete, principal 2026-12-14)
+
+> Sequence: coder → cleaner → architect → hardender → QA (clean
+> contexts; reviewers received diff + raw gate output only).
+> Branch `slice/buyer-read-routes`; delivery commit + push + PR on
+> QA pass per coordinator authorization; merge and deploy stay with
+> the main coordinator (deploy BuyerLambdaStack on top, no destroy).
+
+**Delivered:** `GET /sessions`, `GET /sessions/{session_id}`
+(exact FastAPI param name, `main.py:774`), `GET /traces` registered
+on **both** buyer stacks (`BuyerLambdaStack` + `BuyerApiStack`,
+5 → 8 routes/stack), each reusing the stack's shared integration
+and `this.authorizer` JWT authorizer verbatim per sibling pattern.
+No CORS change (GET already allowed both stacks), no IAM change
+(`grantReadWriteData` on `task-ledger` pre-existing both stacks,
+covers `Scan`). Template delta is additive-only: six new
+`AWS::ApiGatewayV2::Route` resources, no new
+Integration/Authorizer. Infra jest pins: exact sorted RouteKey
+lists + route count 8 on both stacks, sole-integration count == 1
+(hardender pin), every-route JWT loops cover the new routes.
+
+**Gates (principal run):** infra jest 82/82 pass (re-run after the
+hardender test-only pin; synth needs the gitignored
+`apps/web/dist/index.html` placeholder in a fresh worktree);
+`./scripts/gates/check.sh` exit 0 — PASS test/lint/complexity/
+deps/duplication/mutation (survived=0 unchecked=0). Cleaner CLEAN
+(parity mirroring is the frozen pattern; pinned duplication/
+complexity gates do not scan infra TS). Architect PASS (route
+keys match `main.py:754,774,796`; parity + scope containment
+verified). Hardender PASS (route-drop, authorizer-drop, key-typo,
+method-swap, wrong/duplicate-integration mutants all killed).
+QA: **PASS**, 0 bounce. Frozen ACC-001…090 zero-delta
+(`features/**` diff empty).
+
+**Known env note:** `app-stacks.test.ts` synths WebStack and needs
+`apps/web/dist` present (pre-existing; the main checkout has the
+built dist) — a fresh worktree must provide it or the file crashes
+at load.
+
+```
+goal: Plan 69 §D-H follow-up — register persistence read routes on both buyer stacks (deploy unblock)
+acceptance: Plan 69 §D-H; frozen ACC-001…090 zero-delta; ACC-103…107 still PROPOSED only (human freeze pending, untouched here)
+diff: infra/src/stacks/buyer-{lambda,api}.ts (+27 each, additive routes), infra/test/{app-stacks,lambda-stacks}.test.ts (5→8 pins + sole-integration), this §12 — PR on slice/buyer-read-routes, no merge, no deploy
+gates: infra jest 82/82 pass; check.sh PASS test/lint/complexity/deps/duplication/mutation(survived=0 unchecked=0) exit 0
+loops: coder RED→GREEN 1, hardender test-pin 1 (sole-integration); cleaner/architect/QA bounce 0
+pending: coordinator merge → deploy BuyerLambdaStack on top (no destroy) → smoke GET /sessions with a real token; human freeze ACC-103…107
+risks: fresh-worktree synth needs apps/web/dist placeholder (pre-existing); TS pins judged statically (mutmut is Python-only); deployed list parity remains fake-proven only until first live call (§8 R5)
+```
