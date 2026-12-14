@@ -29,6 +29,69 @@ watching a coverage percentage."
 
 **Evidence:** Plan 74 §3.2/PR #109 (signer), Plan 61 §12; ADR 0005 item 2.
 
+## Slide 1b — Anatomy of one mutation test (the vocabulary, with mutant `_18`)
+
+**On slide:**
+
+- Mutation point/site: the one AST/CST node mutmut rewrites (`>`→`>=`, `//`→`/`, `1`→`2`, a string→`None`)
+- Mutant: the whole function copied with exactly that one rewrite applied
+- Mutant id (`x__signature_from_der__mutmut_18`): sequential per function, in mutmut's visitor creation order — gaps in a survivor list are mutants already killed
+- Status per mutant: killed / survived / no tests / timeout
+- Pinning a survivor: write the assertion that distinguishes mutant behavior, then re-run
+
+**Say:** "Four words carry the whole technique. A *mutation point* —
+the literature also says *mutation site*; both names are correct — is
+the single syntax node mutmut rewrites. A *mutant* is a copy of the
+function with exactly that one change. mutmut builds these by walking
+the function's concrete syntax tree and, at each node, applying its
+catalogue of rewrites — operator swaps, constant tweaks, string
+replacements, argument deletions — numbering them in creation order,
+which is roughly source order, parents before children. You can read
+that order in the ids: `_17`, `_18`, `_19` cluster on one line, `_39`
+and `_40` on a line far below it, `_44` to `_49` on the final error
+message. And the gaps in a survivor list — say `_4, _6–_19, _27…` with
+no `_5` or `_20` — are mutants that already died; only survivors get
+listed. Each mutant then gets a status from one test run: *killed*
+(a test failed under it — good), *survived* (all tests passed — a blind
+assertion), *no tests* (nothing collected reached it), or *timeout*.
+'Pinning a survivor' means writing the assertion that observes the
+difference, in the root-collected suite, and re-running to watch that
+mutant die."
+
+**Worked anatomy — mutant `_18` (the most instructive in the signer):**
+
+```python
+# mutation point: signer.py:377, inside _signature_from_der
+    if s > _SECP256K1_N // 2:        # low-s normalisation threshold
+        s = _SECP256K1_N - s
+```
+
+```diff
+-    if s > _SECP256K1_N // 2:
++    if s > _SECP256K1_N / 2:         # _mutmut_18: floor-divide → float divide
+```
+
+**Say (anatomy):** "`_18` swaps integer floor-division for float
+division. `n` is just below 2²⁵⁶, so `n / 2` rounds to exactly 2²⁵⁵
+as a float — a *different threshold* than `n // 2`, but only at one
+input in 2⁵³-ish: `s = n//2 + 1` sits below the float threshold, so
+the mutant wrongly keeps a high-s signature that the original flips
+to low-s. No random signing run finds that input; the pin had to
+construct a genuine signature algebraically at exactly that `s`
+(`tests/test_buyer_hardening.py:701-741`). One character changed in
+the source (`//`→`/`), one integer of difference at exactly one
+input, one targeted test — that is a mutation test end to end.
+Mechanically, mutmut replaces the original function with a trampoline
+that dispatches to the selected mutant variant per run, which is why
+a survivor's diff is always read with `mutmut show <id>` before
+writing its pin."
+
+**Evidence:** `signer.py:375-388`;
+`tests/test_buyer_hardening.py:701-741` (helper + threshold pin);
+mutmut 3.10 source `mutation/file_mutation.py` (`MutationVisitor`
+walk + `enumerate` naming at line 716); Plan 61 §12 kill table
+(session `ses_d8aef48e6ffeu34ZevNzMvYsf0`).
+
 ## Slide 2 — Where we run it: all Python business logic, nothing else
 
 **On slide:**
@@ -154,6 +217,84 @@ means here — hundreds of named survivors, each with a written
 disposition."
 
 **Evidence:** Plan 74 §1 (26-episode table), §2 (trend), §3.2 (signer).
+
+## Slide 6b — The castle wall: 49 mutants, 7 gates, 1 survivor (`_signature_from_der`)
+
+**On slide:**
+
+- Left: 49 mutants generated for one function · Right: the inner castle
+- New test functions are castle gates — each mutant dies at exactly one gate
+- Before hardening: 25 mutants reached the inner castle · After: 1 (proven equivalent `_27`), then refactor removes the passage → 59/59
+
+```
+BEFORE hardening (gate-collected suite)          AFTER hardening (7 pin functions added)
+                                                       
+49 mutants ─┬─ 24 die at outer wall ──────────►  49 mutants ─┬─ Outer wall (pre-existing) ──── 24
+            │   (pre-existing root pins)                   ├─ Gate: garbage-DER exact msg ──── 1  (_4)
+            │   (pre-existing root pins)                   ├─ Gate: single-bound range ─────── 7  (_6,_9,_12,_13–_16)
+            └─ 25 reach INNER CASTLE ───────►              ├─ Gate: inclusive bounds ───────── 4  (_7,_8,_10,_11)
+                 _4 _6–_19 _27 _29 _39 _40 _44–_49        ├─ Gate: low-s threshold ────────── 3  (_17,_18,_19)
+                                                            ├─ Gate: wrong-key / payer ──────── 7  (_29,_44–_49)
+                                                            ├─ Gate: recovery loop v∈{27,28} ─ 2  (_39,_40)
+                                                            └─ INNER CASTLE: _27 equivalent ── 1  → refactor → 0 reach
+```
+
+| Castle gate (pin function) | Mutants killed there | Test (clickable) |
+|---|---|---|
+| Garbage-DER exact message | `_4` | [`test_signature_garbage_der_error_message_and_no_header`](../../tests/test_buyer_hardening.py#L597) |
+| Single-bound out-of-range (r/s = 0 or n, exact message) | `_6, _9, _12, _13–_16` (7) | [`test_signature_rs_single_bound_out_of_range_exact_message`](../../tests/test_buyer_hardening.py#L611) |
+| Inclusive bounds (1 and n−1 pass range, fail payer) | `_7, _8, _10, _11` (4) | [`test_signature_rs_inclusive_bounds_pass_range_then_payer_mismatch`](../../tests/test_buyer_hardening.py#L629) |
+| Low-s threshold at `n//2` | `_17, _18, _19` (3) | [`test_signature_low_s_threshold_at_half_n`](../../tests/test_buyer_hardening.py#L735) |
+| Wrong-key payer compare + exact message | `_29, _44–_49` (7) | [`test_signature_wrong_key_exact_payer_message_and_no_header`](../../tests/test_buyer_hardening.py#L645) |
+| Recovery every build (v, low-s, ecrecover) | `_39, _40` (2) | [`test_signature_recovers_to_payer_every_build_low_s_both_v`](../../tests/test_buyer_hardening.py#L665) |
+| Inner castle (survivor) | `_27` equivalent — looped to coder refactor | scoped re-run after restructure: 59/59 killed |
+
+Optional Sankey rendering of the same flows (renderers without sankey
+support should use the ASCII wall above — it is the canonical version;
+links live in the table, since Sankey nodes are not reliably clickable):
+
+```mermaid
+sankey-beta
+Mutants49,OuterWallPreExisting,24
+Mutants49,GarbageGate,1
+Mutants49,SingleBoundGate,7
+Mutants49,InclusiveGate,4
+Mutants49,ThresholdGate,3
+Mutants49,WrongKeyGate,7
+Mutants49,RecoveryGate,2
+Mutants49,InnerCastle,1
+```
+
+**Say (condensation):** "Raw mutation output is unusable at presentation
+scale — thousands of numbered mutants. We condense it in four steps.
+First, scope: one function, 49 mutants. Second, read each survivor's
+diff with `mutmut show` and group by *observable family* — range
+bounds, error messages, the payer comparison, the `v` byte, the low-s
+threshold. Third, write one pin per family, not per mutant: a
+four-case parametrized range test kills seven mutants; a sixty-build
+recovery loop kills the `v` mutants and re-proves the payer compare on
+every build. Fourth, re-run scoped and watch the gates close: twenty-five
+survivors compressed into six gates plus one equivalent that reached
+the castle — and that last one wasn't killed by a test at all, but by
+a refactor that removed its hiding place, after which the re-trigger
+run showed zero reaching the castle. Before hardening, imagine the
+same wall with only the outer ring: twenty-five mutants strolling
+into the keep, including inverting the payer check. The diagram is
+the whole method in one picture: mutants stream in from the left,
+tests are gates on the wall, and the only acceptable count on the
+right is zero — or a written proof of why the one that got in
+cannot hurt anyone."
+
+**Evidence:** Plan 61 §12 kill table (session
+`ses_d8aef48e6ffeu34ZevNzMvYsf0`): survivors `_4, _6–_19, _27, _29,
+_39, _40, _44–_49` (25 of 49), per-mutant killing tests as tabulated
+above (primary attribution; some pins reinforce others, e.g. the
+recovery loop also exercises the payer compare); scoped 59/59 after
+the `_27` restructure loop (PR #91). Counts cross-foot: gates
+1+7+4+3+7+2 = 24 kills + 1 castle survivor = 25; +24 pre-existing
+kills = 49 generated. Honest imperfection: before-state attribution
+of the 24 outer-wall kills to specific pre-existing tests is not in
+the record — only the 24/49 totals are.
 
 ## Slide 7 — Honest limits (say these before the audience finds them)
 
