@@ -24,10 +24,12 @@
 > at `survived=0 unchecked=0` (one documented human-accepted
 > exception, PR #6's two equivalents, retired by the next slice),
 > while the mutant surface itself grew
-> from 764 to 3,944 recorded kills.** One case below shows the whole
-> loop on a single line of code — including the one mutant no
-> behavioral test *can* kill, and why we killed it with an AST pin
-> instead of pretending otherwise."
+> from 764 to 3,944 recorded kills.** §3 shows the loop on a single
+> line of code, including an equivalent mutant no behavioral test
+> *can* kill — and §3.2 is the headline case: a surviving mutant in
+> the payment signer where inverting one comparison would have
+> minted payment proofs for the wrong key, with no gate-collected
+> test noticing."
 
 ## 1. Headline metrics by slice (found → killed → remaining)
 
@@ -55,7 +57,7 @@ without a recorded count mean the source record gives none — not zero.
 | 16 | Per-store S2, Plan 60 §S2 / PR #76 | 8 touched-line mutants (manual; whole-suite abort) | each killed by a named passing test | 0 on touched lines |
 | 17 | **Per-store S3, Plan 60 §S3 / PR #80** | **41 survived** on first collectable run (38 pre-existing in S1/S2/PR #78/#79 lines + 3 in S3) | loop 1: 40 killed by root-mirror pins; loop 2: last equivalent killed by AST pin (§3 below) | **0/0** (1 pre-existing timeout mutant uncounted — §4) |
 | 18 | Paid-call timeouts, Plan 61 §11 / PR #79 | full run aborted (9 pre-existing failures block stats); M1–M6 spot-checked | 35 buyer tests + 30 root `timeoutmirror` tests; M1–M5 killed *only* by the new tests, M6 already killed | scoped-green; full PASS explicitly **not** claimed |
-| 19 | KMS EIP-712 signer, Plan 61 §12 / PR #91 | 25 survivors in `_signature_from_der`; then 1 equivalent (`continue`→`break`, `_27`) | pins through public behavior (exact error strings, r/s bounds, low-s threshold, recovery loop); equivalent retired by coder refactor of recid recovery | scoped **59/59 killed**; full gate PASS 0/0 |
+| 19 | KMS EIP-712 signer, Plan 61 §12 / PR #91 | 25 survivors in `_signature_from_der`; then 1 equivalent (`continue`→`break`, `_27`) | pins through public behavior (exact error strings, r/s bounds, low-s threshold, recovery loop); equivalent retired by coder refactor of recid recovery → **§3.2 worked example 2** | scoped **59/59 killed**; full gate PASS 0/0 |
 | 20 | Settings read path, Plan 62 / PR #83 | **16 survived + 12 unchecked** | hardender root-mirror pins (session `ses_d8d958927ffe19cgnCIwlyFIiR`) | **0/0** |
 | 21 | KMS payer derivation, Plan 45 §4.4 / PR #88 | 7 proved-equivalent survivors (session `ses_d8b2a344dffen4OqWrPsp5ilL3`) | retired by behavior-identical restructures | mutation PASS 0/0 |
 | 22 | Durable session store, Plan 68 S0a / PR #93 | **51 survived + 256 unchecked** | root-mirror pins; 6 equivalents retired by coder micro-simplifications | **0/0** |
@@ -133,6 +135,17 @@ it — and the record says so out loud. Source: Plan 60 §S3 (PR #80),
 hardender sessions `ses_d8dc7670dffee6gvIGu50PTbHR` (loop 1) and
 `ses_d8db80485ffeAgzchcaPT052Cr` (loop 2). Snippets verified against
 the current tree.
+
+**Honest reframe (added on review — do not oversell this example):**
+`"big"` is the Python library default for `int.from_bytes` (and for
+`int.to_bytes`), so removing it changes *no observable behavior for
+any input* — the critique is correct. This AST pin therefore guards
+explicitness/intent in generation-time source, **not** behavioral
+coverage: it proves the frozen §2.3 formula is spelled out where a
+reader (or a future port) will see it, and nothing more. Present
+this case as "how we disposition an equivalent mutant honestly",
+never as "mutation testing caught a behavioral bug here" — that
+claim belongs to §3.2 below.
 
 **Step 1 — the function** (`packages/sim-data/src/sim_data/price_derivation.py:26`,
 generation-time only; Plan 60 §2.3 freezes this formula):
@@ -225,6 +238,142 @@ sha256 identical before/after — the kill is test-side only).
 > (a future slice deleting the redundant argument) is named in the
 > PR. Equivalent mutants get a written disposition — never a
 > threshold edit.
+
+## 3.2 Worked example 2 — the catastrophic class: the payment signer
+
+**Catastrophic class: paid-endpoint payment-proof integrity.**
+Source: Plan 61 §12 / PR #91, hardender session
+`ses_d8aef48e6ffeu34ZevNzMvYsf0` (per-mutant kill table preserved
+in its handoff, loops 1–2). Snippets and pins verified against the
+current tree; no mutmut was re-run for this doc.
+
+**The function** (`apps/buyer-api/src/buyer_api/signer.py:361-388`,
+current tree). This is the only path that turns a KMS DER signature
+into the raw `r||s||v` payment proof; its job is to *refuse* —
+fail loud, emit no header — whenever the signature is garbage,
+out of range, or simply not by the payer's key:
+
+```python
+def _signature_from_der(der: bytes, digest: bytes, payer: str) -> str:
+    try:
+        r, s = decode_dss_signature(bytes(der))
+    except Exception as exc:
+        raise ValueError(f"invalid KMS signature DER: {exc}") from exc
+    if not (1 <= r < _SECP256K1_N and 1 <= s < _SECP256K1_N):
+        raise ValueError("KMS signature r/s out of range [1, secp256k1 n)")
+    if s > _SECP256K1_N // 2:
+        s = _SECP256K1_N - s
+
+    for recid in (0, 1):
+        recovered = _recover_payer_candidate(digest, r, s, recid)
+        if recovered is not None and recovered.lower() == payer.lower():
+            raw = r.to_bytes(32) + s.to_bytes(32) + bytes([27 + recid])
+            return "0x" + raw.hex()
+    raise ValueError(
+        "KMS signature does not recover to payer address: "
+        "refusing to emit payment header"
+    )
+```
+
+**The surviving mutants (real `mutmut show` output, recorded).**
+Scopes run: `eip3009_digest` 11 mutants 0 survived,
+`build_x402_header` 76 mutants 0 survived, `_signature_from_der`
+49 mutants **25 survived** (`_4, _6–_19, _27, _29, _39, _40,
+_44–_49`). The load-bearing recorded changes:
+
+- `_29` — payer compare `==` → `!=` (the line above: accept the
+  first recovery that is *not* the payer instead of the payer).
+- `_6` — range check `and` → `or` (raise only when *both* `r` and
+  `s` are out of range, so a single bound of `0` or `n` slips past
+  the fail-loud guard).
+- `_39` / `_40` — `27 + recid` → `27 - recid` / `28 + recid`
+  (emits an invalid `v` byte).
+
+**Why the existing tests passed under the gate.** Two layers, both
+recorded in the session. (1) *Collection:* `mutmut
+tests-for-mutant …_29` listed **only `tests/test_buyer_hardening.py`
+tests** — the pinned runner (`python -m pytest -q` at root, §4.1)
+never executes `apps/buyer-api/tests/`, so the gate-collected
+suite had *zero* pins on `_signature_from_der` while 25 mutants
+survived. (2) *Assertion strength:* even apps-side, the wrong-key
+and out-of-range legs did not assert the exact fail-loud messages,
+there was no inclusive-bound (`r,s ∈ {1, n−1}`) pin distinguishing
+"rejected by range check" from "rejected by payer check", and no
+low-s threshold pin at exactly `n//2`. The hardender strengthened
+both suites on exactly those points.
+
+**The hardened pin** (`tests/test_buyer_hardening.py:645-652`,
+verified in current tree; mirror in
+`apps/buyer-api/tests/test_signer_eip712.py:283-294`):
+
+```python
+def test_signature_wrong_key_exact_payer_message_and_no_header():
+    signer, kms = _scripted_signer(scalar=int("22" * 32, 16))
+    with pytest.raises(ValueError) as excinfo:
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+        )
+    assert str(excinfo.value) == _PAYER_MISMATCH_MSG
+    assert kms.calls == 1
+```
+
+Supporting pins in the same section kill the sibling mutants:
+single-bound out-of-range exact message
+(`test_signature_rs_single_bound_out_of_range_exact_message`,
+lines 611–622, kills `_6` and the bound mutants),
+inclusive-bounds-pass-range-then-payer-mismatch (lines 629–642),
+case-insensitive payer compare (lines 691–698), and the 60-build
+recovery loop asserting `v ∈ {27, 28}`, low-s, and `eth_keys`
+recovery to the payer on every build (lines 665–688, kills
+`_39`/`_40`). Proof of kill (Plan 61 §12 / PR #91): 25 survivors
+killed through public behavior; the sole remaining `_27`
+(`continue`→`break`) proved equivalent and looped to the coder,
+whose `_recover_payer_candidate` restructure brought scoped
+mutation to **59/59 killed**, full gate `survived=0 unchecked=0`.
+
+**If this mutant had shipped in a refactor.** Invert `_29` during
+a cleanup of this loop and the guard inverts with it: KMS returns
+material signed by the wrong key (misconfigured key id, rotated
+key, test scalar) and `_signature_from_der` now *accepts the first
+recovery that is not the payer* and returns it as a payment
+signature — `build_x402_header` then emits a
+`TransferWithAuthorization` claiming `from = payer` whose
+signature recovers to a stranger. The one local check whose
+entire purpose is "refusing to emit payment header" becomes the
+thing that emits it. Honest bound on the blast radius: the
+seller-side facilitator independently verifies `ecrecover`
+against the claimed `from`, so that forged proof is rejected
+downstream and funds do not move on that leg — the catastrophe
+is a forged payment proof minted by our only signing path, a
+fail-loud integrity guard silently inverted, and every paid call
+breaking (or worse, training operators to ignore signer refusals),
+not silent theft. `_6` shipped alone would likewise let
+out-of-range `r`/`s` past the local guard into malformed
+signatures instead of a loud local refusal.
+
+**Honest imperfections in this record.** (i) Mutant ids/diffs are
+the pre-restructure numbering from the session kill table; the
+full `mutmut show` text per mutant was not preserved in the
+transcript, so `_29` is quoted as its recorded operator change
+(`==`→`!=` on the payer compare), not reconstructed prose.
+(ii) The apps-side wrong-key test plausibly would have caught
+`_29` *if collected* — the substantiated gap is gate collection
+plus exact-assertion strength, not a total absence of wrong-key
+coverage. (iii) The facilitator-verify bound above means this is
+payment-proof forgery/availability, not direct funds theft in
+the current architecture; do not upgrade the claim on stage.
+
+> **Speaker note (§3.2):** say this sentence out loud:
+> **"This comparison is the only thing standing between a wrong
+> key's signature and a payment header that claims it is ours —
+> and for one slice, mutation testing proved that no test the
+> gate actually runs was watching that line."** Then land the
+> bound honestly: the seller's facilitator would still reject the
+> forged proof, so nobody loses funds on that path — what breaks
+> is the integrity contract at the exact boundary that creates
+> payment authorization, silently, in a refactor that looks like
+> a one-character cleanup. That is the class of bug this gate
+> exists to make impossible to merge unnoticed.
 
 ## 4. Honest caveats (say these before anyone asks)
 
