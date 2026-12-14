@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import type { ChatResponse, SessionDetailView, TurnStatus } from "../types";
+import { TURN_STATUSES } from "../types";
 import TurnOutcomeView from "./TurnOutcomeView";
 import { Button } from "./ui/button";
 
@@ -20,6 +21,12 @@ export interface LocalTurn {
   failed: boolean;
   /** Epoch milliseconds when the turn was created; optional for older turns. */
   createdAt?: number;
+  /** Async task id once POST /chat/tasks returns 202 (Plan 63 §20 pin 5). */
+  taskId?: string;
+  /** Server session id once the async task is created. */
+  sessionId?: string;
+  /** Poll-terminal error copy; absent renders the default error copy. */
+  failureMessage?: string;
 }
 
 export interface LocalConversation {
@@ -52,12 +59,6 @@ export function createConversation(): LocalConversation {
     turns: [],
   };
 }
-
-const TURN_STATUSES: ReadonlySet<string> = new Set([
-  "completed",
-  "clarification",
-  "cancelled",
-]);
 
 /**
  * Project a stored session detail into local turns (Plan 69 §D-E).
@@ -224,7 +225,8 @@ function TurnBubble({
       {showErrorBubble ? (
         <AssistantBubble bubbleClassName="bubble bubble-assistant bubble-error">
           <p className="error-text">
-            Não foi possível enviar sua mensagem. Tente novamente.
+            {turn.failureMessage ??
+              "Não foi possível enviar sua mensagem. Tente novamente."}
           </p>
           <button
             type="button"

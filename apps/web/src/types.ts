@@ -3,6 +3,13 @@
 
 export type TurnStatus = "completed" | "clarification" | "cancelled";
 
+/** Runtime membership set for TurnStatus (unknown statuses fall back). */
+export const TURN_STATUSES: ReadonlySet<string> = new Set([
+  "completed",
+  "clarification",
+  "cancelled",
+]);
+
 export type ShippingMethod = "pickup" | "standard" | "express";
 
 /** POST /chat request body. Omit session_id (or send null) to create a session. */
@@ -43,6 +50,47 @@ export interface ChatResponse {
   status: TurnStatus;
   outcome: TurnOutcomeView;
 }
+
+/** POST /chat/tasks 202 body (Plan 63 §20 pin 2). */
+export interface ChatTaskCreated {
+  task_id: string;
+  session_id: string;
+  status: "queued";
+}
+
+/** Non-terminal poll body: task_status only, no outcome leak. */
+export interface ChatTaskPollQueued {
+  task_id: string;
+  session_id: string;
+  task_status: "queued";
+}
+
+export interface ChatTaskPollRunning {
+  task_id: string;
+  session_id: string;
+  task_status: "running";
+}
+
+/** Completed poll body: sync ChatResponse fields plus task_status. */
+export interface ChatTaskPollCompleted extends ChatResponse {
+  task_status: "completed";
+}
+
+export interface ChatTaskPollFailed {
+  task_id: string;
+  session_id: string;
+  status: "failed";
+  task_status: "failed";
+  outcome: TurnOutcomeView;
+  spend_total_usdc: number;
+}
+
+/** GET /chat/tasks/{id} body, discriminated by task_status. */
+export type ChatTaskPollBody =
+  | ChatTaskPollQueued
+  | ChatTaskPollRunning
+  | ChatTaskPollCompleted
+  | ChatTaskPollFailed;
 
 /** PUT /settings response: always all four fields, fully merged. */
 export interface SettingsPayload {

@@ -12,6 +12,8 @@ import {
 } from "vitest";
 import {
   ApiError,
+  createChatTask,
+  getChatTask,
   loadAdminTraces,
   loadOwnTraces,
   loadSession,
@@ -30,6 +32,21 @@ function jsonResponse(body: unknown, status: number): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+// Shared fetch stub: captures the last request url/init and replies
+// with the given payload/status (default 200).
+function captureFetch(payload: unknown, status = 200) {
+  const state = { url: "", init: undefined as RequestInit | undefined };
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      state.url = String(input);
+      state.init = init;
+      return jsonResponse(payload, status);
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return state;
 }
 
 describe("loadAdminTraces (Plan 64 §D3)", () => {
@@ -96,19 +113,6 @@ describe("loadAdminTraces (Plan 64 §D3)", () => {
 });
 
 describe("session reads + own traces (Plan 69 §D-A/§D-D)", () => {
-  function captureFetch(payload: unknown) {
-    const state = { url: "", init: undefined as RequestInit | undefined };
-    const fetchMock = vi.fn(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        state.url = String(input);
-        state.init = init;
-        return jsonResponse(payload, 200);
-      },
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    return state;
-  }
-
   it("loadSessions GETs /sessions with bearer and no query", async () => {
     const payload = { sessions: [], count: 0, limit: 100 };
     const state = captureFetch(payload);
@@ -143,5 +147,52 @@ describe("session reads + own traces (Plan 69 §D-A/§D-D)", () => {
     expect(state.init?.method).toBe("GET");
     const headers = state.init?.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer tok-123");
+  });
+});
+
+// Plan 63 §20 pin 2/10: async task create + poll client contract.
+describe("async chat tasks (Plan 63 §20)", () => {
+  it("createChatTask POSTs /chat/tasks with bearer and JSON body on 202", async () => {
+    const payload = { task_id: "task-1", session_id: "sess-1", status: "queued" };
+    const state = captureFetch(payload, 202);
+    await expect(
+      createChatTask("tok-123", { message: "quero um fone" }),
+    ).resolves.toEqual(payload);
+    expect(state.url).toBe("/buyer-api/chat/tasks");
+    expect(state.init?.method).toBe("POST");
+    expect(JSON.parse(String(state.init?.body))).toEqual({
+      message: "quero um fone",
+    });
+    const headers = state.init?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer tok-123");
+  });
+
+  it("getChatTask GETs /chat/tasks/{id} with the id percent-encoded", async () => {
+    const payload = { task_id: "a/b c?d=e", session_id: "sess-1", task_status: "running" };
+    const state = captureFetch(payload);
+    await expect(getChatTask("tok-123", "a/b c?d=e")).resolves.toEqual(payload);
+    expect(state.url).toBe("/buyer-api/chat/tasks/a%2Fb%20c%3Fd%3De");
+    expect(state.init?.method).toBe("GET");
+    const headers = state.init?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer tok-123");
+  });
+
+  it.each([401, 404])("maps a %s poll response to ApiError(%s)", async (status) => {
+    captureFetch({ detail: "generic" }, status);
+    let caught: unknown;
+    try {
+      await getChatTask("tok-123", "task-1");
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).status).toBe(status);
+  });
+
+  it("maps a 401 create response to ApiError(401)", async () => {
+    captureFetch({ detail: "generic" }, 401);
+    await expect(
+      createChatTask("tok-123", { message: "oi" }),
+    ).rejects.toMatchObject({ status: 401 });
   });
 });
