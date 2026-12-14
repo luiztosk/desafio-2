@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 // Plan 30 §4/G4: the browser calls same-origin /buyer-api/... and Vite
@@ -16,8 +16,30 @@ const buyerProxy = {
   },
 };
 
+// Production-only CSP (Plan 66): build-only so dev/HMR (which needs
+// websocket + eval) is unaffected. A meta CSP is defense-in-depth only:
+// it cannot do frame-ancestors, HSTS, or reporting, and it is absent if
+// the served HTML is replaced. The real header policy belongs to a
+// response-headers policy when a distribution fronts the bucket.
+const PRODUCTION_CSP =
+  "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; connect-src 'self' https://cognito-idp.us-east-1.amazonaws.com https://*.execute-api.us-east-1.amazonaws.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'";
+
+function productionCsp(): Plugin {
+  return {
+    name: "production-csp",
+    apply: "build",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html: string) {
+        const meta = `<meta http-equiv="Content-Security-Policy" content="${PRODUCTION_CSP}">`;
+        return html.replace("</head>", `${meta}</head>`);
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), productionCsp()],
   server: { proxy: buyerProxy },
   preview: { proxy: buyerProxy },
 });

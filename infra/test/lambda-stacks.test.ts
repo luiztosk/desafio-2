@@ -283,7 +283,6 @@ const EXPECTED_BUYER_CORS_CONFIGURATION = {
   AllowHeaders: ['Authorization', 'Content-Type'],
   AllowMethods: ['GET', 'POST', 'PUT', 'OPTIONS'],
   AllowOrigins: [
-    'http://desafio2-web-826373215570.s3-website-us-east-1.amazonaws.com',
     'https://desafio2-web-826373215570.s3.amazonaws.com',
   ],
   ExposeHeaders: [],
