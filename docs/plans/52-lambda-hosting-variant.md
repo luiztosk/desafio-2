@@ -1331,3 +1331,405 @@ delivery: branch push + PR to main on QA pass; never push main, never merge; NO 
 ```
 
 **Gate evidence (APPEND AFTER QA — principal fills with verbatim clean-room outputs, QA verdict, and loop ledger):** Outcome (2026-12-13): D12.1–D12.3 landed exactly — `tsconfig.json` +test `exclude` only (`"types": []` kept), new `tsconfig.test.json` overlay (`extends`, `types:["node"]`, explicit include/exclude), `typecheck` repointed to `-p tsconfig.test.json`, `@types/node@20.19.43` exact devDep (`undici-types@6.21.0` transitive, both `dev:true`); lock +18 lines; `apps/web/src` diff EMPTY; no root lock; no `.github/**` touch. Clean-room (§12.4 §1): `npm ci --prefix apps/web --workspaces=false` exit 0 (362 pkgs) → `build` exit 0 (902 modules) → `dist/index.html` present → `npm test` exit 0 (`Test Files 9 passed (9)`, `Tests 60 passed (60)`) → `typecheck` exit 0 → `npm ls @types/node` `@types/node@20.19.43`. Probes (§12.4 §2): build config `grep -c favicon.test.ts` → `0` (grep exit 1); test config `grep -q` → exit 0. Baseline (§12.4 §0) passed locally via ancestor-checkout `@types/node` masking (nested worktree; local `npm ls` empty exit 1) — the §12.4-anticipated case; causality rests on the reproduced structural probes + hosted-CI premise (run 49178894106, PR #66). Gauntlet: cleaner PASS (no edits), architect PASS (types-only leaf, no forbidden edge; deps gate independently re-run PASS), hardender SKIP-CONFIRMED (diff ∩ mutmut scope = ∅), QA PASS C1–C5 (author ≠ reviewer, diff + raw output only; QA independently re-ran npm ci/build/test/typecheck/probes green). Loop ledger: 0 (no loop-back cause; coder step-cap resume is not a cause loop). Principal exit gates (hygiene clean: no `node_modules`/`dist`): `./scripts/gates/check.sh` exit 0 — `1831 passed, 20 skipped`; `PASS test / lint / complexity / deps / duplication / mutation` (mutation `survived=0 unchecked=0`). Residuals: hosted CI on the PR is the final clean-checkout confirmation; coordinator rebases held PR #66 on top post-merge (this slice touches no `ci.yml`). Delivery: branch `slice/web-tsconfig-build` push + PR to `main` on QA pass; never push `main`, never merge; NO deploy.
+
+## 13. Follow-up fix (2026-12-13) — buyer Lambda + HTTP API integration timeout 29s → 120s
+
+> **Status: fix slice `slice/buyer-integration-timeout`; human gate
+> approval for this exact scope recorded via the overnight coordinator
+> relay brief 2026-12-13 (Plan 52 header / §8–§12 precedent — the relay
+> brief is the freeze act; merges/deploys are authorized by the human
+> at coordinator level, this session: commit + push branch + PR on QA
+> pass, never push `main`, never merge, NO deploy). This §13 text is
+> the specifier's frozen working spec, appended before the coder
+> starts; the outcome paragraph is appended after QA by the principal.
+> No `.feature` delta, no new ACC id.**
+>
+> **Frozen-acceptance statement.** No ACC-001…066 scenario maps to an
+> infra timeout knob (Plan 31 D6 / Plan 45 / Plan 52 §§11–12 precedent:
+> hosting/synth shape has no Gherkin). This slice changes zero
+> externally visible app behavior beyond the live failure below
+> (longer buyer turns stop dying at the gateway), binds nothing new,
+> and **proposes no `features/**` delta** (draft or otherwise; the
+> human freeze gate on `features/**` is therefore not triggered). QA's
+> verdict is on the binary command set in §13.4, clean-context.
+
+**Live failure (coordinator-verified 2026-12-13).** After the S3
+deploy, an authenticated multi-tool chat (aggregator + 4×
+`shipping_quotes` paid calls in one turn) exceeded the 29s Lambda /
+~30s HTTP API window and the gateway returned 503. Single-call turns
+fit; multi-paid-tool turns do not (Plan 61 already recorded this
+class as unbounded against the ceiling).
+
+### 13.0 Verified inventory (re-verified cheaply in this worktree, 2026-12-13)
+
+| Source | Verified fact |
+|---|---|
+| `infra/src/stacks/buyer-lambda.ts:82` | `timeout: Duration.seconds(29)` on the buyer `lambda.Function`. |
+| `buyer-lambda.ts:130-136` | ONE shared `HttpLambdaIntegration` (`payloadFormatVersion …VERSION_2_0`, **no `timeout` prop**) reused by all 4 routes (`ChatRoute :138`, `SettingsRoute :144`, `InvitesRoute :155`, `TracesRoute :166`). "Every buyer integration" in this slice = this single instance. |
+| `infra/src/stacks/seller-lambda.ts:45,76-82` | Seller Lambda `timeout: Duration.seconds(29)`; its integration likewise carries no `timeout` prop. **Unchanged by this slice** (§13.1). |
+| Plan 52 D7 (:371) / R2 (:805-812) | 29s was pinned because the HTTP API integration timeout was assumed capped at 30s; the gateway truncation of long buyer turns was recorded, not solved. |
+| Plan 61 §11 (:503-511, :569) | Buyer httpx `read=25s` sized against the 29s ceiling; multi-paid-tool turns (`25s × 2 invokes × N tools`) explicitly unbounded against 29s/30s. Unchanged by this slice (per-call budget untouched). |
+| Toolchain / lock state | This worktree has **no `infra/node_modules`** and **no tracked `infra/package-lock.json`** (`git ls-files` empty; root `.gitignore:34` ignores `package-lock.json` globally; `infra/package.json` pins `aws-cdk-lib 2.279.0` exact). First install here is `npm install --prefix infra` (`npm ci` has no lock to consume); the generated lock is ignored/untracked, must never enter the diff, and is removed before gates (§13.4). Docker daemon verified running in this worktree. `jq 1.8.2` present. |
+| CDK prop (coordinator-verified, coder re-verifies) | Coordinator verified `HttpLambdaIntegration` supports a `timeout` prop in the installed `aws-cdk-lib` `.d.ts`. This worktree has no `node_modules` yet — the coder verifies the prop name after install (§13.4 step 0; expected `timeout?: Duration`) and that synth yields `TimeoutInMillis=120000`. Absent prop = loop-back/escalate, never an invented Cfn override. |
+| Synth preconditions (repo-form) | `npm test --prefix infra` synths every test stack: `AssetImageCode`/`ContainerImage.fromAsset` build at synth ⇒ **Docker daemon required** (Plan 52 R4 — no daemon, no green gate); `app-stacks.test.ts` instantiates `WebStack`, whose `BucketDeployment` stages `apps/web/dist` (`web.ts:49-53` + header) ⇒ `apps/web/dist` must exist before test/synth (absent in this fresh worktree — §§10–11 placeholder precedent, untracked, removed before gates). The gated synth includes `WebStack` too (§3 step 4). `lambda-stacks.test.ts` itself never instantiates `WebStack`, but `npm test` runs the whole suite. |
+| `infra/test/lambda-stacks.test.ts` | `assertFunctionShape` (:223-245) pins `Timeout: 29` at :243 for **both** stacks (seller call :370-372 title "…, 29s, …"; buyer call :519-521 title "…, 29s, …"). `assertLambdaRoutes` (:186-220) pins integration type/payload/URI but **no `TimeoutInMillis`** — the omission mutant currently survives. |
+
+### 13.1 Decision — scope-locked fix (buyer stack only)
+
+1. **`infra/src/stacks/buyer-lambda.ts` ONLY (code change):**
+   - Function `timeout: Duration.seconds(29)` → `Duration.seconds(120)`
+     (:82).
+   - The shared `HttpLambdaIntegration` (:130-136) gains
+     `timeout: Duration.seconds(120)`; `payloadFormatVersion` and
+     everything else byte-unchanged.
+   - **Both move together:** Lambda 120s alone is pointless (the
+     gateway cuts first at its integration timeout) and integration
+     120s alone is pointless (the function kills itself at 29s).
+2. **Seller Lambda byte-untouched** (`seller-lambda.ts`): stays 29s,
+   no integration timeout added. Scope reason: the live failure is
+   the buyer multi-tool turn; seller paid calls are single-call
+   shapes already sized by Plan 61's per-call `read=25s`. Raising the
+   seller is a separate, unrequested decision — not smuggled in.
+3. **Fargate stacks byte-untouched** (§13.2 is verify + note only).
+4. No app code, no env, no IAM, no routes, no CORS, no `apps/**`,
+   no Python: the delta is two timeout literals in one stack file.
+
+### 13.2 Fargate parity check — verify + note only (no change)
+
+| File | Evidence (grep/read this session) |
+|---|---|
+| `fargate-api.ts:116-120` | `new elbv2.ApplicationLoadBalancer(scope, 'LoadBalancer', { vpc, internetFacing: true, vpcSubnets: … })` — **no `idleTimeout` prop** (or any timeout attribute). Listener/targets :122-138 carry only `healthCheck: { path, healthyHttpCodes }` (:128-131). |
+| `seller-api.ts:37` | `healthCheck: { path: '/offers', matcher: '200' }` — the only timeout-adjacent knob; no idle setting. |
+| `buyer-api.ts:51,96,127` | `healthCheck: { path: '/chat', matcher: '405' }`; buyer `HttpApi` + VPC link to the ALB — no idle-timeout or integration-timeout setting anywhere. |
+| Whole `infra/src/stacks/` grep | `idleTimeout`/`IdleTimeout`: **zero hits** in `fargate-api.ts`, `seller-api.ts`, `buyer-api.ts` (only `healthCheck` fields at the lines above). |
+
+**Frozen note:** no explicit ALB idle timeout is set on the Fargate
+path, so the AWS/CDK default idle timeout (~60s at deploy) would
+still cap long Fargate turns even after this slice. No Fargate change
+is in scope (scope-locked; the Lambda variant is the live path). The
+coder records this finding verbatim in the handoff (file:line table
+above is the specifier's verification; the coder's grep output is
+the gate evidence). If the coder finds any explicit idle setting not
+listed here, that is a loop-back with evidence — record it, do not
+"fix" it in this slice.
+
+### 13.3 Decision — test parametrization (how seller stays 29, buyer becomes 120)
+
+In `infra/test/lambda-stacks.test.ts` only:
+
+1. **`assertFunctionShape` gains an explicit timeout parameter**
+   (pinned shape — one shape, frozen):
+   `assertFunctionShape(template, memory, timeoutSeconds, stack)`;
+   the body asserts `props.Timeout === timeoutSeconds` (replacing the
+   hardcoded `29` at :243). Call sites: seller
+   `assertFunctionShape(template, 512, 29, 'SellerLambdaStack')`
+   (:371, title at :370 unchanged — still "…, 29s, …"); buyer
+   `assertFunctionShape(template, 1024, 120, 'BuyerLambdaStack')`
+   (:520) with its title updated to "…, 120s, …" (:519).
+   *Rejected:* splitting/duplicating the helper per stack (two
+   helpers pinning the same shape drift independently — the exact
+   trap parametrization exists to foreclose) and *rejected:* a
+   mode-flag/env switch (ambient-state divergence, Plan 52 R5 class).
+2. **Integration timeout rides `assertLambdaRoutes`** (pinned shape):
+   the helper gains an optional trailing `expectedTimeoutInMillis?:
+   number` parameter. Inside the existing per-integration loop: when
+   the parameter is **provided**, assert
+   `integration.Properties?.TimeoutInMillis === expectedTimeoutInMillis`
+   for **every** `AWS::ApiGatewayV2::Integration` resource, preceded
+   by a non-vacuity guard (`integrations.length >= 1` — an empty
+   integration set must never pass the timeout branch vacuously);
+   when **omitted** (seller calls), assert the property is absent
+   (`'TimeoutInMillis' in (integration.Properties ?? {})` is false),
+   pinning "seller unchanged" rather than merely not mentioning it.
+   Buyer call site is the route test :477:
+   `assertLambdaRoutes(template, 'BuyerLambdaStack', 120000)`.
+   Seller call sites (:333 and any other) keep passing no third
+   argument. No new test case is added and none removed: the
+   `npm test` count after the change **equals the recorded baseline
+   count** (§13.4 step 0) — a count change is a loop-back.
+3. Everything else in the file byte-unchanged (env sets, IAM, CORS,
+   JWT, reserved-key, SCP sweeps all stand).
+
+**Manual mutant table (coder records kill evidence per row in the
+handoff; §13.5):** (a) buyer `Timeout` stays 29 → buyer shape
+assertion fails; (b) integration `timeout` prop omitted →
+`TimeoutInMillis` absent ≠ 120000 fails; (c) helper parameters
+miswired so seller gets 120 / buyer gets 29 → both shape assertions
+fail; (d) integration timeout added to the **seller** integration →
+seller absent-property assertion fails; (e) `120000` typo'd to
+`12000`/`120` in either stack or test → equality assertions fail in
+the matching direction. All five are killed by construction above;
+the coder states the kill per row (reasoning + the failing/passing
+assertion names), there is no TS mutator to run (§13.5).
+
+### 13.4 Acceptance (binary exit; QA re-runs clean-context from diff + raw output + this section)
+
+All commands from repo root. "Record verbatim" = paste raw output
+into the handoff; a summary paraphrase is not evidence.
+
+```bash
+# 0. PRECONDITIONS + BASELINE — before any edit:
+docker info >/dev/null                              # exit 0 (AssetImageCode builds at synth, R4)
+test -f apps/web/dist/index.html || { mkdir -p apps/web/dist && printf '<!doctype html><title>placeholder</title>\n' > apps/web/dist/index.html; }
+                                                  # untracked placeholder per §§10-11; RECORD which branch was taken
+npm install --prefix infra                          # exit 0, one-time (no tracked infra lock — npm ci impossible here);
+                                                  # generated infra/package-lock.json is gitignored: RECORD, never commit
+grep -nF 'timeout?: Duration' infra/node_modules/aws-cdk-lib/aws-apigatewayv2-integrations/lib/http/lambda.d.ts
+                                                  # expect: >= 1 hit — RECORD verbatim. Absent = STOP, loop-back/escalate (§13.6)
+npm test --prefix infra                             # RECORD baseline verbatim (expect exit 0, all-green at the 29s pins);
+                                                  # note the test count — §13.4 post-change count must EQUAL it
+LAMBDA_HOSTING=1 CDK_OUTDIR=cdk.out-lambda npm run synth --prefix infra   # exit 0; expect 9 templates
+ls infra/cdk.out-lambda/*.template.json | wc -l     # expect: 9
+python3 - <<'PY' > /tmp/kilo/timeouts-before.txt
+import json
+for stack in ("BuyerLambdaStack", "SellerLambdaStack"):
+    t = json.load(open(f"infra/cdk.out-lambda/{stack}.template.json"))
+    for rid, r in sorted(t["Resources"].items()):
+        if r["Type"] in ("AWS::Lambda::Function", "AWS::ApiGatewayV2::Integration"):
+            p = r.get("Properties", {})
+            print(stack, rid, r["Type"],
+                  "Timeout=" + str(p.get("Timeout", "-")),
+                  "TimeoutInMillis=" + str(p.get("TimeoutInMillis", "-")))
+PY
+cat /tmp/kilo/timeouts-before.txt                  # RECORD verbatim; expect buyer+seller Timeout=29, TimeoutInMillis=-
+
+# 1. EDIT manifest only (§13.1 buyer-lambda.ts; §13.3 lambda-stacks.test.ts), then:
+npm test --prefix infra                             # exit 0 with the new pins; RECORD verbatim summary;
+                                                  # test count == step-0 baseline count (no case added/removed)
+LAMBDA_HOSTING=1 CDK_OUTDIR=cdk.out-lambda npm run synth --prefix infra   # exit 0
+python3 - <<'PY' > /tmp/kilo/timeouts-after.txt
+import json
+for stack in ("BuyerLambdaStack", "SellerLambdaStack"):
+    t = json.load(open(f"infra/cdk.out-lambda/{stack}.template.json"))
+    for rid, r in sorted(t["Resources"].items()):
+        if r["Type"] in ("AWS::Lambda::Function", "AWS::ApiGatewayV2::Integration"):
+            p = r.get("Properties", {})
+            print(stack, rid, r["Type"],
+                  "Timeout=" + str(p.get("Timeout", "-")),
+                  "TimeoutInMillis=" + str(p.get("TimeoutInMillis", "-")))
+PY
+diff /tmp/kilo/timeouts-before.txt /tmp/kilo/timeouts-after.txt
+                                                  # expect EXACTLY two changed lines, both BuyerLambdaStack:
+                                                  #   Function  Timeout 29 -> 120
+                                                  #   Integration TimeoutInMillis - -> 120000
+                                                  # any other line (incl. ANY SellerLambdaStack line) = loop-back.
+                                                  # (Template JSON is captured by the synth above; if the coder also
+                                                  #  full-diffs templates, the only other permitted delta is an
+                                                  #  ImageUri asset-hash suffix — anything else = loop-back.)
+jq -e '[.Resources[] | select(.Type=="AWS::Lambda::Function") | .Properties.Timeout] == [120]' \
+  infra/cdk.out-lambda/BuyerLambdaStack.template.json        # exit 0
+jq -e '[.Resources[] | select(.Type=="AWS::ApiGatewayV2::Integration") | .Properties.TimeoutInMillis] == [120000]' \
+  infra/cdk.out-lambda/BuyerLambdaStack.template.json        # exit 0 (every buyer integration; exactly the one shared instance today)
+jq -e '[.Resources[] | select(.Type=="AWS::Lambda::Function") | .Properties.Timeout] == [29]
+       and ([.Resources[] | select(.Type=="AWS::ApiGatewayV2::Integration") | .Properties.TimeoutInMillis] | all(. == null))' \
+  infra/cdk.out-lambda/SellerLambdaStack.template.json       # exit 0 (seller template unchanged in timeout fields)
+
+# 2. Fargate parity record (§13.2):
+grep -rn 'idleTimeout\|IdleTimeout' infra/src/stacks/fargate-api.ts infra/src/stacks/seller-api.ts infra/src/stacks/buyer-api.ts
+                                                  # expect: no hits (grep exit 1); RECORD verbatim with the §13.2 table
+
+# 3. Repo gates at exit (hygiene first — Plan 45 loop-1 / §§8-11 sequencing:
+#    generated trees poison pytest collection and the duplication gate):
+rm -rf infra/node_modules infra/dist infra/cdk.out infra/cdk.out-lambda infra/package-lock.json apps/web/dist apps/web/node_modules
+./scripts/gates/check.sh                            # exit 0 — PASS test / lint / complexity / deps / duplication / mutation
+                                                  # (mutation must stay untouched-green: zero Python diff, §13.5)
+
+# 4. Scope audit:
+git status --porcelain
+git diff --stat                                     # QA: buyer-lambda.ts + infra/test/lambda-stacks.test.ts ONLY
+                                                  # (this §13 spec/outcome is principal-owned, never coder delta);
+                                                  # seller-lambda.ts, fargate/seller/buyer-api.ts, features/**,
+                                                  # apps/**, packages/** diffs EMPTY; no lock/dist/node_modules committed
+```
+
+Any deviation (exit code, test count ≠ baseline, any diff line
+beyond the two buyer timeout lines, seller timeout fields changed,
+new gate failure, out-of-manifest path) = loop-back to the coder.
+
+### 13.5 Hardender anticipation — SKIPPED for this slice
+
+Zero Python lines change; the TS delta is two config literals plus
+test-helper parametrization/assertions (§12.5 precedent: config-only
+slice). There is no pinned TS mutator in this repo, so there is no
+mutant surface for a tool to kill; the Python mutation gate is
+unaffected (zero Python diff) and still runs untouched-green via
+§13.4 step 3. **Substitute (binding):** the manual mutant table in
+§13.3 — the coder records per-row kill reasoning in the handoff
+(29-vs-120 literals, omitted integration prop, seller/buyer
+miswiring, seller-side addition, millis typos), and QA checks the
+table against the assertions actually landed. **Condition:** any
+logic-classified diff (anything beyond the two literals and the
+§13.3 test shape) appearing in review is a loop-back, and the
+hardender question reopens with the specifier before proceeding.
+
+### 13.6 Loop rule, risks, manifest, handoff
+
+**Loop rule:** max **2 loop-backs per cause** → stop and escalate to
+the human with evidence (Plan 52 D9 / §12.6). Thresholds (exits,
+counts, 120/120000 pins, diff shape) are never renegotiated in-loop.
+Anticipated causes, each counted separately: `timeout` prop absent
+under that name in installed lib 2.279.0 (step-0 grep fails — record
+the actual `.d.ts` surface verbatim and escalate; do NOT invent a
+Cfn property override in-loop) · Docker daemon down at synth ·
+`apps/web/dist` placeholder missing (WebStack synth fails loudly —
+environment cause, §§10–11 class) · generated trees left present
+poisoning gates · full-template asset-hash churn beyond the
+permitted suffix.
+
+**Risks:**
+- **R13.1 — Deploy-time rejection (the arbiter is the coordinator's
+  live deploy, not this slice):** us-east-1 HTTP API may reject an
+  integration timeout >30s at deploy (CFN/API validation). This spec
+  invents no documented maximum either way: coordinator-verified
+  facts are only that CDK exposes the prop and synth emits
+  `TimeoutInMillis=120000`. This session is **synth-only, NO
+  deploy**; if the coordinator's deploy rejects >30s, the coordinator
+  surfaces it and a follow-up slice owns the alternative (a buyer
+  turn-shape decision, its own spec — §4.4 class). Synth-green must
+  never be reported as deploy-green.
+- **R13.2 — Ceiling, not a guarantee:** 120s raises the truncation
+  ceiling; a turn still exceeding 120s (Plan 61 per-call math is
+  unbounded in N) dies the same 503 way, later. Per-call httpx
+  `read=25s` is unchanged. Whether the observed multi-tool turn fits
+  120s is proven only by the coordinator's post-deploy live chat.
+- **R13.3 — Cost:** timeout is a ceiling, not a reservation — actual
+  billed duration is unchanged for turns that already fit; the
+  1024MB buyer function bills longer only when a turn now runs
+  longer (the point of the fix). Fellow-scale, recorded not modeled.
+- **R13.4 — Fargate path still capped** (§13.2 note): ~60s ALB
+  default idle applies there; unchanged behavior, unchanged stack.
+- **R13.5 — Seller stays 29s by scope:** a future multi-paid-call
+  *seller-side* fan-out hitting 29s would need its own slice/record;
+  not this one's failure mode (live-proven buyer-side).
+
+**Manifest.** Modify: `infra/src/stacks/buyer-lambda.ts` (two timeout
+literals) · `infra/test/lambda-stacks.test.ts` (§13.3 only).
+Principal only, post-QA: this §13 outcome append (the coder does not
+edit plan docs). **Forbidden (byte-unchanged; QA diffs):**
+`infra/src/stacks/seller-lambda.ts`, `fargate-api.ts`, `seller-api.ts`,
+`buyer-api.ts`, `main.ts`, all other `infra/src/**`, `infra/runtime/**`,
+`infra/package.json` (zero new deps — the prop ships in pinned
+`aws-cdk-lib 2.279.0`), `apps/**`, `packages/**`, `features/**`,
+`tests/**`, `benchmarks/**`, root `pyproject.toml`/`uv.lock`,
+`scripts/**`, `.kilo/**`, `AGENTS.md`, `kilo.json`, `DONT-MODIFY-*`,
+all other `docs/plans/**`. Generated, removed before handoff, never
+committed: `infra/node_modules/`, `infra/package-lock.json`,
+`infra/dist/`, `infra/cdk.out*`, `apps/web/dist/` placeholder (§13.4).
+
+```
+goal: slice/buyer-integration-timeout (Plan 52 §13)
+acceptance: none newly bound (no ACC maps, header statement); §13.4 binary set is the verdict
+diff: <stat + paths; §13.6 manifest only (buyer-lambda.ts + lambda-stacks.test.ts); seller/Fargate diffs empty>
+probes: <timeout prop .d.ts line verbatim; timeouts-before/after extraction + diff (two buyer lines only);
+         jq Timeout/TimeoutInMillis assertions buyer+seller; Fargate idleTimeout grep (no hits)>
+gates: <verbatim §13.4 step-0 baseline + step-1 npm test summary (count == baseline) + synth + check.sh exit 0>
+loops: <n>/<cause>    pending: <text>
+hardender: skipped per §13.5 (config-only; manual mutant table §13.3 rows a-e killed) — or <reopened cause>
+risks: R13.1 deploy may reject >30s (coordinator deploy is arbiter) · R13.2 120s ceiling not guarantee · R13.4 Fargate still ~60s-capped
+delivery: branch push + PR to main on QA pass; never push main, never merge; NO deploy from this session
+```
+
+**Gate evidence (APPEND AFTER QA — principal fills with verbatim outputs, QA verdict, and loop ledger):** *(falsified pre-QA at construct time — see §13.7; §13.0–13.6 stand as the record of the falsified assumption.)*
+
+### 13.7 Loop-back 1 (cause: httpapi-integration-timeout-service-max-30s) — falsification, escalation
+
+> **Status: ESCALATED to human/coordinator (2026-12-14). §13.4
+> acceptance is UNREACHABLE-by-service-limit; no coder loop 2 on the
+> knob. §13.0–13.6 are kept intact as the falsified-assumption record;
+> this section supersedes their outcome only. No `.feature` delta, no
+> new ACC id. No deploy. Coder reverts the §13 manifest edits to
+> baseline (parallel dispatch — not this amendment's task).**
+
+**(a) Evidence (verbatim — principal + coder verified this worktree).**
+
+| # | Source | Verbatim evidence |
+|---|---|---|
+| 1 | Coder §13-exact implementation + `npm test --prefix infra` | Implemented exactly (Lambda 120s + `HttpLambdaIntegration` `timeout: Duration.seconds(120)`, tests per §13.3). Failure at `BuyerLambdaStack` CONSTRUCTION: `«IntegrationTimeoutMillisecondsSeconds» Integration timeout must be between 50 milliseconds and 29 seconds.` (`lambda-stacks.test.js` + `cognito-invites.test.js` abort; 44 pass / 2 fail files). Minified lib predicate: `props.timeout.toMilliseconds()>29e3` throws. `integration.d.ts:192-198`: "Must be between 50 milliseconds and 29 seconds. @default Duration.seconds(29)". |
+| 2 | AWS CLI 2.39.5 `create-integration help` (principal-verified) | "--timeout-in-millis (integer) Custom timeout between 50 and 29,000 milliseconds for WebSocket APIs and between 50 and 30,000 milliseconds for HTTP APIs. The default timeout is 29 seconds for WebSocket APIs and 30 seconds for HTTP APIs." |
+| 3 | Repo venv botocore `apigatewayv2` service model | `TimeoutInMillis` integer min 50 max 30000, documentation "value between [50-30000]" (both `Integration` and `CreateIntegrationRequest`). |
+
+**Conclusion frozen:** HTTP API integration timeout HARD-CAPS at 30s
+service-side (CDK is stricter still: 29s); `TimeoutInMillis=120000`
+is undeployable via ANY mechanism (L2 prop, `CfnIntegration` direct,
+escape hatch) — a `Cfn`-forced synth would be false-green (synth
+passes, deploy rejects). Forced-`Cfn` is recorded as
+considered-and-rejected on this evidence, not proposed as viable.
+Raising Lambda alone to 120s is pointless per §13.1 both-move-together
+logic (gateway-integration default 30s cuts first; today Lambda 29s
+cuts first) — max honest knob-only gain ≈1s (Lambda 29→30s under the
+30s integration default; see option 3).
+
+**(b) Disposition.** §13.4 (`TimeoutInMillis==120000` synth) is
+UNREACHABLE-by-service-limit. The slice escalates to
+human/coordinator — **no coder loop 2 on the knob**. The coder
+reverts the §13 manifest edits (`buyer-lambda.ts`,
+`lambda-stacks.test.ts`) to baseline (parallel dispatch; not this
+amendment's task).
+
+**(c) Honest options for the human (recommendation first).**
+
+1. **NEW spec slice for buyer turn-shape** (async 202+poll/SSE, or
+   streaming route, or direct Function-URL invoke) — own spec per
+   Plan 52 §4.4/R13.1, because multi-tool turns >30s need architecture,
+   not a knob. *Recommended.*
+2. **Accept the 30s ceiling** + Plan 61 mitigations already landed
+   (pre-warm, httpx `read=25s`) and measure live turn durations
+   before deciding any further work.
+3. **Trivial Lambda 29→30s** (+~1s under the 30s integration default;
+   pointless-ish, **not recommended**) unless the human wants it.
+
+*Fargate parity (flagged, not asserted):* §13.2 stands (ALB default
+~60s idle), but the buyer Fargate `HttpApi`+VPC-link integration
+presumably also carries the 30s integration default — an unverified
+sub-question for the option-1 follow-up spec; do not assert either
+way from this slice.
+
+**(d) Loop ledger.** Loop 1, coder step-cap (resumed — not a gate
+bounce) · loop 1, cause `httpapi-integration-timeout-service-max-30s`
+(this amendment) · max-2 rule → **escalate now rather than loop**.
+
+**(e) Handoff — escalation.**
+
+```
+goal: slice/buyer-integration-timeout (Plan 52 §13, as amended by §13.7)
+acceptance: none newly bound (no ACC maps); §13.4 UNREACHABLE-by-service-limit — escalated, no QA pass possible on the 120s pin
+evidence: §13.7(a) verbatim — CDK construct throw (integration.d.ts:192-198, 29s) + AWS CLI 2.39.5 + botocore service model (30,000ms HTTP max); 120000 undeployable via any mechanism, forced-Cfn rejected as false-green
+decision needed (human/coordinator): option 1 new turn-shape spec (RECOMMENDED) · option 2 accept 30s + measure · option 3 trivial Lambda 29→30s (not recommended); Fargate buyer integration-default 30s sub-question unverified (§13.7c)
+loops: 1/coder-step-cap (resumed, not a bounce) · 1/httpapi-integration-timeout-service-max-30s → escalate now (max-2), no coder loop 2
+pending: coder reverts §13 manifest edits to baseline (parallel dispatch); human picks §13.7(c) option
+risks: R13.1 confirmed by service limit (deploy would reject 120000) · R13.2 multi-tool turns remain >30s-unbounded until a turn-shape slice lands
+delivery: ESCALATED — no PR on the 120s knob; no deploy; never push main, never merge
+```
+
+**Outcome (2026-12-14, principal append post-QA):** The §13 knob is
+falsified and reverted; baseline restored byte-identical. Coder
+implemented §13.1/§13.3 exactly (baseline first: infra `npm test`
+81/81, `timeout?: Duration` at `lambda.d.ts:27`); post-change
+construction threw `IntegrationTimeoutMillisecondsSeconds … between
+50 milliseconds and 29 seconds` (§13.7(a) row 1). Service max proven
+independently by QA: AWS CLI 2.39.5 HTTP-API range 50–30,000ms +
+botocore `IntegerWithLengthBetween50And30000` (Integration /
+Create / Update). `TimeoutInMillis=120000` is undeployable via any
+mechanism; forced-`Cfn` rejected as false-green. Coder reverted
+`buyer-lambda.ts` + `lambda-stacks.test.ts` (infra diffs empty,
+29s pins intact; post-revert infra 81/81). Gauntlet: cleaner PASS
+(docs-only, no edits), architect PASS (deps 4/4 kept, exit 0,
+independently re-run), hardender SKIP-CONFIRMED (diff ∩ mutmut =
+∅; §13.3 mutant table moot post-revert), QA PASS-scoped Q1–Q5
+(author ≠ reviewer; scoped = falsification + revert + escalation
+sound, knob itself impossible — not a §13.4 pass). Loop ledger:
+1/coder-step-cap (same session resumed, not a bounce) ·
+1/`httpapi-integration-timeout-service-max-30s` → impossibility
+proof preempts loop 2, escalated per §13.7(d). Principal gates on
+the final tree: `./scripts/gates/check.sh` — `PASS test` (2110
+passed, 20 skipped) `/ lint / complexity / deps / duplication /
+mutation` (`survived=0 unchecked=0`). Fargate parity (§13.2)
+stands: no explicit ALB `idleTimeout` anywhere (grep zero hits);
+buyer Fargate `HttpApi` 30s-default sub-question remains
+unverified for the follow-up spec. Delivery: docs-only PR carrying
+this §13 record on QA pass per the coordinator brief (human
+overnight authorization relayed); never push `main`, never merge,
+**NO deploy** — nothing to redeploy, buyer stays 29s/30s-default.
+Human/coordinator decision pending: §13.7(c) option 1 (new
+turn-shape spec, recommended) / 2 (accept 30s + measure) / 3
+(trivial Lambda 29→30s, not recommended).
