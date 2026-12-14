@@ -35,6 +35,9 @@ const UI_ITEMS = [
   "bubble",
   "message",
   "message-scroller",
+  "input-group",
+  "input",
+  "textarea",
 ] as const;
 const EXACT_PINNED = [
   "tailwindcss",
@@ -120,6 +123,29 @@ describe("ChatPanel scroller provider contract (Plan 78, ACC-113)", () => {
   });
 });
 
+// Composer autosize has no jsdom footprint: scrollHeight is 0 and
+// no layout runs, so the 160px cap arithmetic is pinned at
+// source-contract level — the same mechanism as the ACC-113 scroller
+// pins above. This does NOT claim rendered geometry; the CSS-side
+// max-height pin (below) and the browser screenshots carry that.
+describe("ChatPanel composer autosize contract (Plan 78, ACC-116)", () => {
+  const chatPanelSource = read("./components/ChatPanel.tsx");
+  const stylesCss = read("./styles.css");
+
+  it("caps imperative autosize at the same 160px as the CSS hook", () => {
+    expect(chatPanelSource).toContain("const COMPOSER_MAX_HEIGHT_PX = 160;");
+    expect(chatPanelSource).toMatch(
+      /Math\.min\(element\.scrollHeight, COMPOSER_MAX_HEIGHT_PX\)/,
+    );
+  });
+
+  it("gives the InputGroup the growing flex slot in the composer row", () => {
+    expect(stylesCss).toContain(
+      ".composer-group {\n  flex: 1;\n  min-width: 0;\n}",
+    );
+  });
+});
+
 describe("styles.css scroller retirements (Plan 78)", () => {
   const stylesCss = read("./styles.css");
 
@@ -141,10 +167,14 @@ describe("styles.css scroller retirements (Plan 78)", () => {
       ".bubble-thinking",
       ".bubble-markdown {",
       ".retry-button",
+      ".send-button",
     ]) {
       expect(stylesCss, retired).not.toContain(retired);
     }
     expect(stylesCss).toContain(".thinking-status {");
+    // Composer cap pin (Plan 78 §3.6, ACC-116): the imperative
+    // 160px autosize in ChatPanel keeps its CSS-side behavior hook.
+    expect(stylesCss).toContain("max-height: 160px;");
   });
 });
 
