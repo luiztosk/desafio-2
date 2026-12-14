@@ -2560,8 +2560,17 @@ def test_chatmirror_session_store_create_get_identity_and_missing():
     record_b = store.create("user-b")
     assert record_a.owner_sub == "user-a"
     assert record_a.session_id != record_b.session_id
-    assert store.get(record_a.session_id) is record_a
-    assert store.get(record_b.session_id) is record_b
+    fetched_a = store.get(record_a.session_id)
+    assert fetched_a is not record_a
+    assert fetched_a.session_id == record_a.session_id
+    assert fetched_a.owner_sub == "user-a"
+    assert fetched_a.agent_state == record_a.agent_state
+    assert fetched_a.history == []
+    assert fetched_a.version == 0
+    fetched_b = store.get(record_b.session_id)
+    assert fetched_b is not record_b
+    assert fetched_b.owner_sub == "user-b"
+    assert fetched_b.session_id == record_b.session_id
     assert store.get("still-missing") is None
 
 
@@ -2609,8 +2618,18 @@ def test_chatmirror_resolve_session_create_continue_foreign_unknown():
     store = InMemorySessionStore()
     created = _resolve_session(store, None, "user-a")
     assert created.owner_sub == "user-a"
-    assert store.get(created.session_id) is created
-    assert _resolve_session(store, created.session_id, "user-a") is created
+    fetched = store.get(created.session_id)
+    assert fetched is not created
+    assert fetched.session_id == created.session_id
+    assert fetched.owner_sub == created.owner_sub
+    assert fetched.agent_state == created.agent_state
+    assert fetched.history == created.history
+    assert fetched.lock is created.lock
+    continued = _resolve_session(store, created.session_id, "user-a")
+    assert continued is not created
+    assert continued.session_id == created.session_id
+    assert continued.owner_sub == "user-a"
+    assert continued.lock is created.lock
     with pytest.raises(HTTPException) as foreign:
         _resolve_session(store, created.session_id, "user-b")
     assert foreign.value.status_code == 403
@@ -2973,7 +2992,7 @@ def test_chatmirror_authed_turn_exact_response_request_and_history():
     assert request.ledger is stack.ledger
     record = stack.session_store.get(body["session_id"])
     assert record.owner_sub == "user-a"
-    assert request.agent_state is record.agent_state
+    assert request.agent_state == record.agent_state
     assert request.settings_snapshot == AccountSettings(per_turn_spending_usdc=0.05)
     assert stack.runner.remaining_at_entry == [0.05]
     assert stack.ledger.set_cap_calls == [(body["task_id"], 0.05)]
@@ -3149,7 +3168,7 @@ def test_chatmirror_continuation_agent_state_identity_and_history():
     assert first.status_code == 200, first.text
     session_id = first.json()["session_id"]
     record = stack.session_store.get(session_id)
-    assert stack.runner.requests[0].agent_state is record.agent_state
+    assert stack.runner.requests[0].agent_state == record.agent_state
     stack.runner.outcome = TurnOutcome(
         text="second",
         commits=[
@@ -3166,7 +3185,8 @@ def test_chatmirror_continuation_agent_state_identity_and_history():
     ]
     assert second.json()["outcome"]["text"] == "second"
     request2 = stack.runner.requests[1]
-    assert request2.agent_state is record.agent_state
+    record = stack.session_store.get(session_id)
+    assert request2.agent_state == record.agent_state
     assert request2.agent_state["product_id"] == "fone-xyz"
     assert request2.agent_state["locked_store"] == "libre_store"
     assert [entry["role"] for entry in record.history] == [
@@ -3340,9 +3360,10 @@ def test_chatmirror_foreign_session_403_generic_zero_side_effects():
     assert stack.session_store.create_calls == creates
     assert stack.settings_store.get("user-a") == before_settings
     assert stack.settings_store.get("user-b") is None
-    assert record.history == before_history
-    assert record.agent_state == before_state
-    assert record.owner_sub == "user-a"
+    stored = stack.session_store.get(session_id)
+    assert stored.history == before_history
+    assert stored.agent_state == before_state
+    assert stored.owner_sub == "user-a"
 
 
 def test_chatmirror_unknown_session_404_generic_zero_side_effects():
@@ -4127,7 +4148,8 @@ def test_strandsmirror_supplement_010_lock_persists_same_session_and_overwrites(
         "locked_store": "libre_store",
         "coupon_code": "PRIMEIRA30",
     }
-    assert stack.runner.requests[1].agent_state is record.agent_state
+    record = stack.session_store.get(session_id)
+    assert stack.runner.requests[1].agent_state == record.agent_state
     assert record.agent_state == {
         "product_id": "fone-abc",
         "locked_store": "mara_stores",
@@ -4177,6 +4199,7 @@ def test_strandsmirror_supplement_011_clear_lock_keeps_history_and_settings():
         headers=CHAT_MIRROR_AUTH_A,
     )
     assert second.status_code == 200, second.text
+    record = stack.session_store.get(session_id)
     assert record.agent_state == {
         "product_id": None,
         "locked_store": None,
@@ -4568,6 +4591,7 @@ def test_ledger_composition_dynamo_via_create_app_and_fake(monkeypatch):
         turn_runner=runner,
         dynamo_client=fake,
         settings_store=InMemorySettingsStore(),
+        session_store=InMemorySessionStore(),
     )
     client = TestClient(app)
     put = client.put(
@@ -6168,6 +6192,7 @@ def test_tracemirror_create_app_dynamo_single_table_factory_call(
         verify_fn=chatmirror_verify,
         turn_runner=ChatMirrorRunner(),
         settings_store=InMemorySettingsStore(),
+        session_store=InMemorySessionStore(),
     )
     client = TestClient(app, raise_server_exceptions=False)
     posted = client.post(
@@ -7608,10 +7633,10 @@ def test_kms_payer_composition_factory_zero_payer_raises():
 # hashes 64-byte points and 40-char hex, so padding-edge (135 bytes) and
 # multi-block (>136 bytes) mutants survive public tests alone.
 # ---------------------------------------------------------------------------
-from buyer_api.signer import (  # noqa: E402
+from buyer_api.signer import (
     address_from_public_key_der as _kmsp_address_from_der,
 )
-from buyer_api.signer import (  # noqa: E402
+from buyer_api.signer import (
     derive_payer_address as _kmsp_derive_payer,
 )
 
@@ -7979,3 +8004,1405 @@ def test_kmsp_guard_fake_port_signer_zero_allowed(monkeypatch):
 def test_kmsp_guard_duck_signers_zero_allowed(signer):
     assert _kmsp_executor(signer, "omitted").payer == _KMSP_ZERO
     assert _kmsp_executor(signer, _KMSP_ZERO).payer == _KMSP_ZERO
+
+
+# ---------------------------------------------------------------------------
+# S0a session-store root mirror (Plan 68): DynamoSessionStore wire/CAS/size
+# pins over a fake SESSION table, InMemory snapshot/CAS pins, _session_copy,
+# item-helper defaults, _resolve_session_store branches, _persist_session
+# retry semantics (direct + HTTP), and the create_app shared-table wiring.
+# Mirrors apps/buyer-api/tests/test_session_store.py killers over the same
+# seams (chatmirror_verify/ChatMirrorRunner); mutmut collects root tests/.
+# ---------------------------------------------------------------------------
+import logging as _sessmirror_logging
+import threading as _sessmirror_threading
+from datetime import datetime as _sessmirror_datetime
+from datetime import timedelta as _sessmirror_timedelta
+
+from botocore.exceptions import ClientError as _SessMirrorClientError
+
+from buyer_api.main import (
+    _log_session_unavailable as _sessmirror_log_unavailable,
+)
+from buyer_api.main import (
+    _persist_session as _sessmirror_persist,
+)
+from buyer_api.main import (
+    _resolve_session_store as _sessmirror_resolve_store,
+)
+from buyer_api.main import (
+    _session_unavailable as _sessmirror_unavailable,
+)
+from buyer_api.stores import (
+    SESSION_ITEM_SIZE_GUARD_CHARS as _SESSMIRROR_GUARD,
+)
+from buyer_api.stores import DynamoSessionStore as _SessMirrorDynamoStore
+from buyer_api.stores import SessionItemTooLarge as _SessMirrorTooLarge
+from buyer_api.stores import (
+    SessionVersionConflict as _SessMirrorConflict,
+)
+from buyer_api.stores import _agent_state_from_item as _sessmirror_state_from
+from buyer_api.stores import _history_from_item as _sessmirror_history_from
+from buyer_api.stores import _now_iso as _sessmirror_now_iso
+from buyer_api.stores import _session_copy as _sessmirror_copy
+from buyer_api.stores import _session_from_item as _sessmirror_from_item
+from buyer_api.stores import _version_from_item as _sessmirror_version_from
+
+_SESSMIRROR_TRIO = {"product_id": None, "locked_store": None, "coupon_code": None}
+_SESSMIRROR_UPDATE = (
+    "SET agent_state = :as, history = :hist, version = :newv, updated_at = :ts"
+)
+
+
+def _sessmirror_conditional(op="UpdateItem"):
+    return _SessMirrorClientError(
+        {"Error": {"Code": "ConditionalCheckFailedException", "Message": "nope"}},
+        op,
+    )
+
+
+def _sessmirror_error(code, op="UpdateItem"):
+    return _SessMirrorClientError(
+        {"Error": {"Code": code, "Message": "fake failure"}}, op
+    )
+
+
+def _sessmirror_serialized_len(agent_state, history):
+    return len(
+        json.dumps([agent_state, history], default=str)
+    )
+
+
+class _SessMirrorTable:
+    """Fake SESSION table: ConsistentRead gets, conditional put/update."""
+
+    def __init__(self):
+        self.items = {}
+        self.lock = _sessmirror_threading.Lock()
+        self.get_calls = []
+        self.put_calls = []
+        self.update_calls = []
+        self._put_errors = []
+        self._update_errors = []
+        self.get_responses = []
+
+    def fail_put_with(self, error):
+        self._put_errors.append(error)
+
+    def fail_update_with(self, error):
+        self._update_errors.append(error)
+
+    def seed(self, item):
+        self.items[(item["pk"], item["sk"])] = copy.deepcopy(item)
+
+    def get_item(self, **kwargs):
+        with self.lock:
+            self.get_calls.append(copy.deepcopy(kwargs))
+            assert kwargs.get("ConsistentRead") is True
+            if self.get_responses:
+                return self.get_responses.pop(0)
+            item = self.items.get((kwargs["Key"]["pk"], kwargs["Key"]["sk"]))
+            return {} if item is None else {"Item": copy.deepcopy(item)}
+
+    def put_item(self, **kwargs):
+        with self.lock:
+            self.put_calls.append(copy.deepcopy(kwargs))
+            assert kwargs.get("ConditionExpression") == "attribute_not_exists(pk)"
+            if self._put_errors:
+                raise self._put_errors.pop(0)
+            item = kwargs["Item"]
+            key = (item["pk"], item["sk"])
+            if key in self.items:
+                raise _sessmirror_conditional("PutItem")
+            self.items[key] = copy.deepcopy(item)
+            return {}
+
+    def update_item(self, **kwargs):
+        with self.lock:
+            self.update_calls.append(copy.deepcopy(kwargs))
+            assert kwargs.get("UpdateExpression") == _SESSMIRROR_UPDATE
+            assert kwargs.get("ConditionExpression") == "version = :oldv"
+            if self._update_errors:
+                raise self._update_errors.pop(0)
+            values = kwargs["ExpressionAttributeValues"]
+            item = self.items.get((kwargs["Key"]["pk"], kwargs["Key"]["sk"]))
+            if item is None or item.get("version") != values[":oldv"]:
+                raise _sessmirror_conditional()
+            item["agent_state"] = copy.deepcopy(values[":as"])
+            item["history"] = copy.deepcopy(values[":hist"])
+            item["version"] = values[":newv"]
+            item["updated_at"] = values[":ts"]
+            return {"Attributes": copy.deepcopy(item)}
+
+
+class _SessMirrorByRefTable:
+    """By-reference recording table (deepcopy-aliasing observable)."""
+
+    def __init__(self):
+        self.get_calls = []
+        self.put_calls = []
+        self.update_calls = []
+
+    def get_item(self, **kwargs):
+        self.get_calls.append(kwargs)
+        return {}
+
+    def put_item(self, **kwargs):
+        self.put_calls.append(kwargs)
+        return {}
+
+    def update_item(self, **kwargs):
+        self.update_calls.append(kwargs)
+        return {"Attributes": {}}
+
+
+class _SessMirrorScriptedStore:
+    """Delegating store with scripted save errors / missing-fresh get."""
+
+    def __init__(self, inner, errors=(), fresh_missing=False):
+        self.inner = inner
+        self.errors = list(errors)
+        self.save_calls = 0
+        self.get_args = []
+        self.fresh_missing = fresh_missing
+
+    def create(self, owner_sub):
+        return self.inner.create(owner_sub)
+
+    def get(self, session_id):
+        self.get_args.append(session_id)
+        if self.fresh_missing and self.save_calls >= 1:
+            return None
+        return self.inner.get(session_id)
+
+    def save(self, record):
+        self.save_calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return self.inner.save(record)
+
+
+class _SessMirrorDirectStore:
+    """Capturing store for direct _persist_session pins (by-reference)."""
+
+    def __init__(self, fresh=None, save_errors=(), get_error=None):
+        self.fresh = fresh
+        self.save_errors = list(save_errors)
+        self.get_error = get_error
+        self.save_args = []
+        self.get_args = []
+
+    def save(self, record):
+        self.save_args.append(record)
+        if self.save_errors:
+            error = self.save_errors.pop(0)
+            if error is not None:
+                raise error
+        return record
+
+    def get(self, session_id):
+        self.get_args.append(session_id)
+        if self.get_error is not None:
+            raise self.get_error
+        return self.fresh
+
+
+def _sessmirror_http_client(session_store, runner):
+    app = buyer_create_app(
+        verify_fn=chatmirror_verify,
+        settings_store=InMemorySettingsStore(),
+        session_store=session_store,
+        ledger=InMemoryLedger(),
+        turn_runner=runner,
+    )
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_sessmirror_now_iso_tz_aware_shape():
+    value = _sessmirror_now_iso()
+    assert isinstance(value, str)
+    assert "T" in value
+    assert value.endswith("+00:00")
+    parsed = _sessmirror_datetime.fromisoformat(value)
+    assert parsed.tzinfo is not None
+    assert parsed.utcoffset() == _sessmirror_timedelta(0)
+
+
+def test_sessmirror_session_copy_fields_deep_and_overrides():
+    sentinel_lock = _sessmirror_threading.Lock()
+    source = SessionRecord(
+        owner_sub="owner-sentinel",
+        session_id="sid-sentinel",
+        agent_state={
+            "product_id": "fone-xyz",
+            "locked_store": "libre_store",
+            "coupon_code": "PRIMEIRA30",
+            "nested": {"n": [1, 2]},
+        },
+        history=[{"role": "user", "content": "hi", "meta": {"tags": ["a"]}}],
+        lock=_sessmirror_threading.Lock(),
+        version=5,
+        created_at="CREATED-SENTINEL",
+        updated_at="UPDATED-SENTINEL",
+    )
+    copied = _sessmirror_copy(source, sentinel_lock)
+    assert copied.owner_sub == "owner-sentinel"
+    assert copied.session_id == "sid-sentinel"
+    assert copied.agent_state == source.agent_state
+    assert copied.history == source.history
+    assert copied.lock is sentinel_lock
+    assert copied.lock is not source.lock
+    assert copied.version == 5 and type(copied.version) is int
+    assert copied.created_at == "CREATED-SENTINEL"
+    assert copied.updated_at == "UPDATED-SENTINEL"
+    assert copied.agent_state is not source.agent_state
+    assert copied.agent_state["nested"] is not source.agent_state["nested"]
+    assert copied.history is not source.history
+    assert copied.history[0] is not source.history[0]
+    copied.agent_state["product_id"] = "changed"
+    copied.agent_state["nested"]["n"].append(99)
+    copied.history[0]["meta"]["tags"].append("evil")
+    copied.history.append({"role": "user", "content": "ghost"})
+    assert source.agent_state == {
+        "product_id": "fone-xyz",
+        "locked_store": "libre_store",
+        "coupon_code": "PRIMEIRA30",
+        "nested": {"n": [1, 2]},
+    }
+    assert source.history == [
+        {"role": "user", "content": "hi", "meta": {"tags": ["a"]}}
+    ]
+    # Overrides win verbatim, including falsy 0 / "" (is-not-None semantics).
+    assert _sessmirror_copy(source, sentinel_lock, version=7).version == 7
+    assert _sessmirror_copy(source, sentinel_lock, version=0).version == 0
+    overridden = _sessmirror_copy(
+        source, sentinel_lock, version=9, updated_at="NEW-UPDATED"
+    )
+    assert overridden.version == 9
+    assert overridden.updated_at == "NEW-UPDATED"
+    assert overridden.created_at == "CREATED-SENTINEL"
+    assert _sessmirror_copy(source, sentinel_lock, updated_at="").updated_at == ""
+    # Mutating the source after copying leaves the copy intact.
+    snapshot = _sessmirror_copy(source, sentinel_lock)
+    source.agent_state["nested"]["n"].append(77)
+    source.history[0]["meta"]["tags"].append("late")
+    assert snapshot.agent_state["nested"]["n"] == [1, 2]
+    assert snapshot.history[0]["meta"]["tags"] == ["a"]
+
+
+def test_sessmirror_inmemory_create_defaults_timestamps_lock_snapshot():
+    store = InMemorySessionStore()
+    record = store.create("user-a")
+    assert record.owner_sub == "user-a"
+    assert record.agent_state == _SESSMIRROR_TRIO
+    assert record.history == []
+    assert record.version == 0 and type(record.version) is int
+    assert str(uuid.UUID(record.session_id)) == record.session_id
+    assert isinstance(record.created_at, str) and record.created_at
+    assert record.created_at.endswith("+00:00")
+    assert record.created_at == record.updated_at
+    fetched = store.get(record.session_id)
+    assert fetched is not record
+    assert fetched.owner_sub == "user-a"
+    assert fetched.agent_state == _SESSMIRROR_TRIO
+    assert fetched.agent_state is not record.agent_state
+    assert fetched.history == [] and fetched.history is not record.history
+    assert fetched.version == 0
+    assert fetched.created_at == record.created_at
+    assert fetched.updated_at == record.updated_at
+    assert fetched.lock is record.lock
+    assert store.get(record.session_id).lock is record.lock
+    assert store.get("00000000-0000-4000-8000-000000000000") is None
+    record.agent_state["product_id"] = "mutated-before-save"
+    record.history.append({"role": "user", "content": "ghost"})
+    still = store.get(record.session_id)
+    assert still.agent_state == _SESSMIRROR_TRIO
+    assert still.history == []
+
+
+def test_sessmirror_inmemory_save_exact_increment_conflicts_and_no_guard():
+    store = InMemorySessionStore()
+    record = store.create("user-a")
+    record.created_at = "CREATED-SENTINEL"
+    record.updated_at = "STALE-SENTINEL"
+    record.agent_state["product_id"] = "fone-xyz"
+    record.agent_state["extra"] = {"n": 1}
+    record.history.append({"role": "user", "content": "first"})
+    saved = store.save(record)
+    assert saved.version == 1 and type(saved.version) is int
+    assert saved.created_at == "CREATED-SENTINEL"
+    assert saved.updated_at != "STALE-SENTINEL"
+    assert saved.updated_at.endswith("+00:00")
+    assert saved.lock is record.lock
+    fetched = store.get(record.session_id)
+    assert fetched.version == 1
+    assert fetched.updated_at == saved.updated_at
+    assert fetched.lock is record.lock
+    saved.agent_state["extra"]["n"] = 99
+    saved.history.append({"role": "user", "content": "ghost"})
+    assert store.get(record.session_id).agent_state["extra"] == {"n": 1}
+    assert store.get(record.session_id).history == [
+        {"role": "user", "content": "first"}
+    ]
+    second = store.save(store.get(record.session_id))
+    assert second.version == 2
+    copy_a = store.get(record.session_id)
+    copy_b = store.get(record.session_id)
+    copy_a.agent_state["product_id"] = "writer-a"
+    assert store.save(copy_a).version == 3
+    copy_b.agent_state["product_id"] = "writer-b"
+    with pytest.raises(_SessMirrorConflict) as excinfo:
+        store.save(copy_b)
+    assert str(excinfo.value) == "stale session version"
+    assert store.get(record.session_id).agent_state["product_id"] == "writer-a"
+    missing = SessionRecord(owner_sub="user-a", session_id="missing-sess-id")
+    with pytest.raises(_SessMirrorConflict) as missing_info:
+        store.save(missing)
+    assert str(missing_info.value) == "stale session version"
+    huge = store.get(record.session_id)
+    huge.history.append({"role": "user", "content": "x" * 400_000})
+    assert store.save(huge).version == 4
+
+
+def test_sessmirror_dynamo_key_init_and_conditional_classification():
+    table = _SessMirrorTable()
+    store = _SessMirrorDynamoStore(table)
+    assert store._table is table
+    assert _SessMirrorDynamoStore._key("abc-123") == {
+        "pk": "SESSION#abc-123",
+        "sk": "SESSION",
+    }
+    assert _SessMirrorDynamoStore._key("") == {"pk": "SESSION#", "sk": "SESSION"}
+    assert _SessMirrorDynamoStore._is_conditional_failure(
+        _sessmirror_conditional()
+    ) is True
+    assert _SessMirrorDynamoStore._is_conditional_failure(
+        _sessmirror_conditional("PutItem")
+    ) is True
+    for response in (
+        {"Error": {"Code": "ValidationException", "Message": "bad"}},
+        {"Error": {"Code": "conditionalcheckfailedexception"}},
+        {"Error": {"Code": "ConditionalCheckFailedException "}},
+        {"Error": {}},
+        {"Error": {"Message": "no code"}},
+        {"Error": {"Code": None}},
+        {},
+        {"Other": {"Code": "ConditionalCheckFailedException"}},
+    ):
+        error = _SessMirrorClientError(response, "UpdateItem")
+        assert _SessMirrorDynamoStore._is_conditional_failure(error) is False
+
+
+def test_sessmirror_dynamo_create_exact_wire_and_get_defaults():
+    table = _SessMirrorTable()
+    store = _SessMirrorDynamoStore(table)
+    record = store.create("user-a")
+    assert record.owner_sub == "user-a"
+    assert record.agent_state == _SESSMIRROR_TRIO
+    assert record.history == []
+    assert record.version == 0 and type(record.version) is int
+    assert record.created_at and record.created_at.endswith("+00:00")
+    assert record.created_at == record.updated_at
+    assert record.lock is not None
+    assert len(table.put_calls) == 1
+    put = table.put_calls[0]
+    assert put["ConditionExpression"] == "attribute_not_exists(pk)"
+    item = put["Item"]
+    assert set(item) == {
+        "pk", "sk", "schema_version", "session_id", "owner_sub",
+        "agent_state", "history", "version", "created_at", "updated_at",
+    }
+    assert item["pk"] == f"SESSION#{record.session_id}"
+    assert item["sk"] == "SESSION"
+    assert item["schema_version"] == Decimal(1)
+    assert isinstance(item["schema_version"], Decimal)
+    assert item["session_id"] == record.session_id
+    assert item["owner_sub"] == "user-a"
+    assert item["agent_state"] == _SESSMIRROR_TRIO
+    assert item["history"] == []
+    assert item["version"] == Decimal(0)
+    assert isinstance(item["version"], Decimal)
+    assert item["created_at"] == record.created_at
+    assert item["updated_at"] == record.updated_at
+    fetched = store.get(record.session_id)
+    assert fetched.owner_sub == "user-a"
+    assert fetched.agent_state == _SESSMIRROR_TRIO
+    assert fetched.history == []
+    assert fetched.version == 0 and type(fetched.version) is int
+    assert fetched.session_id == record.session_id
+    assert fetched.created_at == record.created_at
+    assert fetched.updated_at == record.updated_at
+    assert fetched.lock is not None and fetched.lock is not record.lock
+    assert table.get_calls == [
+        {
+            "Key": {"pk": f"SESSION#{record.session_id}", "sk": "SESSION"},
+            "ConsistentRead": True,
+        }
+    ]
+    assert table.get_calls[0]["ConsistentRead"] is True
+    assert store.get("00000000-0000-4000-8000-000000000000") is None
+    record.agent_state["product_id"] = "mutated-before-save"
+    record.history.append({"role": "user", "content": "ghost"})
+    assert store.get(record.session_id).agent_state == _SESSMIRROR_TRIO
+    assert store.get(record.session_id).history == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["ValidationException", "conditionalcheckfailedexception"],
+)
+def test_sessmirror_dynamo_create_nonconditional_propagates_once(code):
+    table = _SessMirrorTable()
+    store = _SessMirrorDynamoStore(table)
+    other = _sessmirror_error(code, "PutItem")
+    table.fail_put_with(other)
+    with pytest.raises(_SessMirrorClientError) as excinfo:
+        store.create("user-a")
+    assert excinfo.value is other
+    assert len(table.put_calls) == 1
+
+
+def test_sessmirror_dynamo_create_retry_then_contention_exact_counts():
+    table = _SessMirrorTable()
+    store = _SessMirrorDynamoStore(table)
+    table.fail_put_with(_sessmirror_conditional("PutItem"))
+    table.fail_put_with(_sessmirror_conditional("PutItem"))
+    record = store.create("user-a")
+    assert record.version == 0
+    assert len(table.put_calls) == 3
+    pks = [call["Item"]["pk"] for call in table.put_calls]
+    assert len(set(pks)) == 3
+    assert record.session_id == pks[-1].removeprefix("SESSION#")
+    for call in table.put_calls:
+        assert call["ConditionExpression"] == "attribute_not_exists(pk)"
+        assert call["Item"]["schema_version"] == Decimal(1)
+        assert call["Item"]["version"] == Decimal(0)
+        assert call["Item"]["created_at"].endswith("+00:00")
+        assert call["Item"]["created_at"] == call["Item"]["updated_at"]
+    fresh_table = _SessMirrorTable()
+    fresh_store = _SessMirrorDynamoStore(fresh_table)
+    for _ in range(3):
+        fresh_table.fail_put_with(_sessmirror_conditional("PutItem"))
+    with pytest.raises(RuntimeError) as excinfo:
+        fresh_store.create("user-a")
+    assert str(excinfo.value) == "session create contention"
+    assert len(fresh_table.put_calls) == 3
+
+
+def test_sessmirror_dynamo_save_exact_wire_increment_and_cas():
+    table = _SessMirrorTable()
+    store = _SessMirrorDynamoStore(table)
+    record = store.create("user-a")
+    created_at = record.created_at
+    record.agent_state.update(
+        {
+            "product_id": "fone-xyz",
+            "locked_store": "libre_store",
+            "coupon_code": "PRIMEIRA30",
+            "score": 1,
+            "ratio": 1.5,
+            "flag": True,
+            "nested": {"n": 2},
+        }
+    )
+    record.history.append({"role": "user", "content": "hi", "n": 3})
+    record.updated_at = "STALE-SENTINEL"
+    saved = store.save(record)
+    assert saved.version == 1 and type(saved.version) is int
+    assert saved.created_at == created_at
+    assert saved.updated_at != "STALE-SENTINEL"
+    assert saved.updated_at.endswith("+00:00")
+    assert saved.lock is not record.lock
+    assert saved.lock is not None
+    assert saved.lock.acquire(blocking=False) is True
+    saved.lock.release()
+    assert saved.agent_state["score"] == 1
+    assert len(table.update_calls) == 1
+    update = table.update_calls[0]
+    assert update["Key"] == {
+        "pk": f"SESSION#{record.session_id}",
+        "sk": "SESSION",
+    }
+    assert update["UpdateExpression"] == _SESSMIRROR_UPDATE
+    assert update["ConditionExpression"] == "version = :oldv"
+    values = update["ExpressionAttributeValues"]
+    assert set(values) == {":as", ":hist", ":newv", ":oldv", ":ts"}
+    assert values[":newv"] == Decimal(1) and isinstance(values[":newv"], Decimal)
+    assert values[":oldv"] == Decimal(0) and isinstance(values[":oldv"], Decimal)
+    assert values[":ts"] == saved.updated_at
+    assert values[":as"]["score"] == Decimal(1)
+    assert isinstance(values[":as"]["score"], Decimal)
+    assert values[":as"]["ratio"] == Decimal("1.5")
+    assert values[":as"]["flag"] is True
+    assert values[":as"]["nested"] == {"n": Decimal(2)}
+    assert values[":hist"] == [
+        {"role": "user", "content": "hi", "n": Decimal(3)}
+    ]
+    fetched = store.get(record.session_id)
+    assert fetched.version == 1 and type(fetched.version) is int
+    assert fetched.agent_state["score"] == 1.0
+    assert type(fetched.agent_state["score"]) is float
+    assert fetched.agent_state["flag"] is True
+    assert fetched.agent_state["nested"] == {"n": 2.0}
+    assert fetched.updated_at == saved.updated_at
+    assert store.save(fetched).version == 2
+    copy_a = store.get(record.session_id)
+    copy_b = store.get(record.session_id)
+    copy_a.agent_state["product_id"] = "writer-a"
+    assert store.save(copy_a).version == 3
+    copy_b.agent_state["product_id"] = "writer-b"
+    with pytest.raises(_SessMirrorConflict) as excinfo:
+        store.save(copy_b)
+    assert str(excinfo.value) == "stale session version"
+    stored = store.get(record.session_id)
+    assert stored.agent_state["product_id"] == "writer-a"
+    assert stored.version == 3
+
+
+@pytest.mark.parametrize(
+    "code", ["ValidationException", "conditionalcheckfailedexception"]
+)
+def test_sessmirror_dynamo_save_nonconditional_propagates_client_error(code):
+    table = _SessMirrorTable()
+    store = _SessMirrorDynamoStore(table)
+    record = store.create("user-a")
+    other = _sessmirror_error(code)
+    table.fail_update_with(other)
+    with pytest.raises(_SessMirrorClientError) as excinfo:
+        store.save(record)
+    assert excinfo.value is other
+
+
+def test_sessmirror_dynamo_save_conditional_maps_to_conflict_exact():
+    table = _SessMirrorTable()
+    store = _SessMirrorDynamoStore(table)
+    record = store.create("user-a")
+    table.fail_update_with(_sessmirror_conditional())
+    with pytest.raises(_SessMirrorConflict) as excinfo:
+        store.save(record)
+    assert str(excinfo.value) == "stale session version"
+
+
+def test_sessmirror_dynamo_save_deepcopies_mutable_leaves_byref():
+    table = _SessMirrorByRefTable()
+    store = _SessMirrorDynamoStore(table)
+    record = SessionRecord(
+        owner_sub="user-a",
+        session_id="byref-sess",
+        agent_state={
+            "product_id": "fone-xyz",
+            "locked_store": "libre_store",
+            "coupon_code": None,
+            "labels": {"srv"},
+            "nested": {"n": [1]},
+        },
+        history=[
+            {
+                "role": "user",
+                "content": "hi",
+                "meta": {"tags": ["t"]},
+                "labels": {"srv-h"},
+            }
+        ],
+        version=0,
+        created_at="CREATED",
+        updated_at="UPDATED",
+    )
+    store.save(record)
+    record.agent_state["labels"].add("evil")
+    record.agent_state["nested"]["n"].append(99)
+    record.history[0]["meta"]["tags"].append("evil")
+    record.history[0]["labels"].add("evil")
+    values = table.update_calls[0]["ExpressionAttributeValues"]
+    assert values[":as"]["labels"] == {"srv"}
+    assert values[":as"]["nested"] == {"n": [Decimal(1)]}
+    assert values[":hist"][0]["meta"]["tags"] == ["t"]
+    assert values[":hist"][0]["labels"] == {"srv-h"}
+
+
+def test_sessmirror_dynamo_partial_items_defaults_and_schema_gate():
+    table = _SessMirrorTable()
+    table.seed(
+        {
+            "pk": "SESSION#s1", "sk": "SESSION",
+            "session_id": "s1", "owner_sub": "user-a",
+        }
+    )
+    table.seed(
+        {
+            "pk": "SESSION#s2", "sk": "SESSION",
+            "session_id": "s2", "owner_sub": "user-a",
+            "agent_state": "not-a-dict", "history": "not-a-list",
+            "version": Decimal(0),
+        }
+    )
+    table.seed(
+        {
+            "pk": "SESSION#s3", "sk": "SESSION",
+            "session_id": "s3", "owner_sub": "user-a",
+            "agent_state": {
+                "product_id": "fone-xyz",
+                "score": Decimal("1.5"),
+                "extra": Decimal(2),
+                "flag": True,
+                "nested": {"d": Decimal("0.25")},
+            },
+            "history": [{"role": "user", "content": "hi", "n": Decimal(3)}],
+            "version": Decimal(4),
+            "created_at": "2026-12-14T00:00:00+00:00",
+            "updated_at": "2026-12-14T00:01:00+00:00",
+        }
+    )
+    table.seed(
+        {
+            "pk": "SESSION#arg-id", "sk": "SESSION",
+            "session_id": "stored-id",
+        }
+    )
+    table.seed({"pk": "SESSION#s5", "sk": "SESSION", "owner_sub": "user-a"})
+    table.seed(
+        {
+            "pk": "SESSION#s6", "sk": "SESSION",
+            "schema_version": Decimal(1),
+            "session_id": "s6", "owner_sub": "user-a",
+        }
+    )
+    table.seed(
+        {
+            "pk": "SESSION#s7", "sk": "SESSION",
+            "schema_version": Decimal(2),
+            "session_id": "s7", "owner_sub": "user-a",
+        }
+    )
+    store = _SessMirrorDynamoStore(table)
+    first = store.get("s1")
+    assert first.agent_state == _SESSMIRROR_TRIO
+    assert first.history == []
+    assert first.version == 0 and type(first.version) is int
+    assert first.created_at == "" and first.updated_at == ""
+    assert table.get_calls[0] == {
+        "Key": {"pk": "SESSION#s1", "sk": "SESSION"},
+        "ConsistentRead": True,
+    }
+    second = store.get("s2")
+    assert second.agent_state == _SESSMIRROR_TRIO
+    assert second.history == []
+    assert second.version == 0
+    third = store.get("s3")
+    assert third.agent_state == {
+        "product_id": "fone-xyz",
+        "locked_store": None,
+        "coupon_code": None,
+        "score": 1.5,
+        "extra": 2.0,
+        "flag": True,
+        "nested": {"d": 0.25},
+    }
+    assert type(third.agent_state["score"]) is float
+    assert third.agent_state["flag"] is True
+    assert third.history == [{"role": "user", "content": "hi", "n": 3.0}]
+    assert third.version == 4 and type(third.version) is int
+    assert third.created_at == "2026-12-14T00:00:00+00:00"
+    assert third.updated_at == "2026-12-14T00:01:00+00:00"
+    mismatched = store.get("arg-id")
+    assert mismatched.session_id == "stored-id"
+    assert mismatched.owner_sub == ""
+    assert store.get("s5").session_id == "s5"
+    assert store.get("s6").session_id == "s6"
+    with pytest.raises(ValueError) as excinfo:
+        store.get("s7")
+    assert str(excinfo.value) == "unsupported session schema_version"
+
+
+@pytest.mark.parametrize("response", [None, [], "raw", 7, {}, {"Item": None}])
+def test_sessmirror_dynamo_get_non_item_responses_are_none(response):
+    table = _SessMirrorTable()
+    table.get_responses.append(response)
+    store = _SessMirrorDynamoStore(table)
+    assert store.get("some-sess") is None
+    assert table.get_calls == [
+        {
+            "Key": {"pk": "SESSION#some-sess", "sk": "SESSION"},
+            "ConsistentRead": True,
+        }
+    ]
+
+
+def test_sessmirror_item_helpers_direct_defaults_and_conversions():
+    assert _sessmirror_state_from({}) == _SESSMIRROR_TRIO
+    for raw in (None, "text", 42, 1.5, True, ["x"]):
+        assert _sessmirror_state_from({"agent_state": raw}) == _SESSMIRROR_TRIO
+    partial = _sessmirror_state_from(
+        {"agent_state": {"product_id": "fone-xyz"}}
+    )
+    assert partial == {
+        "product_id": "fone-xyz",
+        "locked_store": None,
+        "coupon_code": None,
+    }
+    rich = _sessmirror_state_from(
+        {
+            "agent_state": {
+                "product_id": "p",
+                "score": Decimal("1.5"),
+                "count": Decimal(3),
+                "flag": False,
+                "nested": {"d": Decimal("0.25"), "keep": "yes"},
+            }
+        }
+    )
+    assert rich == {
+        "product_id": "p",
+        "locked_store": None,
+        "coupon_code": None,
+        "score": 1.5,
+        "count": 3.0,
+        "flag": False,
+        "nested": {"d": 0.25, "keep": "yes"},
+    }
+    assert type(rich["count"]) is float
+    assert rich["flag"] is False
+    assert _sessmirror_history_from({}) == []
+    for raw in (None, "text", 42, {}, True):
+        assert _sessmirror_history_from({"history": raw}) == []
+    assert _sessmirror_history_from({"history": []}) == []
+    converted = _sessmirror_history_from(
+        {
+            "history": [
+                {"role": "user", "n": Decimal(3), "ok": True,
+                 "nested": [Decimal("0.5")]}
+            ]
+        }
+    )
+    assert converted == [
+        {"role": "user", "n": 3.0, "ok": True, "nested": [0.5]}
+    ]
+    assert type(converted[0]["n"]) is float
+    assert _sessmirror_version_from({}) == 0
+    assert _sessmirror_version_from({"version": None}) == 0
+    assert _sessmirror_version_from({"version": Decimal(0)}) == 0
+    versioned = _sessmirror_version_from({"version": Decimal(4)})
+    assert versioned == 4 and type(versioned) is int
+    assert _sessmirror_version_from({"version": 7}) == 7
+
+
+def test_sessmirror_session_from_item_full_sentinels_and_fallbacks():
+    item = {
+        "schema_version": Decimal(1),
+        "owner_sub": "OWNER-SENTINEL",
+        "session_id": "STORED-SID",
+        "agent_state": {"product_id": "fone-xyz", "extra": Decimal(2)},
+        "history": [{"role": "user", "content": "hi"}],
+        "version": Decimal(9),
+        "created_at": "CREATED-SENTINEL",
+        "updated_at": "UPDATED-SENTINEL",
+    }
+    record = _sessmirror_from_item(item, "arg-sid")
+    assert record.owner_sub == "OWNER-SENTINEL"
+    assert record.session_id == "STORED-SID"
+    assert record.agent_state == {
+        "product_id": "fone-xyz",
+        "locked_store": None,
+        "coupon_code": None,
+        "extra": 2.0,
+    }
+    assert record.history == [{"role": "user", "content": "hi"}]
+    assert record.version == 9 and type(record.version) is int
+    assert record.created_at == "CREATED-SENTINEL"
+    assert record.updated_at == "UPDATED-SENTINEL"
+    assert record.lock is not None
+    assert record.lock.acquire(blocking=False) is True
+    record.lock.release()
+    again = _sessmirror_from_item(item, "arg-sid")
+    assert again.lock is not record.lock
+    minimal = _sessmirror_from_item({}, "arg-only")
+    assert minimal.owner_sub == ""
+    assert minimal.session_id == "arg-only"
+    assert minimal.agent_state == _SESSMIRROR_TRIO
+    assert minimal.history == []
+    assert minimal.version == 0
+    assert minimal.created_at == "" and minimal.updated_at == ""
+    falsy = _sessmirror_from_item(
+        {"owner_sub": None, "session_id": "", "created_at": None,
+         "updated_at": ""},
+        "fallback-sid",
+    )
+    assert falsy.owner_sub == ""
+    assert falsy.session_id == "fallback-sid"
+    assert falsy.created_at == "" and falsy.updated_at == ""
+    with pytest.raises(ValueError) as excinfo:
+        _sessmirror_from_item({"schema_version": Decimal(2)}, "s2")
+    assert str(excinfo.value) == "unsupported session schema_version"
+
+
+def test_sessmirror_dynamo_size_guard_exact_boundary_zero_writes():
+    assert _SESSMIRROR_GUARD == 350_000
+    table = _SessMirrorTable()
+    store = _SessMirrorDynamoStore(table)
+    record = store.create("user-a")
+    base = _sessmirror_serialized_len(
+        record.agent_state, [{"role": "user", "content": ""}]
+    )
+    record.history = [{"role": "user", "content": "x" * (350_000 - base)}]
+    assert _sessmirror_serialized_len(
+        record.agent_state, record.history
+    ) == 350_000
+    assert store.save(record).version == 1
+    over = store.get(record.session_id)
+    over.history[0]["content"] += "x"
+    assert _sessmirror_serialized_len(
+        over.agent_state, over.history
+    ) == 350_001
+    writes_before = len(table.put_calls) + len(table.update_calls)
+    with pytest.raises(_SessMirrorTooLarge) as excinfo:
+        store.save(over)
+    assert str(excinfo.value) == "session item too large"
+    assert len(table.put_calls) + len(table.update_calls) == writes_before
+    stored = store.get(record.session_id)
+    assert _sessmirror_serialized_len(
+        stored.agent_state, stored.history
+    ) == 350_000
+
+
+def test_sessmirror_dynamo_unicode_clarification_and_snapshot_isolation():
+    table = _SessMirrorTable()
+    store = _SessMirrorDynamoStore(table)
+    record = store.create("user-a")
+    record.agent_state["coupon_code"] = None
+    record.history = [
+        {
+            "role": "user",
+            "content": "olá, quero comprar um fone — ação",
+            "meta": {"tags": ["br"]},
+        },
+        {
+            "role": "assistant",
+            "content": "ok",
+            "status": "clarification",
+            "clarification": None,
+        },
+    ]
+    saved = store.save(record)
+    fetched = store.get(record.session_id)
+    assert fetched.history[0]["content"] == "olá, quero comprar um fone — ação"
+    assert fetched.history[1]["status"] == "clarification"
+    assert fetched.history[1]["clarification"] is None
+    assert fetched.version == 1 and type(fetched.version) is int
+    saved.history[0]["meta"]["tags"].append("evil")
+    saved.agent_state["product_id"] = "evil"
+    again = store.get(record.session_id)
+    assert again.history[0]["meta"]["tags"] == ["br"]
+    assert again.agent_state["product_id"] is None
+    fetched.history[0]["content"] = "mutated"
+    assert store.get(record.session_id).history[0]["content"] == (
+        "olá, quero comprar um fone — ação"
+    )
+
+
+def test_sessmirror_resolve_via_injected_client_identity():
+    client_table = object()
+    resolved = _sessmirror_resolve_store(
+        None, environ={"LEDGER_BACKEND": "dynamo"}, dynamo_client=client_table
+    )
+    assert isinstance(resolved, _SessMirrorDynamoStore)
+    assert resolved._table is client_table
+
+
+def test_sessmirror_resolve_precedence_fallbacks_and_unknown(monkeypatch):
+    monkeypatch.delenv("LEDGER_BACKEND", raising=False)
+    calls = []
+    sentinel = object()
+
+    def fake_factory(env, dynamo_client, table_name):
+        calls.append((env, dynamo_client, table_name))
+        return sentinel
+
+    monkeypatch.setattr("buyer_api.main._dynamo_client_for", fake_factory)
+    injected = object()
+    assert (
+        _sessmirror_resolve_store(
+            injected, ledger=object(), environ={"LEDGER_BACKEND": "bogus"}
+        )
+        is injected
+    )
+    assert calls == []
+    memory_under_dynamo = _sessmirror_resolve_store(
+        None, ledger=object(), environ={"LEDGER_BACKEND": "dynamo"}
+    )
+    assert isinstance(memory_under_dynamo, InMemorySessionStore)
+    assert calls == []
+    for environ in ({}, {"LEDGER_BACKEND": ""}, {"LEDGER_BACKEND": "memory"}):
+        assert isinstance(
+            _sessmirror_resolve_store(None, environ=environ),
+            InMemorySessionStore,
+        )
+    assert calls == []
+    table = object()
+    shared = _sessmirror_resolve_store(
+        None, environ={"LEDGER_BACKEND": "dynamo"}, table=table
+    )
+    assert isinstance(shared, _SessMirrorDynamoStore)
+    assert shared._table is table
+    assert calls == []
+    custom_env = {
+        "LEDGER_BACKEND": "dynamo",
+        "DYNAMODB_TASK_LEDGER_TABLE": "custom-ledger",
+    }
+    fallback = _sessmirror_resolve_store(None, environ=custom_env)
+    assert isinstance(fallback, _SessMirrorDynamoStore)
+    assert fallback._table is sentinel
+    assert calls == [(custom_env, None, "custom-ledger")]
+    assert calls[0][0] is custom_env
+    calls.clear()
+    default_env = {"LEDGER_BACKEND": "dynamo"}
+    defaulted = _sessmirror_resolve_store(None, environ=default_env)
+    assert defaulted._table is sentinel
+    assert calls == [(default_env, None, "task-ledger")]
+    calls.clear()
+    client_sentinel = object()
+    via_client = _sessmirror_resolve_store(
+        None, environ={"LEDGER_BACKEND": "dynamo"}, dynamo_client=client_sentinel
+    )
+    assert isinstance(via_client, _SessMirrorDynamoStore)
+    assert via_client._table is sentinel
+    assert calls == [(default_env, client_sentinel, "task-ledger")]
+    assert calls[0][1] is client_sentinel
+    calls.clear()
+    with pytest.raises(ValueError) as excinfo:
+        _sessmirror_resolve_store(None, environ={"LEDGER_BACKEND": "postgres"})
+    assert str(excinfo.value) == (
+        "unknown LEDGER_BACKEND 'postgres': expected 'memory' or 'dynamo'"
+    )
+    assert calls == []
+
+
+def test_sessmirror_resolve_environ_wins_over_process_env(monkeypatch):
+    monkeypatch.setenv("LEDGER_BACKEND", "dynamo")
+    assert isinstance(
+        _sessmirror_resolve_store(None, environ={"LEDGER_BACKEND": "memory"}),
+        InMemorySessionStore,
+    )
+    monkeypatch.setenv("LEDGER_BACKEND", "memory")
+    client_table = object()
+    resolved = _sessmirror_resolve_store(
+        None,
+        environ={"LEDGER_BACKEND": "dynamo"},
+        dynamo_client=client_table,
+    )
+    assert isinstance(resolved, _SessMirrorDynamoStore)
+    assert resolved._table is client_table
+    monkeypatch.delenv("LEDGER_BACKEND", raising=False)
+    assert isinstance(_sessmirror_resolve_store(None), InMemorySessionStore)
+
+
+def test_sessmirror_session_unavailable_and_log_exact(caplog):
+    caplog.clear()
+    with caplog.at_level(_sessmirror_logging.WARNING, logger="buyer_api.main"):
+        assert _sessmirror_log_unavailable() is None
+    records = [r for r in caplog.records if r.name == "buyer_api.main"]
+    assert [r.getMessage() for r in records] == ["session unavailable"]
+    assert records[0].levelno == _sessmirror_logging.WARNING
+    caplog.clear()
+    with caplog.at_level(_sessmirror_logging.WARNING, logger="buyer_api.main"):
+        exc = _sessmirror_unavailable()
+    assert isinstance(exc, HTTPException)
+    assert exc.status_code == 500
+    assert exc.detail == "Session unavailable"
+    records = [r for r in caplog.records if r.name == "buyer_api.main"]
+    assert [r.getMessage() for r in records] == ["session unavailable"]
+
+
+def _sessmirror_persist_record(session_id="persist-sess"):
+    return SessionRecord(
+        owner_sub="user-a",
+        session_id=session_id,
+        agent_state={
+            "product_id": "fone-xyz",
+            "locked_store": "libre_store",
+            "coupon_code": "PRIMEIRA30",
+            "nested": {"n": [1]},
+        },
+        history=[{"role": "user", "content": "buy"}],
+        version=2,
+        created_at="CREATED",
+        updated_at="UPDATED",
+    )
+
+
+def test_sessmirror_persist_first_save_success_no_get():
+    record = _sessmirror_persist_record()
+    store = _SessMirrorDirectStore()
+    user_entry = {"role": "user", "content": "buy"}
+    assistant_entry = {"role": "assistant", "content": "ok"}
+    assert (
+        _sessmirror_persist(store, record, user_entry, assistant_entry) is None
+    )
+    assert len(store.save_args) == 1 and store.save_args[0] is record
+    assert store.get_args == []
+
+
+def test_sessmirror_persist_conflict_retry_wholesale_deepcopy_semantics():
+    record = _sessmirror_persist_record()
+    fresh = SessionRecord(
+        owner_sub="user-a",
+        session_id="persist-sess",
+        agent_state={
+            "product_id": "stale",
+            "locked_store": None,
+            "coupon_code": None,
+            "extra_fresh": 1,
+        },
+        history=[{"role": "user", "content": "earlier"}],
+        version=3,
+        created_at="CREATED",
+        updated_at="FRESH-UPDATED",
+    )
+    store = _SessMirrorDirectStore(
+        fresh=fresh, save_errors=[_SessMirrorConflict("conflict-secret")]
+    )
+    user_entry = {
+        "role": "user", "content": "buy", "meta": {"tags": ["t1"]}
+    }
+    assistant_entry = {
+        "role": "assistant", "content": "ok", "meta": {"tags": ["t2"]}
+    }
+    _sessmirror_persist(store, record, user_entry, assistant_entry)
+    assert store.get_args == ["persist-sess"]
+    assert len(store.save_args) == 2
+    assert store.save_args[0] is record
+    assert store.save_args[1] is fresh
+    assert fresh.agent_state == record.agent_state
+    assert "extra_fresh" not in fresh.agent_state
+    assert fresh.agent_state is not record.agent_state
+    assert fresh.history == [
+        {"role": "user", "content": "earlier"},
+        {"role": "user", "content": "buy", "meta": {"tags": ["t1"]}},
+        {"role": "assistant", "content": "ok", "meta": {"tags": ["t2"]}},
+    ]
+    assert fresh.history[1] is not user_entry
+    assert fresh.history[2] is not assistant_entry
+    record.agent_state["nested"]["n"].append(99)
+    user_entry["meta"]["tags"].append("evil")
+    assistant_entry["meta"]["tags"].append("evil")
+    assert fresh.agent_state["nested"]["n"] == [1]
+    assert fresh.history[1]["meta"]["tags"] == ["t1"]
+    assert fresh.history[2]["meta"]["tags"] == ["t2"]
+
+
+@pytest.mark.parametrize(
+    "first_error",
+    [
+        RuntimeError("first-secret"),
+        _SessMirrorTooLarge("big-secret"),
+        ValueError("bad-secret"),
+    ],
+)
+def test_sessmirror_persist_first_nonconflict_maps_500_no_retry(first_error):
+    record = _sessmirror_persist_record()
+    store = _SessMirrorDirectStore(save_errors=[first_error])
+    with pytest.raises(HTTPException) as excinfo:
+        _sessmirror_persist(
+            store, record, {"role": "user"}, {"role": "assistant"}
+        )
+    assert excinfo.value.status_code == 500
+    assert excinfo.value.detail == "Session unavailable"
+    assert str(first_error) not in excinfo.value.detail
+    assert len(store.save_args) == 1
+    assert store.get_args == []
+
+
+def test_sessmirror_persist_retry_get_fault_and_missing_map_500():
+    record = _sessmirror_persist_record()
+    raising = _SessMirrorDirectStore(
+        save_errors=[_SessMirrorConflict("conflict")],
+        get_error=ValueError("schema-secret"),
+    )
+    with pytest.raises(HTTPException) as excinfo:
+        _sessmirror_persist(
+            raising, record, {"role": "user"}, {"role": "assistant"}
+        )
+    assert excinfo.value.status_code == 500
+    assert excinfo.value.detail == "Session unavailable"
+    assert "schema-secret" not in excinfo.value.detail
+    assert raising.get_args == ["persist-sess"]
+    assert len(raising.save_args) == 1
+    missing = _SessMirrorDirectStore(
+        fresh=None, save_errors=[_SessMirrorConflict("conflict")]
+    )
+    with pytest.raises(HTTPException) as missing_info:
+        _sessmirror_persist(
+            missing, record, {"role": "user"}, {"role": "assistant"}
+        )
+    assert missing_info.value.status_code == 500
+    assert missing_info.value.detail == "Session unavailable"
+    assert missing.get_args == ["persist-sess"]
+    assert len(missing.save_args) == 1
+
+
+@pytest.mark.parametrize(
+    "second_error",
+    [
+        _SessMirrorConflict("again-secret"),
+        _SessMirrorTooLarge("retry-big-secret"),
+        RuntimeError("retry-boom-secret"),
+    ],
+)
+def test_sessmirror_persist_second_save_fault_maps_500(second_error):
+    record = _sessmirror_persist_record()
+    fresh = SessionRecord(
+        owner_sub="user-a", session_id="persist-sess", version=3
+    )
+    store = _SessMirrorDirectStore(
+        fresh=fresh,
+        save_errors=[_SessMirrorConflict("conflict"), second_error],
+    )
+    with pytest.raises(HTTPException) as excinfo:
+        _sessmirror_persist(
+            store, record, {"role": "user"}, {"role": "assistant"}
+        )
+    assert excinfo.value.status_code == 500
+    assert excinfo.value.detail == "Session unavailable"
+    assert str(second_error) not in excinfo.value.detail
+    assert len(store.save_args) == 2
+    assert store.save_args[1] is fresh
+
+
+def test_sessmirror_http_conflict_once_persists_trio_and_history():
+    inner = InMemorySessionStore()
+    store = _SessMirrorScriptedStore(
+        inner, [_SessMirrorConflict("conflict-secret")]
+    )
+    runner = ChatMirrorRunner()
+    runner.during_turn = lambda request: request.agent_state.update(
+        {"product_id": "fone-xyz", "locked_store": "libre_store"}
+    )
+    client = _sessmirror_http_client(store, runner)
+    response = client.post(
+        "/chat", json={"message": "buy"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 200, response.text
+    assert store.save_calls == 2
+    record = inner.get(response.json()["session_id"])
+    assert record.agent_state["product_id"] == "fone-xyz"
+    assert record.agent_state["locked_store"] == "libre_store"
+    assert [entry["role"] for entry in record.history] == ["user", "assistant"]
+    assert record.history[0] == {"role": "user", "content": "buy"}
+    assert record.history[1]["content"] == "ok"
+
+
+def test_sessmirror_http_double_conflict_generic_500_no_leak():
+    inner = InMemorySessionStore()
+    store = _SessMirrorScriptedStore(
+        inner,
+        [
+            _SessMirrorConflict("conflict-secret"),
+            _SessMirrorConflict("again-secret"),
+        ],
+    )
+    client = _sessmirror_http_client(store, ChatMirrorRunner())
+    response = client.post(
+        "/chat", json={"message": "buy"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Session unavailable"}
+    assert "conflict-secret" not in response.text
+    assert "again-secret" not in response.text
+    assert store.save_calls == 2
+
+
+def test_sessmirror_http_nonconflict_first_save_500_no_retry():
+    inner = InMemorySessionStore()
+    store = _SessMirrorScriptedStore(
+        inner, [_SessMirrorTooLarge("toolarge-secret")]
+    )
+    client = _sessmirror_http_client(store, ChatMirrorRunner())
+    response = client.post(
+        "/chat", json={"message": "buy"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Session unavailable"}
+    assert "toolarge-secret" not in response.text
+    assert store.save_calls == 1
+
+
+def test_sessmirror_http_missing_fresh_on_retry_500():
+    inner = InMemorySessionStore()
+    store = _SessMirrorScriptedStore(
+        inner,
+        [_SessMirrorConflict("conflict-secret")],
+        fresh_missing=True,
+    )
+    client = _sessmirror_http_client(store, ChatMirrorRunner())
+    response = client.post(
+        "/chat", json={"message": "buy"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Session unavailable"}
+    assert "conflict-secret" not in response.text
+    assert store.save_calls == 1
+    assert len(store.get_args) == 1
+    assert isinstance(store.get_args[0], str) and store.get_args[0]
+
+
+def test_sessmirror_http_schema_unsupported_500_no_runner():
+    table = _SessMirrorTable()
+    table.seed(
+        {
+            "pk": "SESSION#fixed-sess", "sk": "SESSION",
+            "schema_version": Decimal(2),
+            "session_id": "fixed-sess", "owner_sub": "user-a",
+        }
+    )
+    runner = ChatMirrorRunner()
+    client = _sessmirror_http_client(_SessMirrorDynamoStore(table), runner)
+    response = client.post(
+        "/chat",
+        json={"session_id": "fixed-sess", "message": "hi"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Session unavailable"}
+    assert "unsupported" not in response.text
+    assert runner.requests == []
+
+
+def test_sessmirror_http_dynamo_too_large_500_zero_session_updates():
+    table = _SessMirrorTable()
+    runner = ChatMirrorRunner()
+
+    def blow_up(request):
+        request.agent_state["blob"] = "x" * 400_000
+
+    runner.during_turn = blow_up
+    client = _sessmirror_http_client(_SessMirrorDynamoStore(table), runner)
+    response = client.post(
+        "/chat", json={"message": "buy"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Session unavailable"}
+    assert table.update_calls == []
+    assert len(table.put_calls) == 1
+
+
+class _SessMirrorCombinedTable(_LedgerCompFake):
+    """Ledger fake + SESSION put/update + TRACE put/scan on one table."""
+
+    def __init__(self):
+        super().__init__(name="task-ledger")
+        self.session_put_calls = []
+        self.trace_put_calls = []
+        self._sess_put_errors = []
+
+    def fail_session_put(self, error):
+        self._sess_put_errors.append(error)
+
+    def put_item(self, **kwargs):
+        item = kwargs["Item"]
+        if item.get("sk") == "SESSION":
+            with self._lock:
+                self.session_put_calls.append(copy.deepcopy(kwargs))
+                assert (
+                    kwargs.get("ConditionExpression")
+                    == "attribute_not_exists(pk)"
+                )
+                if self._sess_put_errors:
+                    raise self._sess_put_errors.pop(0)
+                key = (self.name, item["pk"], item["sk"])
+                if key in self._items:
+                    raise _sessmirror_conditional("PutItem")
+                self._items[key] = copy.deepcopy(item)
+                return {}
+        with self._lock:
+            self.trace_put_calls.append(copy.deepcopy(kwargs))
+            self._items[(self.name, item["pk"], item["sk"])] = copy.deepcopy(
+                item
+            )
+            return {}
+
+    def update_item(self, **kwargs):
+        if kwargs.get("UpdateExpression") == _SESSMIRROR_UPDATE:
+            with self._lock:
+                assert kwargs.get("ConditionExpression") == "version = :oldv"
+                values = kwargs["ExpressionAttributeValues"]
+                key = (
+                    self.name,
+                    kwargs["Key"]["pk"],
+                    kwargs["Key"]["sk"],
+                )
+                item = self._items.get(key)
+                if item is None or item.get("version") != values[":oldv"]:
+                    raise _sessmirror_conditional()
+                item["agent_state"] = copy.deepcopy(values[":as"])
+                item["history"] = copy.deepcopy(values[":hist"])
+                item["version"] = values[":newv"]
+                item["updated_at"] = values[":ts"]
+                return {"Attributes": copy.deepcopy(item)}
+        return super().update_item(**kwargs)
+
+    def scan(self, **kwargs):
+        return {"Items": []}
+
+
+def test_sessmirror_create_app_dynamo_env_reuses_shared_table_once(monkeypatch):
+    import boto3
+
+    monkeypatch.setenv("LEDGER_BACKEND", "dynamo")
+    monkeypatch.delenv("DYNAMODB_TASK_LEDGER_TABLE", raising=False)
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    monkeypatch.delenv("DYNAMODB_ENDPOINT_URL", raising=False)
+    combined = _SessMirrorCombinedTable()
+    resource_calls = []
+    table_calls = []
+
+    class _Resource:
+        def Table(self, name):
+            table_calls.append(name)
+            return combined
+
+    def fake_resource(*args, **kwargs):
+        resource_calls.append((args, kwargs))
+        return _Resource()
+
+    monkeypatch.setattr(boto3, "resource", fake_resource)
+    app = buyer_create_app(
+        verify_fn=chatmirror_verify,
+        settings_store=InMemorySettingsStore(),
+        turn_runner=ChatMirrorRunner(),
+    )
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.post(
+        "/chat", json={"message": "hi"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert response.status_code == 200, response.text
+    assert table_calls == ["task-ledger"]
+    assert resource_calls == [
+        (("dynamodb",), {"region_name": None, "endpoint_url": None})
+    ]
+    session_items = [
+        item for (_n, _pk, sk), item in combined._items.items()
+        if sk == "SESSION"
+    ]
+    ledger_items = [
+        item for (_n, _pk, sk), item in combined._items.items()
+        if sk == "LEDGER"
+    ]
+    trace_items = [
+        item for (_n, _pk, sk), item in combined._items.items()
+        if sk == "TRACE"
+    ]
+    assert len(session_items) == 1
+    assert session_items[0]["pk"] == (
+        f"SESSION#{response.json()['session_id']}"
+    )
+    assert len(ledger_items) == 1
+    assert len(trace_items) == 1
+    assert len(combined.session_put_calls) == 1
+    continued = client.post(
+        "/chat",
+        json={"session_id": response.json()["session_id"], "message": "again"},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert continued.status_code == 200, continued.text
+    assert continued.json()["session_id"] == response.json()["session_id"]
+    assert table_calls == ["task-ledger"]
+    assert len(resource_calls) == 1

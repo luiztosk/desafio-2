@@ -497,9 +497,10 @@ def test_chat_foreign_session_403_generic_no_reveal_no_side_effects():
     assert stack.session_store.create_calls == creates
     assert stack.settings_store.get("user-a") == before_settings
     assert stack.settings_store.get("user-b") is None
-    assert record.history == before_history
-    assert record.agent_state == before_state
-    assert record.owner_sub == "user-a"
+    stored = stack.session_store.get(session_id)
+    assert stored.history == before_history
+    assert stored.agent_state == before_state
+    assert stored.owner_sub == "user-a"
 
 
 def test_chat_unknown_session_404_generic_no_side_effects():
@@ -572,7 +573,7 @@ def test_chat_continues_owned_session_agent_state_and_history_persist():
     assert first.status_code == 200, first.text
     session_id = first.json()["session_id"]
     record = stack.session_store.get(session_id)
-    assert stack.runner.requests[0].agent_state is record.agent_state
+    assert stack.runner.requests[0].agent_state == record.agent_state
 
     stack.runner.outcome = TurnOutcome(
         text="second",
@@ -590,7 +591,8 @@ def test_chat_continues_owned_session_agent_state_and_history_persist():
         {"store": "mara_stores", "product_id": "fone-xyz", "coupon_code": None}
     ]
     request2 = stack.runner.requests[1]
-    assert request2.agent_state is record.agent_state
+    record = stack.session_store.get(session_id)
+    assert request2.agent_state == record.agent_state
     assert request2.agent_state["product_id"] == "fone-xyz"
     assert request2.agent_state["locked_store"] == "libre_store"
     assert [entry["role"] for entry in record.history] == [
@@ -661,7 +663,8 @@ def test_create_app_requires_turn_runner():
 def test_main_and_turn_runner_import_without_strands():
     code = (
         "import sys, buyer_api.main, buyer_api.stores, buyer_api.turn_runner;"
-        "assert 'strands' not in sys.modules, 'strands leaked'"
+        "assert 'strands' not in sys.modules, 'strands leaked';"
+        "assert 'boto3' not in sys.modules, 'boto3 leaked'"
     )
     completed = subprocess.run(
         [sys.executable, "-c", code],

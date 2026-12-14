@@ -2177,15 +2177,23 @@ def chat_012_history_and_lock_gone(buyer_ctx):
     assert entry_state["product_id"] is None
     assert entry_state["coupon_code"] is None
     assert set(entry_state) == _LOCK_KEYS
-    # ... and the history seen at runner entry carries only this turn's user
-    # message (the backend appends it before the runner), never session 1's.
+    # ... and the stored history at runner entry carries nothing from
+    # session 1. Under S0a snapshot semantics the handler's pre-runner
+    # user append lives only on its snapshot copy until save, so a fresh
+    # get at entry returns the stored pre-append history ([] for a new
+    # session); the turn's user entry is pinned post-turn on record2.
     entry_history = buyer_ctx.chat_runner.entry_histories[-1]
-    assert entry_history == [{"role": "user", "content": "hello new session"}]
+    assert entry_history == []
     assert all(
         entry.get("content") != "buy fone-xyz from libre_store"
         for entry in entry_history
     )
     record2 = buyer_ctx.chat_session_store.get(buyer_ctx.chat_b_session_id)
+    assert record2.history[0] == {"role": "user", "content": "hello new session"}
+    assert all(
+        entry.get("content") != "buy fone-xyz from libre_store"
+        for entry in record2.history
+    )
     assert record2.agent_state == {
         "product_id": None,
         "locked_store": None,

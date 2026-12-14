@@ -46,6 +46,7 @@ SETTLE_SUCCESS_EXPRESSION = (
 )
 SETTLE_FAILURE_EXPRESSION = "SET reserved_usdc = reserved_usdc - :amt, remaining_usdc = remaining_usdc + :amt REMOVE reservations.#tid"
 SETTLE_CONDITION = "attribute_exists(reservations.#tid) AND reservations.#tid = :amt"
+SESSION_UPDATE_EXPRESSION = "SET agent_state = :as, history = :hist, version = :newv, updated_at = :ts"
 
 
 def conditional_failure():
@@ -81,6 +82,7 @@ class FakeDynamoTable:
         self._items = {}
         self.get_calls = []
         self.update_calls = []
+        self.put_calls = []
         self._injected_errors = []
         self.on_injected_failure = None
 
@@ -113,10 +115,36 @@ class FakeDynamoTable:
                 return {}
             return {"Item": copy.deepcopy(item)}
 
+    def put_item(self, **kwargs):
+        with self._lock:
+            self.put_calls.append(copy.deepcopy(kwargs))
+            assert "TableName" not in kwargs
+            assert kwargs.get("ConditionExpression") == "attribute_not_exists(pk)"
+            item = kwargs["Item"]
+            key = (self.name, item["pk"], item["sk"])
+            if key in self._items:
+                raise conditional_failure()
+            self._items[key] = copy.deepcopy(item)
+            return {}
+
+    def _apply_session_update(self, kwargs):
+        assert kwargs.get("ConditionExpression") == "version = :oldv"
+        values = kwargs["ExpressionAttributeValues"]
+        item = self._items.get(self._store_key(kwargs))
+        if item is None or item.get("version") != values[":oldv"]:
+            raise conditional_failure()
+        item["agent_state"] = copy.deepcopy(values[":as"])
+        item["history"] = copy.deepcopy(values[":hist"])
+        item["version"] = values[":newv"]
+        item["updated_at"] = values[":ts"]
+        return item
+
     def update_item(self, **kwargs):
         with self._lock:
             self.update_calls.append(copy.deepcopy(kwargs))
             assert "TableName" not in kwargs
+            if kwargs.get("UpdateExpression") == SESSION_UPDATE_EXPRESSION:
+                return {"Attributes": copy.deepcopy(self._apply_session_update(kwargs))}
             for value in kwargs.get("ExpressionAttributeValues", {}).values():
                 if isinstance(value, dict):
                     assert value == {}
@@ -598,7 +626,6 @@ def test_h_main_imports_without_aws_surface():
         "import sys, buyer_api.main;"
         "assert 'strands' not in sys.modules, 'strands leaked';"
         "assert 'boto3' not in sys.modules, 'boto3 leaked';"
-        "assert 'botocore' not in sys.modules, 'botocore leaked';"
         "assert 'shared_python.dynamo_ledger' not in sys.modules, 'dynamo_ledger leaked'"
     )
     completed = subprocess.run(
@@ -623,7 +650,6 @@ def test_h_default_create_app_composition_imports_no_aws_surface():
         "app = create_app(verify_fn=lambda t: {'sub': 'u', 'token_use': 'id'}, turn_runner=Runner())\n"
         "assert app is not None\n"
         "assert 'boto3' not in sys.modules, 'boto3 leaked'\n"
-        "assert 'botocore' not in sys.modules, 'botocore leaked'\n"
         "assert 'shared_python.dynamo_ledger' not in sys.modules, 'dynamo_ledger leaked'\n"
     )
     completed = subprocess.run(
