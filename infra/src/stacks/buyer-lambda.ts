@@ -104,11 +104,11 @@ export class BuyerLambdaStack extends Stack {
     // CreateFunction rejects them (live CREATE_FAILED, 2026-12-13).
 
     // CORS preflight: deployed API lacked Access-Control-Allow-Origin on
-    // OPTIONS; restrict to the exact web origins (no wildcard).
+    // OPTIONS; restrict to the exact HTTPS web origin only (no wildcard,
+    // no plain-HTTP website origin).
     this.httpApi = new apigwv2.HttpApi(this, 'HttpApi', {
       corsPreflight: {
         allowOrigins: [
-          'http://desafio2-web-826373215570.s3-website-us-east-1.amazonaws.com',
           'https://desafio2-web-826373215570.s3.amazonaws.com',
         ],
         allowMethods: [
