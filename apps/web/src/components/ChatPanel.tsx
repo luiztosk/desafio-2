@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
-import type { ChatResponse } from "../types";
+import type { ChatResponse, SessionDetailView, TurnStatus } from "../types";
 import TurnOutcomeView from "./TurnOutcomeView";
 
 export interface LocalTurn {
@@ -27,6 +27,12 @@ export interface LocalConversation {
   sessionId: string | null;
   status: "open" | "closed";
   turns: LocalTurn[];
+  /**
+   * Server-stub hydration flag (Plan 69 §D-E): false means the detail
+   * transcript has not been loaded yet; absent/true means hydrated
+   * (locally created conversations never need a detail fetch).
+   */
+  hydrated?: boolean;
 }
 
 export function newId(): string {
@@ -44,6 +50,66 @@ export function createConversation(): LocalConversation {
     status: "open",
     turns: [],
   };
+}
+
+const TURN_STATUSES: ReadonlySet<string> = new Set([
+  "completed",
+  "clarification",
+  "cancelled",
+]);
+
+/**
+ * Project a stored session detail into local turns (Plan 69 §D-E).
+ * Sequential user->assistant pairing: an assistant entry closes the
+ * latest unpaired user entry (consecutive users collapse to the latest
+ * pending one); orphan assistant entries with no pending user are
+ * skipped; a trailing unpaired user becomes a response-null turn.
+ * Pre-enrichment entries restore with defaults (empty task_id/commits/
+ * blocked, "completed" status for unknown ones). No createdAt exists
+ * in stored history, so restored turns omit the timestamp.
+ */
+export function projectHistory(detail: SessionDetailView): LocalTurn[] {
+  const turns: LocalTurn[] = [];
+  let pendingUser: string | null = null;
+  for (const entry of detail.history ?? []) {
+    if (entry.role === "user") {
+      pendingUser = entry.content ?? "";
+      continue;
+    }
+    if (entry.role !== "assistant" || pendingUser === null) {
+      continue;
+    }
+    const status: TurnStatus =
+      typeof entry.status === "string" && TURN_STATUSES.has(entry.status)
+        ? (entry.status as TurnStatus)
+        : "completed";
+    turns.push({
+      id: newId(),
+      userMessage: pendingUser,
+      failed: false,
+      response: {
+        task_id: entry.task_id ?? "",
+        session_id: detail.session_id,
+        status,
+        outcome: {
+          text: entry.content ?? null,
+          clarification: entry.clarification ?? null,
+          commits: entry.commits ?? [],
+          blocked: entry.blocked ?? [],
+        },
+      },
+    });
+    pendingUser = null;
+  }
+  if (pendingUser !== null) {
+    turns.push({
+      id: newId(),
+      userMessage: pendingUser,
+      response: null,
+      failed: false,
+    });
+  }
+  return turns;
 }
 
 interface ChatPanelProps {
@@ -296,9 +362,7 @@ export default function ChatPanel(props: ChatPanelProps) {
               </li>
             ))}
           </ul>
-          <p className="conversation-note">
-            As conversas ficam apenas nesta página e somem ao recarregar.
-          </p>
+          <p className="conversation-note">Suas conversas são salvas na sua conta e voltam quando você entrar novamente.</p>
         </nav>
 
         <div className="chat-main">

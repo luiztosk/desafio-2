@@ -10,7 +10,13 @@ import {
   it,
   vi,
 } from "vitest";
-import { ApiError, loadAdminTraces } from "./apiClient";
+import {
+  ApiError,
+  loadAdminTraces,
+  loadOwnTraces,
+  loadSession,
+  loadSessions,
+} from "./apiClient";
 
 const originalFetch = globalThis.fetch;
 
@@ -86,5 +92,56 @@ describe("loadAdminTraces (Plan 64 §D3)", () => {
     const apiError = caught as ApiError;
     expect(apiError.status).toBe(422);
     expect(apiError.fields).toEqual(["user_id", "limit"]);
+  });
+});
+
+describe("session reads + own traces (Plan 69 §D-A/§D-D)", () => {
+  function captureFetch(payload: unknown) {
+    const state = { url: "", init: undefined as RequestInit | undefined };
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        state.url = String(input);
+        state.init = init;
+        return jsonResponse(payload, 200);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return state;
+  }
+
+  it("loadSessions GETs /sessions with bearer and no query", async () => {
+    const payload = { sessions: [], count: 0, limit: 100 };
+    const state = captureFetch(payload);
+    await expect(loadSessions("tok-123")).resolves.toEqual(payload);
+    expect(state.url).toBe("/buyer-api/sessions");
+    expect(state.init?.method).toBe("GET");
+    const headers = state.init?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer tok-123");
+  });
+
+  it("loadSession percent-encodes the session id segment", async () => {
+    const payload = {
+      session_id: "a/b c",
+      title: "t",
+      created_at: "2026-12-14T09:00:00+00:00",
+      updated_at: "2026-12-14T10:00:00+00:00",
+      agent_state: {},
+      history: [],
+    };
+    const state = captureFetch(payload);
+    await expect(loadSession("tok-123", "a/b c")).resolves.toEqual(payload);
+    expect(state.url).toBe("/buyer-api/sessions/a%2Fb%20c");
+    expect(state.init?.method).toBe("GET");
+  });
+
+  it("loadOwnTraces GETs /traces with no query string", async () => {
+    const payload = { traces: [], count: 0, limit: 20, user_id: "user-1" };
+    const state = captureFetch(payload);
+    await expect(loadOwnTraces("tok-123")).resolves.toEqual(payload);
+    expect(state.url).toBe("/buyer-api/traces");
+    expect(state.url).not.toContain("?");
+    expect(state.init?.method).toBe("GET");
+    const headers = state.init?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer tok-123");
   });
 });

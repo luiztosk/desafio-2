@@ -102,3 +102,43 @@ export interface AdminTracesResponse {
   limit: number;
   user_id: string | null;
 }
+
+/** One session summary from GET /sessions (Plan 69 §D-A). */
+export interface SessionSummaryView {
+  session_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** GET /sessions response body (Plan 69 §D-A). */
+export interface SessionsResponse {
+  sessions: SessionSummaryView[];
+  count: number;
+  limit: number;
+}
+
+/**
+ * One stored history entry from GET /sessions/{id} (Plan 69 §D-A/§D-C).
+ * All fields beyond role are optional: pre-enrichment entries carry no
+ * task_id/commits/blocked and must restore with defaults.
+ */
+export interface HistoryEntryView {
+  role: string;
+  content?: string | null;
+  status?: string | null;
+  clarification?: string | null;
+  task_id?: string | null;
+  commits?: OrderCommitView[];
+  blocked?: BlockedEntry[];
+}
+
+/** GET /sessions/{session_id} response body (Plan 69 §D-A). */
+export interface SessionDetailView {
+  session_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  agent_state: Record<string, unknown>;
+  history: HistoryEntryView[];
+}

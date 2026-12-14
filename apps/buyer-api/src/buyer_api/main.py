@@ -50,6 +50,7 @@ from .invites import (
     log_invite_attempt,
 )
 from .stores import (
+    SESSION_LIST_LIMIT,
     AccountSettings,
     DynamoSessionStore,
     DynamoSettingsStore,
@@ -257,6 +258,37 @@ def _settings_payload(settings: AccountSettings) -> dict[str, Any]:
         "shipping_method": settings.shipping_method,
         "customer_profile": dict(settings.customer_profile),
         "per_turn_spending_usdc": float(settings.per_turn_spending_usdc),
+    }
+
+
+def _session_title(history: list) -> str:
+    """Read-side title (Plan 69 §D-A): first user string content, flattened.
+
+    Whitespace collapses via ``" ".join(content.split())``; empty or
+    missing falls back to ``"Nova conversa"``; longer than 80 chars is
+    cut to ``flattened[:79].rstrip() + "…"``. Derived, never stored.
+    """
+    for entry in history or []:
+        if not isinstance(entry, dict) or entry.get("role") != "user":
+            continue
+        content = entry.get("content")
+        if not isinstance(content, str):
+            continue
+        flattened = " ".join(content.split())
+        if not flattened:
+            return "Nova conversa"
+        if len(flattened) > 80:
+            return flattened[:79].rstrip() + "…"
+        return flattened
+    return "Nova conversa"
+
+
+def _session_summary(record: SessionRecord) -> dict[str, Any]:
+    return {
+        "session_id": record.session_id,
+        "title": _session_title(record.history),
+        "created_at": record.created_at,
+        "updated_at": record.updated_at,
     }
 
 
@@ -599,6 +631,10 @@ def create_app(
                     _log_session_unavailable()
                 raise
             _release_unsettled(resolved_ledger, task_id, outcome.unsettled)
+            # Plan 69 §D-C: compute the outcome payloads once; the TRACE
+            # record and the assistant history entry share them verbatim.
+            commits_payload = [_commit_payload(c) for c in outcome.commits]
+            blocked_payload = list(outcome.blocked)
             # Plan 59 §D-B: metadata-only trace at finalize. Recording
             # failure must never break /chat (off the critical path).
             try:
@@ -611,8 +647,8 @@ def create_app(
                     "cap_usdc": cap_usdc,
                     "spend_total_usdc": cap_usdc
                     - float(resolved_ledger.remaining(task_id)),
-                    "commits": [_commit_payload(c) for c in outcome.commits],
-                    "blocked": list(outcome.blocked),
+                    "commits": commits_payload,
+                    "blocked": blocked_payload,
                 }
                 resolved_traces.record(trace)
             except Exception:  # noqa: BLE001  (swallow; generic log only)
@@ -622,6 +658,9 @@ def create_app(
                 "content": outcome.text,
                 "status": outcome.status,
                 "clarification": outcome.clarification,
+                "task_id": task_id,
+                "commits": commits_payload,
+                "blocked": blocked_payload,
             }
             record.history.append(assistant_entry)
             _persist_session(
@@ -710,6 +749,71 @@ def create_app(
             "count": len(traces),
             "limit": limit,
             "user_id": user_id,
+        }
+
+    @app.get("/sessions")
+    def list_sessions(
+        claims: dict[str, Any] = auth_dependency,
+    ) -> dict[str, Any]:
+        # Plan 69 §D-A: own summaries only, from the token sub; no
+        # client params are declared (undeclared ones are ignored).
+        sub = _require_sub(claims)
+        try:
+            records = resolved_sessions.list_by_owner(
+                sub, limit=SESSION_LIST_LIMIT
+            )
+        except Exception:  # noqa: BLE001  (generic 500; never leak store text)
+            raise _session_unavailable() from None
+        sessions = [_session_summary(record) for record in records]
+        return {
+            "sessions": sessions,
+            "count": len(sessions),
+            "limit": SESSION_LIST_LIMIT,
+        }
+
+    @app.get("/sessions/{session_id}")
+    def get_session(
+        session_id: str, claims: dict[str, Any] = auth_dependency
+    ) -> dict[str, Any]:
+        # Plan 69 §D-A: _resolve_session without the create branch —
+        # unknown 404 / foreign 403 generics; faults generic 500.
+        sub = _require_sub(claims)
+        try:
+            record = _resolve_session(resolved_sessions, session_id, sub)
+        except HTTPException:
+            raise
+        except Exception:  # noqa: BLE001  (incl. ValueError; generic 500)
+            raise _session_unavailable() from None
+        return {
+            "session_id": record.session_id,
+            "title": _session_title(record.history),
+            "created_at": record.created_at,
+            "updated_at": record.updated_at,
+            "agent_state": copy.deepcopy(record.agent_state),
+            "history": copy.deepcopy(record.history),
+        }
+
+    @app.get("/traces")
+    def get_own_traces(
+        claims: dict[str, Any] = auth_dependency,
+    ) -> dict[str, Any]:
+        # Plan 69 §D-D: own traces from the token sub, fixed limit 20,
+        # admin response shape; no 403 path; audit mirrors §D-C.
+        sub = _require_sub(claims)
+        try:
+            traces = resolved_traces.list_traces(user_id=sub, limit=20)
+        except Exception:  # noqa: BLE001  (generic 500; never leak store text)
+            log_trace_access(sub, sub, "failed", 0)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Trace service unavailable",
+            ) from None
+        log_trace_access(sub, sub, "ok", len(traces))
+        return {
+            "traces": traces,
+            "count": len(traces),
+            "limit": 20,
+            "user_id": sub,
         }
 
     return app

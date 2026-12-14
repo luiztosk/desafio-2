@@ -3,10 +3,10 @@
 // plus in-memory conversation state preserved across view switches.
 // Sends go through apiClient only; Amplify goes through lib/auth only.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import ChatPanel from "./components/ChatPanel";
 import type { LocalConversation } from "./components/ChatPanel";
-import { createConversation, newId } from "./components/ChatPanel";
+import { createConversation, newId, projectHistory } from "./components/ChatPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import AuthScreen from "./components/AuthScreen";
 import AdminInvitePanel from "./components/AdminInvitePanel";
@@ -14,7 +14,7 @@ import TracePanel from "./components/TracePanel";
 import CollapsiblePanel from "./components/CollapsiblePanel";
 import AccountPanel from "./components/AccountPanel";
 import UserWidget from "./components/UserWidget";
-import { ApiError, sendChatMessage } from "./apiClient";
+import { ApiError, loadSession, loadSessions, sendChatMessage } from "./apiClient";
 import type { ChatRequest } from "./types";
 import { appConfig } from "./lib/app-config";
 import {
@@ -109,6 +109,10 @@ export default function App() {
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [tokenEpoch, setTokenEpoch] = useState(0);
+  // Synchronous epoch mirror (Plan 69 §D-E): stale list/detail fetches
+  // resolving after an account switch are compared against this ref.
+  const tokenEpochRef = useRef(0);
+  const detailInFlightRef = useRef<Set<string>>(new Set());
   const [initialConversation] = useState<LocalConversation>(() =>
     createConversation(),
   );
@@ -139,11 +143,77 @@ export default function App() {
   const applySignedInToken = (tokenValue: string | null) => {
     setHeldToken(tokenValue);
     setTokenEpoch((epoch) => epoch + 1);
+    tokenEpochRef.current += 1;
+    // Fresh sign-in starts a clean local slate, then hydrates the
+    // account's server sessions as unhydrated stubs (Plan 69 §D-E).
+    const placeholder = createConversation();
+    setConversations([placeholder]);
+    setActiveId(placeholder.id);
+    detailInFlightRef.current.clear();
+    if (tokenValue) {
+      hydrateSessions(tokenValue, placeholder);
+    }
   };
 
   const clearSession = () => {
     setHeldToken(null);
     setTokenEpoch((epoch) => epoch + 1);
+    tokenEpochRef.current += 1;
+  };
+
+  // List hydrate (Plan 69 §D-E): fetch own summaries with the just-
+  // fetched token and merge stubs — the untouched placeholder is
+  // dropped (newest stub becomes active); a placeholder the user
+  // already sent from is kept and stubs append after it.
+  const hydrateSessions = (tokenValue: string, placeholder: LocalConversation) => {
+    const epochSnapshot = tokenEpochRef.current;
+    void (async () => {
+      try {
+        const response = await loadSessions(tokenValue);
+        if (tokenEpochRef.current !== epochSnapshot) {
+          return;
+        }
+        const stubs: LocalConversation[] = response.sessions.map((summary) => ({
+          id: newId(),
+          label: truncateLabel(summary.title) || "Nova conversa",
+          sessionId: summary.session_id,
+          status: "open",
+          turns: [],
+          hydrated: false,
+        }));
+        setConversations((prev) => {
+          const knownSessions = new Set(
+            prev
+              .map((conversation) => conversation.sessionId)
+              .filter((sessionId) => sessionId !== null),
+          );
+          const fresh = stubs.filter(
+            (stub) => stub.sessionId !== null && !knownSessions.has(stub.sessionId),
+          );
+          const placeholderNow = prev.find((c) => c.id === placeholder.id);
+          const untouched =
+            placeholderNow !== undefined &&
+            placeholderNow.turns.length === 0 &&
+            placeholderNow.sessionId === null &&
+            placeholderNow.label === "Nova conversa";
+          if (untouched && fresh.length > 0) {
+            setActiveId(fresh[0].id);
+            return [...prev.filter((c) => c.id !== placeholder.id), ...fresh];
+          }
+          return [...prev, ...fresh];
+        });
+      } catch (caught) {
+        if (tokenEpochRef.current !== epochSnapshot) {
+          return;
+        }
+        const apiError = caught instanceof ApiError ? caught : new ApiError(0);
+        if (apiError.status === 401) {
+          void handleSessionExpired();
+          return;
+        }
+        setError(toUiError(apiError));
+      }
+    })();
   };
 
   // 401 truth (§D6): drop the session, return to sign-in with fixed
@@ -364,6 +434,63 @@ export default function App() {
     setError(toUiError(apiError));
   };
 
+  // Lazy detail load on first select of an unhydrated server stub
+  // (Plan 69 §D-E), guarded against duplicate in-flight fetches.
+  // Loaded-but-empty transcripts stay hydrated (no refetch loop);
+  // transient failures stay unhydrated so a reselect retries.
+  const handleSelectConversation = (conversationId: string) => {
+    setActiveId(conversationId);
+    const conversation = conversations.find((c) => c.id === conversationId);
+    if (
+      !conversation ||
+      conversation.sessionId === null ||
+      conversation.hydrated !== false ||
+      detailInFlightRef.current.has(conversationId)
+    ) {
+      return;
+    }
+    const sessionId = conversation.sessionId;
+    const epochSnapshot = tokenEpochRef.current;
+    detailInFlightRef.current.add(conversationId);
+    void (async () => {
+      try {
+        const freshToken = await resolveToken();
+        if (tokenEpochRef.current !== epochSnapshot) {
+          return;
+        }
+        const detail = await loadSession(freshToken, sessionId);
+        if (tokenEpochRef.current !== epochSnapshot) {
+          return;
+        }
+        const turns = projectHistory(detail);
+        updateConversation(conversationId, (current) => ({
+          ...current,
+          turns,
+          hydrated: true,
+        }));
+      } catch (caught) {
+        if (tokenEpochRef.current !== epochSnapshot) {
+          return;
+        }
+        const apiError = caught instanceof ApiError ? caught : new ApiError(0);
+        if (apiError.status === 401) {
+          void handleSessionExpired();
+          return;
+        }
+        if (apiError.status === 403 || apiError.status === 404) {
+          updateConversation(conversationId, (current) => ({
+            ...current,
+            status: "closed",
+            hydrated: true,
+          }));
+        }
+        setError(toUiError(apiError));
+      } finally {
+        detailInFlightRef.current.delete(conversationId);
+      }
+    })();
+  };
+
   if (authView !== "authenticated") {
     return (
       <div className="auth-shell">
@@ -423,7 +550,7 @@ export default function App() {
           conversations={conversations}
           activeConversation={activeConversation}
           sending={sending}
-          onSelectConversation={setActiveId}
+          onSelectConversation={handleSelectConversation}
           onNewConversation={handleNewConversation}
           onSend={handleSend}
           onRetry={handleRetry}
@@ -466,15 +593,13 @@ export default function App() {
               />
             </CollapsiblePanel>
           ) : null}
-          {isAdmin ? (
-            <CollapsiblePanel panelId="panel-traces" title="Traces (admin)">
-              <TracePanel
-                token={idToken ?? ""}
-                resolveToken={resolveToken}
-                onError={handlePanelError}
-              />
-            </CollapsiblePanel>
-          ) : null}
+          <CollapsiblePanel panelId="panel-traces" title="Traces">
+            <TracePanel
+              token={idToken ?? ""}
+              resolveToken={resolveToken}
+              onError={handlePanelError}
+            />
+          </CollapsiblePanel>
         </aside>
       </main>
     </div>

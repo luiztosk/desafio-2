@@ -20,7 +20,7 @@ from uuid import uuid4
 
 from botocore.exceptions import ClientError
 
-from .traces import _from_dynamo_numbers, _to_dynamo_numbers
+from .traces import _from_dynamo_numbers, _scan_page_items, _to_dynamo_numbers
 
 
 @dataclass
@@ -134,6 +134,11 @@ class DynamoSettingsStore:
 # rejected pre-write instead of hitting the service-side cliff.
 SESSION_ITEM_SIZE_GUARD_CHARS = 350_000
 
+# Owner-list bounds (Plan 69 §D-B): server-fixed page size echoed by
+# GET /sessions, and the Dynamo scan budget mirroring traces.MAX_SCAN_ITEMS.
+SESSION_LIST_LIMIT = 100
+SESSION_LIST_MAX_SCAN_ITEMS = 10_000
+
 _TRIO_DEFAULTS = {"product_id": None, "locked_store": None, "coupon_code": None}
 
 
@@ -186,6 +191,13 @@ class SessionStore(Protocol):
         """
         ...
 
+    def list_by_owner(
+        self, owner_sub: str, *, limit: int
+    ) -> list[SessionRecord]:
+        """Detached copies owned by owner_sub, (updated_at, session_id) desc,
+        at most limit records. limit <= 0 -> []. Server-internal bound only."""
+        ...
+
 
 def _session_copy(
     record: SessionRecord,
@@ -204,6 +216,15 @@ def _session_copy(
         version=record.version if version is None else version,
         created_at=record.created_at,
         updated_at=record.updated_at if updated_at is None else updated_at,
+    )
+
+
+def _sort_sessions_desc(records: list[SessionRecord]) -> list[SessionRecord]:
+    """Owner-list order: updated_at desc, session_id desc tiebreak."""
+    return sorted(
+        records,
+        key=lambda record: (record.updated_at, record.session_id),
+        reverse=True,
     )
 
 
@@ -247,6 +268,18 @@ class InMemorySessionStore:
             )
             self._by_id[record.session_id] = candidate
             return _session_copy(candidate, candidate.lock)
+
+    def list_by_owner(
+        self, owner_sub: str, *, limit: int
+    ) -> list[SessionRecord]:
+        limit = max(limit, 0)
+        with self._lock:
+            copies = [
+                _session_copy(stored, stored.lock)
+                for stored in self._by_id.values()
+                if stored.owner_sub == owner_sub
+            ]
+        return _sort_sessions_desc(copies)[:limit]
 
 
 def _agent_state_from_item(item: dict) -> dict:
@@ -292,6 +325,27 @@ def _session_from_item(item: dict, session_id: str) -> SessionRecord:
         created_at=item.get("created_at") or "",
         updated_at=item.get("updated_at") or "",
     )
+
+
+def _collect_session_scan_page(
+    items: list, owner_sub: str, scanned: int
+) -> tuple[list[SessionRecord], int]:
+    """Collect one page's own sessions within the scan budget.
+
+    ``scanned`` counts every item examined (any ``sk``/owner); sk and
+    raw owner filtering happen BEFORE conversion, so another owner's
+    future-schema item cannot poison this caller's list (Plan 69 §D-B).
+    An own future-schema item raises ValueError out of conversion.
+    """
+    collected: list[SessionRecord] = []
+    for item in items:
+        if scanned >= SESSION_LIST_MAX_SCAN_ITEMS:
+            break
+        scanned += 1
+        if item.get("sk") != "SESSION" or item.get("owner_sub") != owner_sub:
+            continue
+        collected.append(_session_from_item(item, ""))
+    return collected, scanned
 
 
 class DynamoSessionStore:
@@ -352,6 +406,34 @@ class DynamoSessionStore:
         if item is None:
             return None
         return _session_from_item(item, session_id)
+
+    def list_by_owner(
+        self, owner_sub: str, *, limit: int
+    ) -> list[SessionRecord]:
+        if limit <= 0:
+            return []
+        collected: list[SessionRecord] = []
+        scanned = 0
+        start_key = None
+        while True:
+            scan_kwargs: dict[str, object] = {}
+            if start_key is not None:
+                scan_kwargs["ExclusiveStartKey"] = start_key
+            response = self._table.scan(**scan_kwargs)
+            page, scanned = _collect_session_scan_page(
+                _scan_page_items(response), owner_sub, scanned
+            )
+            collected.extend(page)
+            if scanned >= SESSION_LIST_MAX_SCAN_ITEMS:
+                break
+            start_key = (
+                response.get("LastEvaluatedKey")
+                if isinstance(response, dict)
+                else None
+            )
+            if not start_key:
+                break
+        return _sort_sessions_desc(collected)[:limit]
 
     def save(self, record: SessionRecord) -> SessionRecord:
         # Length-only internal fragment (keys unobservable); the guard
