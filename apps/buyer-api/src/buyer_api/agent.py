@@ -17,6 +17,7 @@ from shared_python.prompts import SYSTEM_PROMPT
 from shared_python.schemas import InvocationState
 
 from .hooks import create_budget_guard
+from .progress import create_progress_hook
 from .tools import PaidTools, free_model_tools
 
 
@@ -82,6 +83,7 @@ def build_agent(
     profile: str = "all",
     state: dict | None = None,
     paid_tools: Any = None,
+    progress: Any = None,
 ) -> Any:
     """Build the strands Agent (strands imported lazily, here only).
 
@@ -103,6 +105,9 @@ def build_agent(
 
         model = BedrockModel(model_id=model, temperature=0)
 
+    hooks = [create_budget_guard(ledger)]
+    if progress is not None:
+        hooks.append(create_progress_hook(progress))
     return Agent(
         model=model,
         tools=[
@@ -110,7 +115,7 @@ def build_agent(
             *transformed,
         ],
         system_prompt=SYSTEM_PROMPT,
-        hooks=[create_budget_guard(ledger)],
+        hooks=hooks,
         state=state
         or {
             "product_id": None,
