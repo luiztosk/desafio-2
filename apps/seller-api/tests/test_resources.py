@@ -146,12 +146,12 @@ def test_applicable_mixed_category_cart_blocks_category_coupon():
     # purchase nothing matches. With it, the category-free PRIMEIRA30 wins.
     assert no_first.json() == {
         "best_coupon": None,
-        "subtotal_after_discount": 1200.00,
+        "subtotal_after_discount": 988.90,
         "rules_applied": [],
     }
     assert first.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 1080.00,
+        "subtotal_after_discount": 890.01,
         "rules_applied": ["first_purchase"],
     }
 
@@ -168,7 +168,7 @@ def test_applicable_category_free_coupon_matches_hardware_with_first_purchase():
 
     assert response.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 900.00,
+        "subtotal_after_discount": 726.20,
         "rules_applied": ["first_purchase"],
     }
 
@@ -185,7 +185,7 @@ def test_applicable_first_purchase_of_other_store_does_not_unlock_coupon():
 
     assert response.json() == {
         "best_coupon": "ELETRO10",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": [],
     }
 
@@ -193,24 +193,26 @@ def test_applicable_first_purchase_of_other_store_does_not_unlock_coupon():
 @pytest.mark.parametrize(
     ("store", "cart", "first", "expected"),
     [
-        # min_total boundary: exactly at threshold is eligible (>=).
+        # DESCONTO20 at mara: fone-xyz mara 216.53 >= min 200 eligible.
         (
             "mara_stores",
             [{"product_id": "fone-xyz", "qty": 1}],
             [],
             {
                 "best_coupon": "DESCONTO20",
-                "subtotal_after_discount": 170.00,
+                "subtotal_after_discount": 184.05,
                 "rules_applied": [],
             },
         ),
+        # Per-store price below BLACK20 min at china (57.73 x 5 = 288.65
+        # < 300): no coupon. The eligible BLACK20 leg is fone-xyz x2 below.
         (
             "china_store",
             [{"product_id": "prod_4006so772", "qty": 5}],
             [],
             {
-                "best_coupon": "BLACK20",
-                "subtotal_after_discount": 240.00,
+                "best_coupon": None,
+                "subtotal_after_discount": 288.65,
                 "rules_applied": [],
             },
         ),
@@ -221,7 +223,7 @@ def test_applicable_first_purchase_of_other_store_does_not_unlock_coupon():
             [],
             {
                 "best_coupon": None,
-                "subtotal_after_discount": 190.00,
+                "subtotal_after_discount": 178.97,
                 "rules_applied": [],
             },
         ),
@@ -231,7 +233,7 @@ def test_applicable_first_purchase_of_other_store_does_not_unlock_coupon():
             ["libre_store"],
             {
                 "best_coupon": None,
-                "subtotal_after_discount": 60.00,
+                "subtotal_after_discount": 51.43,
                 "rules_applied": [],
             },
         ),
@@ -242,7 +244,7 @@ def test_applicable_first_purchase_of_other_store_does_not_unlock_coupon():
             [],
             {
                 "best_coupon": "BLACK20",
-                "subtotal_after_discount": 320.00,
+                "subtotal_after_discount": 280.22,
                 "rules_applied": [],
             },
         ),
@@ -253,7 +255,7 @@ def test_applicable_first_purchase_of_other_store_does_not_unlock_coupon():
             ["mara_stores"],
             {
                 "best_coupon": "DESCONTO20",
-                "subtotal_after_discount": 170.00,
+                "subtotal_after_discount": 184.05,
                 "rules_applied": [],
             },
         ),
@@ -344,17 +346,18 @@ def test_applicable_unknown_product_is_422_without_settlement(cart):
                 {"method": "express", "cost": 0.00, "eta_days": 2},
             ],
         ),
-        # mara exactly at threshold (150.00): free (>= boundary).
+        # mara below threshold at its per-store price (fone-abc mara
+        # 125.04 < 150.00): flat 20.00.
         (
             "mara_stores",
             "01310-000",
             [{"product_id": "fone-abc", "qty": 1}],
             [
-                {"method": "standard", "cost": 0.00, "eta_days": 5},
-                {"method": "express", "cost": 0.00, "eta_days": 2},
+                {"method": "standard", "cost": 20.00, "eta_days": 5},
+                {"method": "express", "cost": 20.00, "eta_days": 2},
             ],
         ),
-        # qty pushes mara over the threshold (60.00 x 3 = 180.00).
+        # qty pushes mara over the threshold (68.96 x 3 = 206.88).
         (
             "mara_stores",
             "01310-000",
@@ -364,7 +367,7 @@ def test_applicable_unknown_product_is_422_without_settlement(cart):
                 {"method": "express", "cost": 0.00, "eta_days": 2},
             ],
         ),
-        # mara below threshold: flat 20.00 (140.00 cart, then 120.00 cart).
+        # mara below threshold: flat 20.00 (per-store subtotal < 150.00).
         (
             "mara_stores",
             "01310-000",
@@ -442,3 +445,131 @@ def test_shipping_unknown_refs_are_422_without_settlement(store, postal_code, ca
     assert "options" not in response.json()
     assert len(fake.verify_calls) == 1
     assert fake.settle_calls == []
+
+
+# ---------------------------------------------------------------------------
+# Per-store pricing (Plan 60 S2): store-for-product 422s, per-store coupon
+# and mara-threshold boundaries, aggregator by price keys, free catalog read
+# ---------------------------------------------------------------------------
+def test_applicable_and_shipping_unknown_store_for_product_are_422():
+    client, fake, _store = build_client()
+    # prod_1004el730 is sold only at libre_store (single price key).
+    cart = [{"product_id": "prod_1004el730", "qty": 1}]
+
+    applicable = _post_applicable(client, "mara_stores", cart, [])
+    shipping = _post_shipping(client, "mara_stores", "01310-000", cart)
+
+    for response in (applicable, shipping):
+        assert response.status_code == 422
+        assert response.json() == {
+            "detail": "unknown store for product: mara_stores not sold prod_1004el730"
+        }
+    assert fake.settle_calls == []
+
+
+def test_applicable_subtotal_uses_body_store_price():
+    client, _fake, _store = build_client()
+    cart = [{"product_id": "fone-xyz", "qty": 1}]
+
+    china = _post_applicable(client, "china_store", cart, [])
+    libre = _post_applicable(client, "libre_store", cart, [])
+
+    # No china coupon reaches its minimum at 175.14; the raw per-store
+    # subtotal is exposed. Libre discounts its own 182.01 price.
+    assert china.json() == {
+        "best_coupon": None,
+        "subtotal_after_discount": 175.14,
+        "rules_applied": [],
+    }
+    assert libre.json()["subtotal_after_discount"] == 163.81
+
+
+def test_applicable_coupon_minimum_uses_per_store_price():
+    client, _fake, _store = build_client()
+
+    # DESCONTO20 (mara, min 200): fone-xyz mara 216.53 qualifies;
+    # fone-abc mara 125.04 does not, but qty 2 (250.08) does.
+    eligible = _post_applicable(
+        client, "mara_stores", [{"product_id": "fone-xyz", "qty": 1}], []
+    )
+    below = _post_applicable(
+        client, "mara_stores", [{"product_id": "fone-abc", "qty": 1}], []
+    )
+    qty_over = _post_applicable(
+        client, "mara_stores", [{"product_id": "fone-abc", "qty": 2}], []
+    )
+
+    assert eligible.json()["best_coupon"] == "DESCONTO20"
+    assert eligible.json()["subtotal_after_discount"] == 184.05
+    assert below.json() == {
+        "best_coupon": None,
+        "subtotal_after_discount": 125.04,
+        "rules_applied": [],
+    }
+    assert qty_over.json()["best_coupon"] == "DESCONTO20"
+    assert qty_over.json()["subtotal_after_discount"] == 212.57
+
+
+def test_shipping_mara_threshold_uses_per_store_price():
+    client, _fake, _store = build_client()
+
+    free = _post_shipping(
+        client, "mara_stores", "01310-000", [{"product_id": "fone-xyz", "qty": 1}]
+    )
+    flat = _post_shipping(
+        client, "mara_stores", "01310-000", [{"product_id": "fone-abc", "qty": 1}]
+    )
+
+    assert free.json()["options"][0]["cost"] == 0.00
+    assert flat.json()["options"][0]["cost"] == 20.00
+
+
+def test_aggregator_filter_uses_price_keys():
+    client, _fake, _store = build_client()
+
+    # prod_1002el917 prices exist only at libre/mara: china coupons excluded.
+    response = _get_aggregator(client, {"product_id": "prod_1002el917"})
+
+    assert response.status_code == 200
+    assert _codes(response) == [
+        "PRIMEIRA30",
+        "DESCONTO20",
+        "ELETRO10",
+        "GAMER10",
+        "SOFT10",
+        "CASA20",
+        "JOGO20",
+    ]
+
+
+def test_free_catalog_product_endpoint_and_offers_still_three_routes():
+    client, fake, _store = build_client()
+
+    response = client.get("/catalog/products/fone-xyz")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "product_id": "fone-xyz",
+        "name": "Fone XYZ",
+        "brand": "XYZ",
+        "prices_by_store": {
+            "china_store": 175.14,
+            "libre_store": 182.01,
+            "mara_stores": 216.53,
+        },
+        "weight_kg": 0.3,
+        "category": "electronics",
+    }
+    assert fake.verify_calls == [] and fake.settle_calls == []
+
+    missing = client.get("/catalog/products/no-such-product")
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "unknown product_id: no-such-product"}
+
+    offers = client.get("/offers")
+    assert [route["route"] for route in offers.json()["routes"]] == [
+        "/agregador/cupons",
+        "/loja/cupons/aplicaveis",
+        "/entregas/cotacoes",
+    ]
+

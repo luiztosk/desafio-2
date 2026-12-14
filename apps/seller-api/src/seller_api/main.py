@@ -2,6 +2,7 @@
 
 Routes:
   GET  /offers                     free, lists the 3 paid routes + prices
+  GET  /catalog/products/{id}      free, per-store catalog prices (Q5)
   GET  /agregador/cupons           x402 0.01 USDC
   POST /loja/cupons/aplicaveis     x402 0.03 USDC
   POST /entregas/cotacoes          x402 0.02 USDC
@@ -222,10 +223,12 @@ class DynamoCatalogSource:
         return {
             "name": item["name"],
             "brand": item["brand"],
-            "price_brl": float(item["price_brl"]),
+            "prices_by_store": {
+                store: float(price)
+                for store, price in item["prices_by_store"].items()
+            },
             "weight_kg": float(item["weight_kg"]),
             "category": item["category"],
-            "stores": item["stores"],
         }
 
     def list_coupons(self) -> dict[str, dict]:
@@ -258,10 +261,14 @@ def _resolve_source(source: CatalogSource | None) -> CatalogSource:
     return source if source is not None else _SIMDATA_SOURCE
 
 
-def _catalog_subtotal(cart: Any, source: CatalogSource | None = None) -> float:
-    """Pre-discount cart subtotal from sim_data catalog prices, round2.
+def _catalog_subtotal(
+    cart: Any, store: str, source: CatalogSource | None = None
+) -> float:
+    """Pre-discount cart subtotal at ``store`` prices, round2.
 
-    Empty cart -> 0.0. Unknown product (or non-list cart) -> 422 signal.
+    Empty cart -> 0.0 (the store check is skipped: no item needs a price).
+    Unknown product, a store the product is not sold at, or a non-list
+    cart -> 422 signal.
     """
     if not isinstance(cart, list):
         raise _UnknownReference("cart must be a list of items")
@@ -274,7 +281,12 @@ def _catalog_subtotal(cart: Any, source: CatalogSource | None = None) -> float:
         )
         if product is None:
             raise _UnknownReference(f"unknown product_id: {product_id}")
-        subtotal += float(product["price_brl"]) * int(item.get("qty", 1))
+        prices_by_store = product["prices_by_store"]
+        if store not in prices_by_store:
+            raise _UnknownReference(
+                f"unknown store for product: {store} not sold {product_id}"
+            )
+        subtotal += float(prices_by_store[store]) * int(item.get("qty", 1))
     return round(subtotal, 2)
 
 
@@ -306,7 +318,7 @@ def _aggregator_items(
         product = resolved.get_product(product_id)
         if product is None:
             return []
-        allowed_stores = set(product["stores"])
+        allowed_stores = set(product["prices_by_store"])
         items = [item for item in items if item["store"] in allowed_stores]
     return items[: _effective_limit(raw_limit)]
 
@@ -373,7 +385,7 @@ def _applicable_resource(
     first_purchase = (
         profile.get("first_purchase", []) if isinstance(profile, dict) else []
     )
-    subtotal = _catalog_subtotal(cart, source=source)
+    subtotal = _catalog_subtotal(cart, store, source=source)
     if source is None or isinstance(source, SimDataCatalogSource):
         # Legacy 4-argument call shape on the sim-data path (D6): spies and
         # direct callers bound to the old signature keep working untouched.
@@ -420,7 +432,7 @@ def _shipping_resource(
 ) -> dict[str, Any]:
     store = body.get("store", "")
     postal_code = body.get("postal_code", "")
-    subtotal = _catalog_subtotal(body.get("cart", []), source=source)
+    subtotal = _catalog_subtotal(body.get("cart", []), store, source=source)
     cost = _shipping_cost(store, postal_code, subtotal)
     return {
         "store": store,
@@ -883,6 +895,26 @@ def create_app(
             "currency": USDC,
             "network": NETWORK,
             "seller": resolved_seller,
+        }
+
+    @app.get("/catalog/products/{product_id}", tags=["free"])
+    def get_catalog_product(product_id: str) -> Any:
+        product = catalog_source.get_product(product_id)
+        if product is None:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content={"detail": f"unknown product_id: {product_id}"},
+            )
+        return {
+            "product_id": product_id,
+            "name": product["name"],
+            "brand": product["brand"],
+            "prices_by_store": {
+                store: float(price)
+                for store, price in product["prices_by_store"].items()
+            },
+            "weight_kg": float(product["weight_kg"]),
+            "category": product["category"],
         }
 
     @app.get("/agregador/cupons", tags=["paid"])

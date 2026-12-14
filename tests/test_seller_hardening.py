@@ -1004,7 +1004,7 @@ def test_applicable_acc029_primeira_wins_stable_tie():
     assert response.status_code == 200
     assert response.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": ["first_purchase"],
     }
     assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
@@ -1023,12 +1023,12 @@ def test_applicable_delta1_eletro_and_true_null_legs():
 
     assert eletro.json() == {
         "best_coupon": "ELETRO10",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": [],
     }
     assert null_leg.json() == {
         "best_coupon": None,
-        "subtotal_after_discount": 1000.00,
+        "subtotal_after_discount": 806.89,
         "rules_applied": [],
     }
 
@@ -1036,25 +1036,26 @@ def test_applicable_delta1_eletro_and_true_null_legs():
 @pytest.mark.parametrize(
     ("store", "cart", "first", "expected"),
     [
-        # Exact min_total boundary (200.00 == DESCONTO20 minimum).
+        # DESCONTO20 at mara: fone-xyz mara 216.53 >= min 200.
         (
             "mara_stores",
             [{"product_id": "fone-xyz", "qty": 1}],
             [],
             {
                 "best_coupon": "DESCONTO20",
-                "subtotal_after_discount": 170.00,
+                "subtotal_after_discount": 184.05,
                 "rules_applied": [],
             },
         ),
-        # Exact boundary via qty (60.00 x 5 = 300.00 == BLACK20 minimum).
+        # Per-store price below BLACK20 minimum at china (57.73 x 5 =
+        # 288.65 < 300): no coupon.
         (
             "china_store",
             [{"product_id": "prod_4006so772", "qty": 5}],
             [],
             {
-                "best_coupon": "BLACK20",
-                "subtotal_after_discount": 240.00,
+                "best_coupon": None,
+                "subtotal_after_discount": 288.65,
                 "rules_applied": [],
             },
         ),
@@ -1065,7 +1066,7 @@ def test_applicable_delta1_eletro_and_true_null_legs():
             [],
             {
                 "best_coupon": None,
-                "subtotal_after_discount": 190.00,
+                "subtotal_after_discount": 178.97,
                 "rules_applied": [],
             },
         ),
@@ -1076,18 +1077,18 @@ def test_applicable_delta1_eletro_and_true_null_legs():
             ["libre_store"],
             {
                 "best_coupon": None,
-                "subtotal_after_discount": 60.00,
+                "subtotal_after_discount": 51.43,
                 "rules_applied": [],
             },
         ),
-        # qty multiplies price (200.00 x 2).
+        # qty multiplies the per-store price (175.14 x 2).
         (
             "china_store",
             [{"product_id": "fone-xyz", "qty": 2}],
             [],
             {
                 "best_coupon": "BLACK20",
-                "subtotal_after_discount": 320.00,
+                "subtotal_after_discount": 280.22,
                 "rules_applied": [],
             },
         ),
@@ -1098,7 +1099,7 @@ def test_applicable_delta1_eletro_and_true_null_legs():
             ["mara_stores"],
             {
                 "best_coupon": "DESCONTO20",
-                "subtotal_after_discount": 170.00,
+                "subtotal_after_discount": 184.05,
                 "rules_applied": [],
             },
         ),
@@ -1144,22 +1145,22 @@ def test_applicable_category_every_item_and_first_purchase_gates():
 
     assert no_first.json() == {
         "best_coupon": None,
-        "subtotal_after_discount": 1200.00,
+        "subtotal_after_discount": 988.90,
         "rules_applied": [],
     }
     assert first.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 1080.00,
+        "subtotal_after_discount": 890.01,
         "rules_applied": ["first_purchase"],
     }
     assert hardware_first.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 900.00,
+        "subtotal_after_discount": 726.20,
         "rules_applied": ["first_purchase"],
     }
     assert other_store_first.json() == {
         "best_coupon": "ELETRO10",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": [],
     }
 
@@ -1198,7 +1199,7 @@ def test_applicable_profile_shapes_without_first_purchase(body):
     assert response.status_code == 200
     assert response.json() == {
         "best_coupon": "ELETRO10",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": [],
     }
 
@@ -1206,17 +1207,9 @@ def test_applicable_profile_shapes_without_first_purchase(body):
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
-        (
-            {
-                "cart": [{"product_id": "fone-xyz", "qty": 1}],
-                "customer_profile": {"first_purchase": ["libre_store"]},
-            },
-            {
-                "best_coupon": None,
-                "subtotal_after_discount": 200.00,
-                "rules_applied": [],
-            },
-        ),
+        # Missing cart defaults to [] (zero subtotal; empty-cart store
+        # check skipped). Missing store with a cart is 422, pinned by
+        # test_applicable_missing_store_is_422_* below.
         (
             {
                 "store": "libre_store",
@@ -1245,16 +1238,18 @@ def test_applicable_qty_default_and_string_qty():
         client, "china_store", [{"product_id": "fone-xyz", "qty": "2"}], []
     )
 
-    assert no_qty.json()["subtotal_after_discount"] == 180.00
+    assert no_qty.json()["subtotal_after_discount"] == 163.81
     assert string_qty.json() == {
         "best_coupon": "BLACK20",
-        "subtotal_after_discount": 320.00,
+        "subtotal_after_discount": 280.22,
         "rules_applied": [],
     }
 
 
 def test_applicable_subtotal_and_discount_rounding(monkeypatch):
-    monkeypatch.setitem(main_module.CATALOG["fone-xyz"], "price_brl", 33.337)
+    monkeypatch.setitem(
+        main_module.CATALOG["fone-xyz"]["prices_by_store"], "libre_store", 33.337
+    )
     client, _fake, _store = build_client()
     below_min = _applicable(
         client,
@@ -1268,7 +1263,9 @@ def test_applicable_subtotal_and_discount_rounding(monkeypatch):
         "rules_applied": [],
     }
 
-    monkeypatch.setitem(main_module.CATALOG["fone-xyz"], "price_brl", 199.99)
+    monkeypatch.setitem(
+        main_module.CATALOG["fone-xyz"]["prices_by_store"], "libre_store", 199.99
+    )
     discounted = _applicable(
         client,
         "libre_store",
@@ -1302,7 +1299,7 @@ def test_applicable_higher_pct_later_coupon_wins(monkeypatch):
 
     assert response.json() == {
         "best_coupon": "TESTHIGH50",
-        "subtotal_after_discount": 100.00,
+        "subtotal_after_discount": 91.0,
         "rules_applied": [],
     }
 
@@ -1385,16 +1382,16 @@ def test_applicable_bad_cart_is_422_without_settlement(cart, detail):
             5,
             2,
         ),
-        # mara exactly at 150.00: free (>= boundary).
+        # mara below threshold at its per-store price (125.04 < 150): flat.
         (
             "mara_stores",
             "01310-000",
             [{"product_id": "fone-abc", "qty": 1}],
-            0.00,
+            20.00,
             5,
             2,
         ),
-        # qty pushes mara over threshold (60.00 x 3 = 180.00).
+        # qty pushes mara over threshold (68.96 x 3 = 206.88).
         (
             "mara_stores",
             "01310-000",
@@ -1454,7 +1451,7 @@ def test_shipping_formula_rows(store, postal_code, cart, cost, eta_std, eta_exp)
                 "postal_code": "01310-000",
                 "cart": [{"product_id": "fone-xyz", "qty": 1}],
             },
-            "unknown store: no_such_store",
+            "unknown store for product: no_such_store not sold fone-xyz",
         ),
         (
             {
@@ -1488,7 +1485,7 @@ def test_shipping_formula_rows(store, postal_code, cart, cost, eta_std, eta_exp)
                 "postal_code": "01310-000",
                 "cart": [{"product_id": "fone-xyz", "qty": 1}],
             },
-            "unknown store: ",
+            "unknown store for product:  not sold fone-xyz",
         ),
     ],
 )
@@ -1540,9 +1537,12 @@ def _raw_coupon(store):
     }
 
 
-def test_applicable_missing_store_matches_empty_store_coupon(monkeypatch):
+def test_applicable_missing_store_is_422_even_with_empty_store_coupon(monkeypatch):
+    # Plan 60 S2/ACC-085: a missing store has no prices_by_store entry, so
+    # the cart is never priced (not even at another store's price), and
+    # coupon selection is never reached.
     monkeypatch.setitem(main_module.COUPON_DB, "TESTEMPTY", _raw_coupon(""))
-    client, _fake, _store = build_client()
+    client, fake, _store = build_client()
 
     response = post_applicable(
         client,
@@ -1552,12 +1552,11 @@ def test_applicable_missing_store_matches_empty_store_coupon(monkeypatch):
         },
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 422
     assert response.json() == {
-        "best_coupon": "TESTEMPTY",
-        "subtotal_after_discount": 180.00,
-        "rules_applied": [],
+        "detail": "unknown store for product:  not sold fone-xyz"
     }
+    assert fake.settle_calls == []
 
 
 def test_applicable_missing_store_does_not_default_to_xxxx(monkeypatch):
@@ -1572,11 +1571,9 @@ def test_applicable_missing_store_does_not_default_to_xxxx(monkeypatch):
         },
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 422
     assert response.json() == {
-        "best_coupon": None,
-        "subtotal_after_discount": 200.00,
-        "rules_applied": [],
+        "detail": "unknown store for product:  not sold fone-xyz"
     }
 
 
@@ -2383,3 +2380,38 @@ def test_n2_gate_log_replay_logs_nothing(caplog):
     assert _log_records(caplog) == []
     assert _LOG_PROOF not in caplog.text
     assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
+
+
+# ---------------------------------------------------------------------------
+# Plan 60 S2 per-store mutant killers (distinct boundary values)
+# ---------------------------------------------------------------------------
+def test_catalog_subtotal_unknown_store_raises_unknown_reference():
+    cart = [{"product_id": "fone-xyz", "qty": 1}]
+    with pytest.raises(
+        main_module._UnknownReference, match="no_such_store not sold fone-xyz"
+    ):
+        main_module._catalog_subtotal(cart, "no_such_store")
+    assert main_module._catalog_subtotal(cart, "china_store") == 175.14
+
+
+def test_mara_shipping_cost_threshold_boundary():
+    assert main_module._shipping_cost("mara_stores", "01310-000", 149.99) == 20.00
+    assert main_module._shipping_cost("mara_stores", "01310-000", 150.00) == 0.00
+
+
+def test_coupon_eligible_min_total_boundary():
+    coupon = {
+        "store": "mara_stores",
+        "discount_pct": 15.0,
+        "min_total_brl": 200.0,
+        "category": None,
+        "first_purchase_only": False,
+    }
+    assert (
+        main_module._coupon_eligible(coupon, "mara_stores", 199.99, [], [], source=None)
+        is False
+    )
+    assert (
+        main_module._coupon_eligible(coupon, "mara_stores", 200.00, [], [], source=None)
+        is True
+    )
