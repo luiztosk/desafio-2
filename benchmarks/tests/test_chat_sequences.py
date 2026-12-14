@@ -1,0 +1,863 @@
+"""Offline tests for benchmarks/chat_sequences.py (fake transport only)."""
+
+import re
+import sys
+from types import SimpleNamespace
+
+import chat_sequences
+import pytest
+from chat_sequences import (
+    ChatTransportError,
+    HttpChatTransport,
+    Sequence,
+    SequenceResult,
+    Step,
+    banner_text,
+    build_sequences,
+    evaluate_step,
+    main,
+    print_banner,
+    print_results,
+    run_all,
+    run_sequence,
+)
+
+import sim_data
+
+FAKE_TOKEN = "fake-token-do-not-print-12345"
+FULL_ENV = {
+    "BUYER_API_BASE_URL": "https://api.example.test",
+    "E2E_TEST_USERNAME": "user-1",
+    "E2E_TEST_PASSWORD": "pass-1",
+    "COGNITO_USER_POOL_CLIENT_ID": "client-1",
+}
+
+
+def _outcome(text="ok", commits=None):
+    return {"text": text, "commits": list(commits or [])}
+
+
+def _body(text="ok", session_id="session-1", commits=None):
+    return {
+        "task_id": "task-1",
+        "session_id": session_id,
+        "status": "completed",
+        "outcome": {
+            "text": text,
+            "clarification": None,
+            "commits": list(commits or []),
+            "blocked": [],
+        },
+    }
+
+
+def _simple_sequence(seq_id="simple-seq", pattern="ok"):
+    return Sequence(
+        id=seq_id, steps=(Step(message="hello", contains=(pattern,)),)
+    )
+
+
+def _two_turn_sequence():
+    return Sequence(
+        id="two-turn",
+        steps=(
+            Step(message="first", contains=("ok",)),
+            Step(message="second", contains=("ok",)),
+        ),
+    )
+
+
+def _sequence_by_id(sequences, seq_id):
+    return next(s for s in sequences if s.id == seq_id)
+
+
+class FakeTransport:
+    def __init__(self, responses=None, failures_by_call=None):
+        self.responses = list(responses or [])
+        self.failures_by_call = dict(failures_by_call or {})
+        self.calls = []
+
+    def post_chat(self, session_id, message):
+        call_index = len(self.calls)
+        self.calls.append((session_id, message))
+        if call_index in self.failures_by_call:
+            raise self.failures_by_call[call_index]
+        if self.responses:
+            return self.responses.pop(0)
+        return _body("")
+
+
+class RecordingTokenProvider:
+    def __init__(self, token=FAKE_TOKEN, error=None):
+        self.token = token
+        self.error = error
+        self.calls = 0
+
+    def __call__(self):
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        return self.token
+
+
+class RecordingTransportFactory:
+    def __init__(self, transport):
+        self.transport = transport
+        self.tokens = []
+
+    def __call__(self, token):
+        self.tokens.append(token)
+        return self.transport
+
+
+class FakeResponse:
+    def __init__(self, status_code=200, body=None):
+        self.status_code = status_code
+        self._body = _body("ok") if body is None else body
+
+    def json(self):
+        return self._body
+
+
+class FakeClient:
+    def __init__(self, response=None, error=None):
+        self.response = FakeResponse() if response is None else response
+        self.error = error
+        self.calls = []
+
+    def post(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        if self.error is not None:
+            raise self.error
+        return self.response
+
+
+class FakeCognitoClient:
+    def __init__(self, response):
+        self.response = response
+        self.calls = []
+
+    def initiate_auth(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.response
+
+
+class FakeBoto3:
+    def __init__(self, cognito_client):
+        self.cognito_client = cognito_client
+        self.client_calls = []
+
+    def client(self, service_name, region_name=None):
+        self.client_calls.append((service_name, region_name))
+        return self.cognito_client
+
+
+# --- price pattern -------------------------------------------------------
+
+
+def test_price_pattern_accepts_dot_and_comma():
+    pattern = chat_sequences._price_pattern(123.45)
+    assert pattern == r"123[.,]45"
+    assert re.search(pattern, "valor 123.45 reais")
+    assert re.search(pattern, "valor 123,45 reais")
+    assert not re.search(pattern, "valor 123,46 reais")
+
+
+def test_price_pattern_whole_reais():
+    assert chat_sequences._price_pattern(200.0) == r"200[.,]00"
+
+
+# --- evaluate_step -------------------------------------------------------
+
+
+def test_evaluate_contains_passes_case_insensitively():
+    step = Step(message="m", contains=("PRIMEIRA30",))
+    assert evaluate_step(step, _outcome("cupom primeira30 aplicado")) == []
+
+
+def test_evaluate_contains_fails_when_pattern_missing():
+    step = Step(message="m", contains=(r"999[.,]99",))
+    reasons = evaluate_step(step, _outcome("sem preco aqui"))
+    assert reasons == [r"missing pattern: 999[.,]99"]
+
+
+def test_evaluate_contains_any_matches_second_pattern():
+    step = Step(message="m", contains_any=(r"alpha", r"beta"))
+    assert evaluate_step(step, _outcome("only beta wins")) == []
+
+
+def test_evaluate_contains_any_fails_when_none_match():
+    step = Step(message="m", contains_any=(r"alpha", r"beta"))
+    reasons = evaluate_step(step, _outcome("gamma only"))
+    assert len(reasons) == 1
+    assert "alpha" in reasons[0] and "beta" in reasons[0]
+
+
+def test_evaluate_forbids_passes_when_absent():
+    step = Step(message="m", forbids=(r"sem acesso",))
+    assert evaluate_step(step, _outcome("preco disponivel")) == []
+
+
+def test_evaluate_forbids_fails_when_present():
+    step = Step(message="m", forbids=(r"sem acesso|nao tenho acesso",))
+    reasons = evaluate_step(step, _outcome("Desculpe, sem acesso ao catalogo"))
+    assert len(reasons) == 1
+    assert "forbidden" in reasons[0]
+
+
+def test_evaluate_none_text_fails():
+    step = Step(message="m", contains=("x",))
+    reasons = evaluate_step(step, {"text": None, "commits": []})
+    assert "missing outcome text" in reasons
+    assert any("missing pattern" in reason for reason in reasons)
+
+
+def test_evaluate_missing_outcome_fails():
+    step = Step(message="m", contains=("x",), commits="present")
+    reasons = evaluate_step(step, None)
+    assert "missing outcome text" in reasons
+    assert any("missing pattern" in reason for reason in reasons)
+    assert any("commits present" in reason for reason in reasons)
+
+
+def test_evaluate_missing_commits_key_is_empty():
+    step = Step(message="m", commits="absent")
+    assert evaluate_step(step, {"text": "ok"}) == []
+
+
+@pytest.mark.parametrize(
+    "step_kwargs,commits,should_pass",
+    [
+        (
+            {"commits": "present", "commit_product_id": "fone-xyz"},
+            [
+                {"store": "mara_stores", "product_id": "fone-abc"},
+                {"store": "libre_store", "product_id": "fone-xyz"},
+            ],
+            True,
+        ),
+        (
+            {"commits": "present", "commit_product_id": "fone-xyz"},
+            [],
+            False,
+        ),
+        (
+            {"commits": "present", "commit_product_id": "fone-xyz"},
+            [{"store": "libre_store", "product_id": "fone-abc"}],
+            False,
+        ),
+        ({"commits": "absent"}, [], True),
+        (
+            {"commits": "absent"},
+            [{"store": "libre_store", "product_id": "fone-xyz"}],
+            False,
+        ),
+        (
+            {},
+            [{"store": "libre_store", "product_id": "fone-xyz"}],
+            True,
+        ),
+        (
+            {"commit_product_id": "fone-xyz"},
+            [{"store": "libre_store", "product_id": "fone-xyz"}],
+            True,
+        ),
+        ({"commit_product_id": "fone-xyz"}, [], False),
+        (
+            {
+                "commits": "present",
+                "commit_product_id": "fone-xyz",
+                "commit_store": "libre_store",
+            },
+            [{"store": "libre_store", "product_id": "fone-xyz"}],
+            True,
+        ),
+        (
+            {
+                "commits": "present",
+                "commit_product_id": "fone-xyz",
+                "commit_store": "libre_store",
+            },
+            [{"store": "china_store", "product_id": "fone-xyz"}],
+            False,
+        ),
+        (
+            {"commits": "present", "commit_store": "libre_store"},
+            [{"store": "libre_store", "product_id": "fone-abc"}],
+            True,
+        ),
+        (
+            {"commits": "present", "commit_store": "libre_store"},
+            [{"store": "china_store", "product_id": "fone-abc"}],
+            False,
+        ),
+    ],
+)
+def test_evaluate_commit_assertions(step_kwargs, commits, should_pass):
+    step = Step(message="m", **step_kwargs)
+    reasons = evaluate_step(step, _outcome("ok", commits))
+    assert (reasons == []) is should_pass
+
+
+# --- build_sequences derivation ------------------------------------------
+
+
+def test_build_sequences_tracks_mutated_catalog_and_coupons():
+    fake_catalog = {
+        "fone-xyz": {
+            "prices_by_store": {
+                "china_store": 111.11,
+                "libre_store": 222.22,
+                "mara_stores": 55.55,
+            }
+        }
+    }
+    fake_coupons = {
+        "FAKE10": {"store": "libre_store"},
+        "CHINA5": {"store": "china_store"},
+        "OTHER99": {"store": "unknown_store"},
+    }
+    sequences = build_sequences(fake_catalog, fake_coupons)
+    seq1 = _sequence_by_id(sequences, "price-lookup-fone-xyz-china-store")
+    assert seq1.steps[0].contains == (r"111[.,]11",)
+    seq6 = _sequence_by_id(sequences, "best-price-across-stores-fone-xyz")
+    assert seq6.steps[0].contains == (r"55[.,]55",)
+    seq7 = _sequence_by_id(sequences, "two-turn-context")
+    assert seq7.steps[0].contains == (r"111[.,]11",)
+    assert seq7.steps[1].contains == (r"222[.,]22",)
+    seq2 = _sequence_by_id(sequences, "coupon-listing-control")
+    assert seq2.steps[0].contains_any == (
+        re.escape("FAKE10"),
+        re.escape("CHINA5"),
+    )
+
+
+# --- run_sequence / run_all ----------------------------------------------
+
+
+def test_run_sequence_chains_session_id():
+    sequence = _two_turn_sequence()
+    transport = FakeTransport(
+        responses=[_body("ok one", session_id="sess-42"), _body("ok two")]
+    )
+    result = run_sequence(sequence, transport)
+    assert result.passed
+    assert result.step_texts == ["ok one", "ok two"]
+    assert result.failures == [] and result.error is None
+    assert transport.calls == [(None, "first"), ("sess-42", "second")]
+
+
+def test_run_sequence_missing_session_id_keeps_previous():
+    sequence = _two_turn_sequence()
+    transport = FakeTransport(
+        responses=[{"outcome": _outcome("ok")}, _body("ok later")]
+    )
+    result = run_sequence(sequence, transport)
+    assert result.passed
+    assert transport.calls == [(None, "first"), (None, "second")]
+
+
+def test_run_sequence_transport_error_fails_sequence():
+    transport = FakeTransport(
+        failures_by_call={0: ChatTransportError("HTTP 500", status=500)}
+    )
+    result = run_sequence(_simple_sequence(), transport)
+    assert not result.passed
+    assert result.error == "HTTP 500"
+    assert result.step_texts == []
+
+
+def test_run_sequence_generic_error_names_class_only():
+    transport = FakeTransport(
+        failures_by_call={0: RuntimeError("secret-detail-value")}
+    )
+    result = run_sequence(_simple_sequence(), transport)
+    assert not result.passed
+    assert result.error == "RuntimeError"
+    assert "secret-detail" not in result.error
+
+
+def test_run_sequence_empty_chat_error_names_class():
+    transport = FakeTransport(failures_by_call={0: ChatTransportError("")})
+    result = run_sequence(_simple_sequence(), transport)
+    assert result.error == "ChatTransportError"
+
+
+def test_run_sequence_http_timeout_error_label():
+    transport = HttpChatTransport(
+        "https://api.example.test",
+        FAKE_TOKEN,
+        client=FakeClient(error=TimeoutError("detail-value")),
+    )
+    result = run_sequence(_simple_sequence(), transport)
+    assert result.error == "TimeoutError"
+
+
+def test_run_sequence_empty_steps_passes_without_calls():
+    transport = FakeTransport()
+    result = run_sequence(Sequence(id="empty", steps=()), transport)
+    assert result.passed
+    assert transport.calls == []
+
+
+def test_run_all_transport_error_fails_only_that_sequence():
+    first = _simple_sequence("first-seq")
+    second = _simple_sequence("second-seq")
+    transport = FakeTransport(
+        responses=[_body("ok")],
+        failures_by_call={0: ChatTransportError("HTTP 503", status=503)},
+    )
+    results = run_all([first, second], transport)
+    assert not results[0].passed and results[0].error == "HTTP 503"
+    assert results[1].passed
+    assert len(transport.calls) == 2
+
+
+def test_run_all_fresh_session_per_sequence():
+    transport = FakeTransport(
+        responses=[_body("ok", session_id="s1"), _body("ok", session_id="s2")]
+    )
+    results = run_all([_simple_sequence("a-seq"), _simple_sequence("b-seq")], transport)
+    assert all(result.passed for result in results)
+    assert [call[0] for call in transport.calls] == [None, None]
+
+
+def test_next_session_id_fallback():
+    assert chat_sequences._next_session_id({"session_id": "new"}, "old") == "new"
+    assert chat_sequences._next_session_id({}, "old") == "old"
+    assert chat_sequences._next_session_id({"session_id": None}, "old") == "old"
+
+
+def test_outcome_of_missing_or_none():
+    assert chat_sequences._outcome_of({}) == {}
+    assert chat_sequences._outcome_of({"outcome": None}) == {}
+    assert chat_sequences._outcome_of({"outcome": {"text": "x"}}) == {"text": "x"}
+
+
+# --- HttpChatTransport ----------------------------------------------------
+
+
+def test_http_transport_posts_without_session_id():
+    client = FakeClient()
+    transport = HttpChatTransport(
+        "https://api.example.test/", FAKE_TOKEN, client=client
+    )
+    body = transport.post_chat(None, "oi")
+    url, kwargs = client.calls[0]
+    assert url == "https://api.example.test/chat"
+    assert kwargs["json"] == {"message": "oi"}
+    assert kwargs["headers"] == {"Authorization": f"Bearer {FAKE_TOKEN}"}
+    assert kwargs["timeout"] == 120
+    assert body["outcome"]["text"] == "ok"
+
+
+def test_http_transport_posts_with_session_id():
+    client = FakeClient()
+    transport = HttpChatTransport(
+        "https://api.example.test", FAKE_TOKEN, client=client
+    )
+    transport.post_chat("sess-9", "e ai")
+    assert client.calls[0][1]["json"] == {
+        "session_id": "sess-9",
+        "message": "e ai",
+    }
+
+
+def test_http_transport_non_200_raises_with_status_and_no_token():
+    client = FakeClient(
+        response=FakeResponse(status_code=401, body={"detail": "denied"})
+    )
+    transport = HttpChatTransport(
+        "https://api.example.test", FAKE_TOKEN, client=client
+    )
+    with pytest.raises(ChatTransportError) as excinfo:
+        transport.post_chat(None, "oi")
+    assert excinfo.value.status == 401
+    assert FAKE_TOKEN not in str(excinfo.value)
+    assert "denied" not in str(excinfo.value)
+
+
+def test_http_transport_wraps_client_error_class_only():
+    client = FakeClient(error=TimeoutError("secret-detail-value"))
+    transport = HttpChatTransport(
+        "https://api.example.test", FAKE_TOKEN, client=client
+    )
+    with pytest.raises(ChatTransportError) as excinfo:
+        transport.post_chat(None, "oi")
+    assert str(excinfo.value) == "TimeoutError"
+    assert excinfo.value.status is None
+    assert "secret-detail" not in str(excinfo.value)
+
+
+def test_http_transport_default_client_uses_lazy_httpx(monkeypatch):
+    class FakeHttpxClient:
+        pass
+
+    monkeypatch.setitem(
+        sys.modules, "httpx", SimpleNamespace(Client=FakeHttpxClient)
+    )
+    transport = HttpChatTransport("https://api.example.test/", FAKE_TOKEN)
+    assert isinstance(transport.client, FakeHttpxClient)
+    assert transport.base_url == "https://api.example.test"
+
+
+# --- cognito_id_token ------------------------------------------------------
+
+
+def test_cognito_id_token_success_default_region(monkeypatch):
+    cognito = FakeCognitoClient(
+        {"AuthenticationResult": {"IdToken": FAKE_TOKEN}}
+    )
+    fake_boto3 = FakeBoto3(cognito)
+    monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
+    token = chat_sequences.cognito_id_token(dict(FULL_ENV))
+    assert token == FAKE_TOKEN
+    assert fake_boto3.client_calls == [("cognito-idp", "us-east-1")]
+    assert cognito.calls == [
+        {
+            "ClientId": "client-1",
+            "AuthFlow": "USER_PASSWORD_AUTH",
+            "AuthParameters": {"USERNAME": "user-1", "PASSWORD": "pass-1"},
+        }
+    ]
+
+
+def test_cognito_id_token_uses_custom_region(monkeypatch):
+    cognito = FakeCognitoClient(
+        {"AuthenticationResult": {"IdToken": FAKE_TOKEN}}
+    )
+    fake_boto3 = FakeBoto3(cognito)
+    monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
+    env = {**FULL_ENV, "AWS_REGION": "sa-east-1"}
+    assert chat_sequences.cognito_id_token(env) == FAKE_TOKEN
+    assert fake_boto3.client_calls == [("cognito-idp", "sa-east-1")]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {},
+        {"AuthenticationResult": {}},
+        {"AuthenticationResult": {"AccessToken": "access-only"}},
+    ],
+)
+def test_cognito_id_token_missing_token_raises_generic(monkeypatch, response):
+    monkeypatch.setitem(
+        sys.modules, "boto3", FakeBoto3(FakeCognitoClient(response))
+    )
+    with pytest.raises(RuntimeError) as excinfo:
+        chat_sequences.cognito_id_token(dict(FULL_ENV))
+    assert "pass-1" not in str(excinfo.value)
+    assert FAKE_TOKEN not in str(excinfo.value)
+
+
+# --- main ------------------------------------------------------------------
+
+
+def test_main_missing_env_returns_2_and_prints_names_only(capsys):
+    provider = RecordingTokenProvider()
+    code = main(env={}, token_provider=provider)
+    out = capsys.readouterr().out
+    assert code == 2
+    for name in chat_sequences.REQUIRED_ENV_NAMES:
+        assert f"missing env var: {name}" in out
+    assert provider.calls == 0
+    assert FAKE_TOKEN not in out
+
+
+def test_main_partial_missing_env_lists_only_missing(capsys):
+    env = {"BUYER_API_BASE_URL": "https://api.example.test"}
+    code = main(env=env, token_provider=RecordingTokenProvider())
+    out = capsys.readouterr().out
+    assert code == 2
+    assert "missing env var: BUYER_API_BASE_URL" not in out
+    assert "missing env var: E2E_TEST_USERNAME" in out
+    assert "missing env var: COGNITO_USER_POOL_CLIENT_ID" in out
+
+
+def test_main_default_env_comes_from_os_environ(monkeypatch, capsys):
+    for name in chat_sequences.REQUIRED_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    provider = RecordingTokenProvider()
+    code = main(token_provider=provider)
+    out = capsys.readouterr().out
+    assert code == 2
+    assert "missing env var: BUYER_API_BASE_URL" in out
+    assert provider.calls == 0
+
+
+def test_main_cost_guard_refuses_more_than_ten_sequences(capsys):
+    provider = RecordingTokenProvider()
+    factory = RecordingTransportFactory(FakeTransport())
+    sequences = tuple(chat_sequences.SEQUENCES) + (_simple_sequence("extra"),)
+    code = main(
+        env={},
+        transport_factory=factory,
+        token_provider=provider,
+        sequences=sequences,
+    )
+    out = capsys.readouterr().out
+    assert code == 2
+    assert "11" in out and "<=10" in out
+    assert provider.calls == 0 and factory.tokens == []
+    assert FAKE_TOKEN not in out
+
+
+def test_main_token_failure_fails_all_sequences(capsys):
+    provider = RecordingTokenProvider(
+        error=RuntimeError(f"detail-{FAKE_TOKEN}")
+    )
+    factory = RecordingTransportFactory(FakeTransport())
+    sequences = (_simple_sequence("one"), _simple_sequence("two"))
+    code = main(
+        env={},
+        transport_factory=factory,
+        token_provider=provider,
+        sequences=sequences,
+    )
+    out = capsys.readouterr().out
+    assert code == 1
+    assert out.startswith(banner_text(sequences))
+    assert out.count("token: RuntimeError") == 2
+    assert "FAIL one" in out and "FAIL two" in out
+    assert "0/2 passed" in out
+    assert FAKE_TOKEN not in out and "detail-" not in out
+    assert factory.tokens == []
+
+
+def test_main_all_pass_returns_0(capsys):
+    factory = RecordingTransportFactory(FakeTransport(responses=[_body("ok")]))
+    sequences = (_simple_sequence(),)
+    code = main(
+        env={},
+        transport_factory=factory,
+        token_provider=RecordingTokenProvider(),
+        sequences=sequences,
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert factory.tokens == [FAKE_TOKEN]
+    assert banner_text(sequences) in out
+    assert "PASS simple-seq" in out
+    assert 'T1 outcome: "ok"' in out
+    assert "1/1 passed" in out
+    assert FAKE_TOKEN not in out
+
+
+def test_main_failing_sequence_returns_1(capsys):
+    factory = RecordingTransportFactory(
+        FakeTransport(responses=[_body("other text")])
+    )
+    code = main(
+        env={},
+        transport_factory=factory,
+        token_provider=RecordingTokenProvider(),
+        sequences=(_simple_sequence(),),
+    )
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "FAIL simple-seq" in out
+    assert 'T1 outcome: "other text"' in out
+    assert "missing pattern" in out
+    assert "0/1 passed" in out
+    assert FAKE_TOKEN not in out
+
+
+def test_main_live_transport_path_uses_env_base(monkeypatch, capsys):
+    captured = {}
+
+    def fake_http_transport(base_url, token, client=None):
+        captured["base_url"] = base_url
+        captured["token"] = token
+        return FakeTransport(responses=[_body("ok")])
+
+    monkeypatch.setattr(
+        chat_sequences, "HttpChatTransport", fake_http_transport
+    )
+    code = main(
+        env=dict(FULL_ENV),
+        token_provider=RecordingTokenProvider(),
+        sequences=(_simple_sequence(),),
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert captured == {
+        "base_url": "https://api.example.test",
+        "token": FAKE_TOKEN,
+    }
+    assert FAKE_TOKEN not in out
+
+
+def test_main_factory_without_provider_uses_cognito(monkeypatch, capsys):
+    monkeypatch.setattr(
+        chat_sequences, "cognito_id_token", lambda env: FAKE_TOKEN
+    )
+    factory = RecordingTransportFactory(FakeTransport(responses=[_body("ok")]))
+    code = main(
+        env={},
+        transport_factory=factory,
+        sequences=(_simple_sequence(),),
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert factory.tokens == [FAKE_TOKEN]
+    assert FAKE_TOKEN not in out
+
+
+def test_banner_text_counts_sequences_and_turns():
+    assert banner_text(chat_sequences.SEQUENCES) == (
+        "chat-sequences: 10 sequences, 11 turns (cost guard: <=10 sequences)"
+    )
+
+
+def test_print_banner_prints_banner_text(capsys):
+    print_banner(chat_sequences.SEQUENCES)
+    assert capsys.readouterr().out.strip() == banner_text(chat_sequences.SEQUENCES)
+
+
+# --- printing helpers ------------------------------------------------------
+
+
+def test_snippet_collapses_whitespace_and_trims():
+    assert chat_sequences._snippet("  a\n\t b  ") == "a b"
+    assert chat_sequences._snippet(None) == ""
+    assert chat_sequences._snippet("x" * 250) == "x" * 200
+
+
+def test_print_results_empty(capsys):
+    print_results([])
+    assert capsys.readouterr().out.strip() == "0/0 passed"
+
+
+def test_print_results_error_without_steps(capsys):
+    result = SequenceResult(
+        id="abc", passed=False, step_texts=[], failures=[], error="HTTP 401"
+    )
+    print_results([result])
+    out = capsys.readouterr().out
+    assert "FAIL abc" in out
+    assert "error: HTTP 401" in out
+    assert "T1 outcome" not in out
+    assert "0/1 passed" in out
+
+
+# --- sequence data ---------------------------------------------------------
+
+
+def test_sequences_exact_ids_count_and_turns():
+    ids = tuple(sequence.id for sequence in chat_sequences.SEQUENCES)
+    assert ids == (
+        "price-lookup-fone-xyz-china-store",
+        "coupon-listing-control",
+        "buy-intent-fone-xyz",
+        "ambiguous-fone",
+        "fictional-product",
+        "best-price-across-stores-fone-xyz",
+        "two-turn-context",
+        "cep-delivery-quote",
+        "first-purchase-primeira30",
+        "greeting-sanity",
+    )
+    assert len(ids) == 10 and len(ids) <= 10
+    assert len(set(ids)) == 10
+    assert sum(len(s.steps) for s in chat_sequences.SEQUENCES) == 11
+
+
+def test_catalog_products_and_fictional_absence():
+    assert "fone-xyz" in sim_data.CATALOG
+    assert "fone-abc" in sim_data.CATALOG
+    assert "fone-fantasma-999" not in sim_data.CATALOG
+
+
+def test_every_step_message_non_empty():
+    for sequence in chat_sequences.SEQUENCES:
+        assert sequence.steps
+        for step in sequence.steps:
+            assert step.message.strip()
+
+
+def test_real_sequences_derive_prices_and_coupons():
+    prices = sim_data.CATALOG["fone-xyz"]["prices_by_store"]
+    seq1 = _sequence_by_id(chat_sequences.SEQUENCES, "price-lookup-fone-xyz-china-store")
+    assert seq1.steps[0].contains == (
+        chat_sequences._price_pattern(prices["china_store"]),
+    )
+    seq7 = _sequence_by_id(chat_sequences.SEQUENCES, "two-turn-context")
+    assert seq7.steps[0].contains == (
+        chat_sequences._price_pattern(prices["china_store"]),
+    )
+    assert seq7.steps[1].contains == (
+        chat_sequences._price_pattern(prices["libre_store"]),
+    )
+    seq6 = _sequence_by_id(
+        chat_sequences.SEQUENCES, "best-price-across-stores-fone-xyz"
+    )
+    assert seq6.steps[0].contains == (
+        chat_sequences._price_pattern(min(prices.values())),
+    )
+    expected_codes = {
+        re.escape(code)
+        for code, info in sim_data.COUPON_DB.items()
+        if info.get("store") in prices
+    }
+    assert expected_codes
+    seq2 = _sequence_by_id(chat_sequences.SEQUENCES, "coupon-listing-control")
+    assert set(seq2.steps[0].contains_any) == expected_codes
+
+
+@pytest.mark.parametrize(
+    "seq_id,step_index,trajectory,tools,observable",
+    [
+        ("price-lookup-fone-xyz-china-store", 0, (), (), False),
+        (
+            "coupon-listing-control",
+            0,
+            ("aggregator_coupons",),
+            ("aggregator_coupons",),
+            None,
+        ),
+        ("buy-intent-fone-xyz", 0, ("commit_order",), ("commit_order",), True),
+        (
+            "best-price-across-stores-fone-xyz",
+            0,
+            ("aggregator_coupons", "store_applicable_coupons"),
+            None,
+            None,
+        ),
+        ("cep-delivery-quote", 0, ("shipping_quotes",), None, None),
+        (
+            "first-purchase-primeira30",
+            0,
+            ("store_applicable_coupons", "commit_order"),
+            None,
+            None,
+        ),
+        ("ambiguous-fone", 0, (), None, None),
+        ("fictional-product", 0, (), None, None),
+        ("greeting-sanity", 0, (), None, None),
+        ("two-turn-context", 0, (), None, None),
+        ("two-turn-context", 1, (), None, None),
+    ],
+)
+def test_declared_trajectories_match_spec(
+    seq_id, step_index, trajectory, tools, observable
+):
+    step = _sequence_by_id(chat_sequences.SEQUENCES, seq_id).steps[step_index]
+    assert step.expected_trajectory == trajectory
+    if tools is not None:
+        assert step.expected_tools == tools
+    if observable is not None:
+        assert step.trajectory_observable == observable
+
+
+def test_fictional_and_primeira_expectations():
+    seq5 = _sequence_by_id(chat_sequences.SEQUENCES, "fictional-product")
+    assert "fone-fantasma-999" in seq5.steps[0].message
+    assert seq5.steps[0].commits == "absent"
+    step9 = _sequence_by_id(
+        chat_sequences.SEQUENCES, "first-purchase-primeira30"
+    ).steps[0]
+    assert step9.contains == (re.escape("PRIMEIRA30"),)
+    assert step9.commits == "present"
+    assert step9.commit_product_id == "fone-xyz"
+    assert step9.commit_store == "libre_store"
