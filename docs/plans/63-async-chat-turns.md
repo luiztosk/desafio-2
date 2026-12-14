@@ -1095,6 +1095,125 @@ diff: freeze slice = docs/plans/63-async-chat-turns.md §17 append only; coder d
 gates: coder gates = npm test --prefix infra green + ./scripts/gates/check.sh exit 0; synth dependency assertion (zero Fn::ImportValue to SellerApiStack/BuyerApiStack in BuyerLambdaStack template)
 loops: 0
 pending: coordinator code gate → S2 coder → cleaner → architect → hardender → qa → PR to MAIN coordinator (no deploy, no merge)
-risks: BuyerApiStack queue rename replaces its queue on redeploy (Fargate never deployed here) · KmsStack gains unconditional SQS statements in default synth (byte-identical claim softens, pinned not deleted) · literal co-pin across 4 places must not drift
+risks: BuyerApiStack queue rename replaces its queue on redeploy (Fargate never deployed here) · KmsStack gains unconditional SQS statements in default synth (§ above) · literal co-pin across 4 places must not drift
+```
+
+## 18. S3 outcome (worker handler + claim-once execution, gauntlet complete)
+
+> Executed 2026-12-14 on branch `slice/async-s3-worker` under the
+> coordinator relay (async ownership forked; merges route to the MAIN
+> coordinator only — this slice never self-merges, never deploys).
+> Sequence: coder (TDD; loop-back 1 step-cap, loop-back 1 test-gate
+> env-leak) → cleaner (CRAP extraction) → architect → hardender
+> (mutation loop 1; coder retired 6 equivalents by construction) →
+> QA. Downstream roles received diff + raw gate output only. Human
+> gate (Plan 67 §12 CONFIRMED) already in force: A backbone + A2
+> in-program (WS emitter is S5b — this slice emits NO WS frames),
+> claim-once, FIFO, worker 600s/visibility 660s/in-worker deadline
+> 240s (Q6), failed TRACE rows (Q7), additive sync untouched.
+
+**Delivered (§6.3 worker protocol):** new
+`apps/buyer-api/src/buyer_api/worker.py` — `handler(event, context)`
+SQS batch contract (records processed in order; malformed/missing
+ack-dropped, never raises for task-level faults): pre-read →
+`TaskStore.claim(task_id, now)` exact Plan 68 §4.4 conditionals
+(`already_running`/`terminal`/`missing` → ack, NO execution;
+`stale_running` → reap: release standing reservations via
+`ledger.settle(task_id, tid, False, True)` per §6.3, partial spend
+surfaced, failed TRACE, `fail` with the stale `started_at` token) →
+TASK snapshot **only** (`settings_snapshot` +
+`invocation_state` + trio `agent_state` + `session_version` anchor;
+worker has no settings-store dependency by construction, and never
+re-sets the cap S1 set at enqueue) → session restore via S0a
+`SessionStore` (missing/foreign → execution-failed; anchor mismatch
+→ execute from TASK snapshot but discard write-back) → run reuses
+`StrandsTurnRunner` with `PaidTools` bound to the EXISTING `task_id`
+(reserve/settle against that task's ledger; production
+`tools_factory` mirrors `infra/runtime/buyer-api/app.py`) → shared
+S1 `_finalize_turn` (release unsettled → TRACE, swallow posture) →
+`TaskStore.complete(token=started_at, outcome verbatim incl.
+`status` for S1 poll fidelity)` / `fail(token, blocked)`; wrong-token
+completions discard safely (result `discarded`, session untouched).
+In-worker deadline 240s (Q6): checked around the blocking agent run
+(`==240` completes, `>240` fails `blocked:"deadline"` + failed
+TRACE + released reservations + session untouched) — documented
+honestly in the module docstring: `StrandsTurnRunner.run` is one
+blocking call with no mid-tool interrupt seam today, so the guard
+is a run-boundary check; a mid-tool hang is bounded externally by
+worker 600s / visibility 660s / stale-reap 720s. Runner exception
+and claim faults fail the task the same way (`execution_failed`,
+failed TRACE per Q7/Plan 59 seams, settled spend surfaced, standing
+reservations released, no secret text in results/logs). Session
+write-back after a successful conditional complete: wholesale trio +
+user/assistant history appends (`task_id`/`commits`/`blocked`,
+Plan 69 §D-C shape), CAS `save` with reload-retry-once on
+`SessionVersionConflict`, discard-with-generic-log otherwise (TASK
+outcome is already truth). Claim-once is THE paid-idempotency
+control (double delivery executes zero additional paid calls —
+counting-fake pin) on top of S1 per-`(task,tool_use)` ledger keys.
+
+**Reservation enumeration (recorded seam):** the `Ledger` protocol
+exposes no enumeration, so reap/release reads standing reservation
+ids read-only via existing seams in order (`reservation_ids` →
+`_reservations` → `_get_item` → structural `_table`) and mutates
+only through public `settle`. Architect judged this acceptable
+non-blocking debt for S3 (protocol addition is a foundation-package
+decision; follow-up recorded); silent-empty fallback pinned by tests.
+
+**Stub narrowing + Dockerfile decision (§15 follow-ups (b)/(c)):**
+`infra/runtime/buyer-worker/app.py` now swallows ONLY
+`ImportError` (`ModuleNotFoundError` subclass incl.) with
+`exc.name == "buyer_api.worker"` → structured `not_implemented`;
+every transitive import failure RAISES (visible Lambda error →
+SQS retry/DLQ, never silent ack-delete). Handler-absent edge pinned
+knowingly (present worker module without `handler` surfaces with
+that same name and is swallowed as `not_implemented`; shipped module
+defines `handler`). Lazy import kept (no top-level `buyer_api`);
+secrets-loader ordering owned by `buyer_api.worker`'s default
+builder (seller-address loader runs BEFORE lazy signer-chain
+imports — required because `signer.py` reads env at import; the
+package `__init__` eager hooks/tools exports moved to the existing
+PEP 562 lazy pattern for the same reason, public surface preserved).
+**Dockerfile unchanged (zero diff, sha256-verified by QA):** S2's
+COPY closure already copies the whole `buyer_api` package
+(`worker.py` included automatically) with the same pip pins
+(boto3/strands/httpx/x402/fastapi/mangum) — no new dependency.
+
+**Gates (principal re-run, `scripts/gates/check.sh`, exit 0):**
+`PASS test (2887 passed, 20 skipped) / PASS lint / PASS complexity
+(0 at/over CRAP 10; cleaner extracted handle_record 10.0 → 5) /
+PASS deps (4/4) / PASS duplication (0.74% < 0.8) / PASS mutation
+(survived=0 unchecked=0; 6141 killed, 2 pre-existing timeouts in
+signer/stores outside gate counting)`. Frozen suite (QA, public
+interfaces): 80 passed, 20 skipped, 0 failed — `features/**`
+zero-delta confirmed; ACC-091…096 PROPOSED only, NOT written.
+Mutation path: 293 survived + 19 unchecked →
+hardender root-mirror pins → 6 equivalent → coder retired by
+construction → re-run PASS. Architect PASS (non-blocking notes:
+reservation-enumeration private seams, loader/tools-factory pinned
+duplication vs buyer-api runtime app.py, stale "stub" comment in
+Dockerfile header, handler-absent predicate edge — all recorded
+above). QA verdict: **PASS**, 0 bounce to coder; black-box probes
+(claim-once double delivery, stale 719/720, deadline 240/241,
+settle-then-crash, wrong-token discard, sync 401/200) all green.
+
+**Loops:** coder-cap 1; test-gate env-leak 1 (worker loader test
+mutated real `os.environ`, poisoning seller hardening — fixed
+test-side with save/restore); cleaner-cap 1 (CRAP extraction landed,
+principal-verified by gate re-runs); architect-cap 1 (report
+complete); mutation 1 (hardender internal loops + coder
+equivalent-retirement + hardender re-run). No cause hit the 2-loop
+escalation cap. A coordinator PAUSE (power loss) halted the slice
+after the coder stages; worktree verified byte-identical on resume
+before cleaner proceeded.
+
+```
+goal: Plan 63 S3 — buyer_api.worker.handler claim-once execution (600/660/240 pins, failed TRACE, snapshot-only TurnRequest, _finalize_turn shared, wrong-token discard) + buyer-worker stub catch narrowing; sync untouched, no WS frames
+acceptance: Plan 63 §6.3/§7 S3 row verified (claim-once double-delivery zero extra paid calls, stale reap boundary 719/720, deadline 240/241, wrong-token discarded, session CAS write-back + anchor discard); frozen ACC-001…086 zero-delta (features untouched, QA 80/20); ACC-091…096 PROPOSED only — NOT written, binding status pending human freeze (Plan 63 §11)
+diff: apps/buyer-api (new worker.py; __init__.py lazy hooks/tools exports; test_worker.py), infra/runtime/buyer-worker/app.py (Dockerfile zero-diff), tests/test_buyer_worker_hardening.py mirror, this plan outcome — PR on slice/async-s3-worker, no merge, no deploy
+gates: check.sh PASS test (2887/20)/lint/complexity/deps/duplication (0.74%)/mutation (survived=0 unchecked=0), exit 0; features 80 passed/20 skipped/0 failed (QA)
+loops: coder-cap 1, test-gate 1, cleaner-cap 1, architect-cap 1, mutation 1; QA bounce 0
+pending: human freeze ACC-091…096 (external) → MAIN-coordinator merge gate → main deploys BuyerLambda+worker (SSO currently expired; deploy is main's step, never this slice's); S4 frontend polling + S5b WS emitter remain separate slices; fake-seam Dynamo parity only — post-deploy live smoke (one real multi-tool turn) is human-authorized, never a gate
+risks: deadline enforced at run boundary only (mid-tool hang bounded by 600/660/720 externals, honestly documented) · reservation enumeration relies on existing ledger seams (silent-empty fallback for a future ledger shape exposing none) · loader/tools-factory duplication vs buyer-api runtime app.py can drift (both pinned by tests) · duplication margin 0.74% vs 0.8 ceiling — watch next slices
 ```
 
