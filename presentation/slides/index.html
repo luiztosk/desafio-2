@@ -121,7 +121,29 @@
       </ul>
     </section>
 
-    <!-- 6 · PEDIDO / ROADMAP -->
+    <!-- 6 · MUTAÇÃO / CONFIANÇA -->
+    <section class="step station wide carrier-code" data-x="10400" data-y="760" data-rotate="-1" data-scale="1.1"
+             data-notes="Mutação (reserva · perguntas de confiança) — não desloca demo nem KPI. Gatilho: &quot;como confiam no código escrito por agentes?&quot; Três números: mutantes mortos 764 → 3.944 no repo, 0 sobreviventes em cada gate, 110 não verificados no ledger viraram 0/0. Coração: a linha destacada é onde &quot;==&quot; vira &quot;!=&quot; (mutante _29): o cabeçalho passa a afirmar ser nosso com assinatura de chave errada. Honesto: o facilitador do seller reverifica ecrecover e rejeita — fundos intactos; o que quebra é o contrato de integridade. Detalhe: docs/plans/74-mutation-metrics.md §3.2 e docs/plans/75-mutation-presentation-notes.md (slide 6). Frases faladas: presentation/script.md §Mutação.">
+      <p class="kicker">Confiança · prova</p>
+      <h2>Testes que notam o <em>erro</em>.</h2>
+      <div class="cols">
+        <div class="card accent"><p class="big-number">764 → 3.944</p><p>mutantes mortos</p></div>
+        <div class="card"><p class="big-number">0</p><p>sobreviventes · sem teste</p></div>
+        <div class="card"><p class="big-number">110 → 0/0</p><p>não verificados no ledger</p></div>
+      </div>
+      <div class="excerpt">
+        <p class="path">apps/buyer-api/src/buyer_api/signer.py:380-384</p>
+        <pre><code class="language-python">for recid in (0, 1):
+    recovered = _recover_payer_candidate(digest, r, s, recid)
+<span class="hit">    if recovered is not None and recovered.lower() == payer.lower():</span>
+        raw = r.to_bytes(32) + s.to_bytes(32) + bytes([27 + recid])
+        return "0x" + raw.hex()</code></pre>
+      </div>
+      <p class="small">_29: == vira != — chave errada vira prova nossa.</p>
+      <p class="footnote">Rejeitada a jusante: integridade quebrada, fundos intactos.</p>
+    </section>
+
+    <!-- 7 · PEDIDO / ROADMAP -->
     <section class="step station" data-x="11350" data-y="120" data-rotate="1" data-scale="1.1"
              data-notes="Pedido (fechamento, ~30s se incluído nos 6 min). O que já está no ar vs o que o financiamento destrava: login Cognito na UI + convites por e-mail (admin raiz), signer KMS de produção, simulação mainnet com preço de equilíbrio, e escala de volume. Terminar com a visão: cada consulta de informação vira um micropagamento auditável — o agente negocia, a cadeia liquida, o teto protege.">
       <p class="kicker">O pedido</p>
@@ -133,7 +155,7 @@
       </div>
     </section>
 
-    <!-- 7 · OVERVIEW / closing map -->
+    <!-- 8 · OVERVIEW / closing map -->
     <section class="step station overview" data-x="5700" data-y="0" data-rotate="0" data-scale="3.6"
              data-notes="Mapa final: recuar para mostrar a jornada inteira. Perguntas (1 min): ter à mão — breakeven (39 jornadas/mês), tx e6ff…a88e, custo do benchmark (US$ 0,23), e o plano B (vídeo/capturas) caso a demo ao vivo falhe.">
       <p class="kicker">A jornada completa</p>

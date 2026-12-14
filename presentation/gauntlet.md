@@ -3,24 +3,31 @@
 > Companion to `presentation/script.md` (pt-BR audience script). This document
 > is in English (repo language rule). Spoken lines in §3 quote pt-BR
 > audience-facing text with an English gloss. Every path and command cited
-> below was verified to exist in this worktree on 2026-12-13.
+> below was verified to exist in this worktree on 2026-12-13; recounts
+refreshed 2026-12-14 on base `e0519cd` (see §Recounts).
 
 ## Recounts (run by the author; methods and actual results)
 
 | Recount | Method | Actual result |
 |---|---|---|
-| Distinct ACC ids | `grep -rhoE "ACC-[0-9]{3}" features/*.feature \| sort -u \| wc -l` | **73** = ACC-001…066 + ACC-072…078; ACC-067…071 absent |
-| Scenario lines | `grep -c Scenario features/*.feature` (001:7, 002:4, 003:7, 004:10, 005:13, 006:19, 007:6, 008:7) | **73** |
-| BDD-bound ACC tags | Count of `BOUND_ACC_TAGS` entries in `features/conftest.py` (set literal, lines 47–101; verified by parsing the set and by `grep -c` over its lines) | **53** — **correction: the specifier handoff expected 54; the actual count in this worktree is 53.** Say "73 tagged, 53 BDD-bound", never "all bound". Unbound scenarios are collected as explicit skips with a reason, not deleted (see `features/conftest.py` `SKIP_REASON`). |
-| Test function definitions | `grep -rn "def test_" --include="*.py" apps packages tests benchmarks features \| wc -l` | **1087** definitions (apps 256, packages 164, tests 618, benchmarks 49, features 0). These are *definitions in the scoped directories*, not collected items; parametrization expands some definitions into many collected cases, so the collected-item count differs. |
+| Distinct ACC ids | `grep -rhoE "ACC-[0-9]{3}" features/*.feature \| sort -u \| wc -l` | **85** = ACC-001…066 + ACC-072…090; ACC-067…071 absent |
+| Scenario lines | `grep -c Scenario features/*.feature` (001:7, 002:4, 003:7, 004:10, 005:13, 006:19, 007:6, 008:7, 009:8, 010:4) | **85** |
+| BDD-bound ACC tags | Count of `BOUND_ACC_TAGS` entries in `features/conftest.py` (set literal, lines 47–113; AST-parsed for this refresh). Unbound = distinct − bound | **65** bound — say "85 tagged, 65 BDD-bound", never "all bound". Unbound (20): ACC-015, ACC-017, ACC-018, ACC-025, ACC-028, ACC-046, ACC-048, ACC-049, ACC-050, ACC-051, ACC-052, ACC-063, ACC-064, ACC-072…078. Unbound scenarios are collected as explicit skips with a reason, not deleted (see `features/conftest.py` `SKIP_REASON`). |
+| Test function definitions | `grep -rn "def test_" --include="*.py" apps packages tests benchmarks features \| wc -l` | **1831** definitions (apps 628, packages 180, tests 958, benchmarks 65, features 0). These are *definitions in the scoped directories*, not collected items; parametrization expands some definitions into many collected cases, so the collected-item count differs. |
 
 Other verified repository facts: `.kilo/agent/` holds 7 `gauntlet_*.md`
 files; `.kilo/command/` holds `gates.md`, `review-clean.md`, `handoff.md`;
 `kilo.json` sets `"default_agent": "gauntlet_main"`;
 `scripts/gates/check.sh` aggregates, in this order, `test lint complexity
-deps duplication mutation`; **`.github/workflows/` does not exist** (the
-`.github` directory itself is absent — workflow gap, see R1/R2);
-`presentation/assets/` originally held only `assets/README.md` (Plan-B shots).
+deps duplication mutation`; **`.github/workflows/ci.yml` exists** —
+jobs Lint (`scripts/gates/lint.sh`), Test (`scripts/gates/test.sh` under
+coverage), Build web (`npm` in `apps/web`); triggers on `pull_request`
+and on `push` to `main`; its header states mutation/complexity/
+duplication are deliberately excluded (slow; the local aggregate
+remains the truth); no credentials, no deploy step;
+`presentation/assets/` holds `README.md`, the pajama still +
+`uncle-bob-pajamas-source.md`, and `checks-2026-12-14/` (slide-check
+screenshots).
 
 ## §1 Challenge-test mapping (R1–R5)
 
@@ -29,8 +36,8 @@ One row per challenge delivery requirement (`DONT-MODIFY-desafio-agentic-payment
 
 | Req | Challenge requirement (line) | Our proof | Exact command / evidence |
 |---|---|---|---|
-| R1 | Workflows for lint, tests and build (L49 "Use os workflows para lint, testes e build"; L43 GitHub workflows) | **GAP / open — sibling slice.** There is no `.github/workflows/` in this worktree; a workflow file is **not** claimed as satisfied. Locally, the same pinned checks run as shell gates: `./scripts/gates/check.sh` (aggregate) and per-gate `scripts/gates/{test,lint,complexity,deps,duplication,mutation}.sh` | `./scripts/gates/check.sh`; `scripts/gates/test.sh`, `scripts/gates/lint.sh`, `scripts/gates/complexity.sh`, `scripts/gates/deps.sh`, `scripts/gates/duplication.sh`, `scripts/gates/mutation.sh` |
-| R2 | README with PR-with-workflow + clean-clone test instructions (L69) | Clean-clone instructions exist in `README.md` ("Clone and sync": `git clone`, `uv sync`, `cp .env.example .env`; "Tests": `uv run pytest apps/seller-api/tests/test_402_response.py -q`). **GAP / open — sibling slice:** no PR workflow file exists to point at, so the "PR with workflow" half is not claimed | `README.md` §Clone and sync / §Tests; `uv sync`; `uv run pytest apps/seller-api/tests/test_402_response.py -q` |
+| R1 | Workflows for lint, tests and build (L49 "Use os workflows para lint, testes e build"; L43 GitHub workflows) | **Satisfied by `.github/workflows/ci.yml`** for lint/test/build: Lint job runs `scripts/gates/lint.sh`; Test job runs `scripts/gates/test.sh` under coverage; "Build web" job runs `npm ci` + `npm run build` in `apps/web`. Header caveat (by design): mutation/complexity/duplication are deliberately excluded from CI (slow); the local aggregate `scripts/gates/check.sh` remains the slice truth | `.github/workflows/ci.yml`; `./scripts/gates/check.sh`; `scripts/gates/lint.sh`, `scripts/gates/test.sh` |
+| R2 | README with PR-with-workflow + clean-clone test instructions (L69) | Clean-clone instructions exist in `README.md` ("Clone and sync": `git clone`, `uv sync`, `cp .env.example .env`; "Tests": `uv run pytest apps/seller-api/tests/test_402_response.py -q`). `.github/workflows/ci.yml` triggers on `pull_request` and on `push` to `main`, so PRs run the lint/test/build jobs; no further claim is made about PR-body contents | `README.md` §Clone and sync / §Tests; `.github/workflows/ci.yml` (`on:` triggers); `uv sync`; `uv run pytest apps/seller-api/tests/test_402_response.py -q` |
 | R3 | Live access test: buyer API 401 without token vs with token (L71) | Without token: `401 {"detail":"Missing bearer token"}` (exact wording, `README.md` buyer production-composition smoke). Tests: `apps/buyer-api/tests/test_chat.py`, `tests/test_buyer_hardening.py`. **Boundary:** the with-token happy path needs a real Cognito pool (JWKS verification) — dummy pool envs suffice only for the unauthenticated smoke, and the authenticated turn is deliberately not claimed by the host smoke (`README.md` §2) | `curl -si -X POST http://localhost:8000/chat …` → `401 {"detail":"Missing bearer token"}`; `apps/buyer-api/tests/test_chat.py`; `tests/test_buyer_hardening.py` |
 | R4 | Test HTTP 402, then complete a purchase (L57, L70) | 402 behaviour: `apps/seller-api/tests/test_402_response.py`; `README.md` seller smoke expects HTTP 402 + `PAYMENT-REQUIRED` header. Real settle: tx `0xe6ff196c79e34aa3bdbc3488c3d8d902af936f130193fbcb2f01880ec89ca88e` (0.01 USDC, Base Sepolia) recorded in `presentation/data.md`. `tests/test_smoke_live_x402.py` is an **offline-predicate** suite only (refusals/dry-run/signing guards) — it is not live-settle evidence | `curl -si "http://localhost:4021/agregador/cupons?limit=20"` → 402; `apps/seller-api/tests/test_402_response.py`; `presentation/data.md` §On-chain proof; `tests/test_smoke_live_x402.py` |
 | R5 | Scenario evidence table (L77–81) | See rows (a)–(c) below | See below |
@@ -44,13 +51,16 @@ R5 detail:
 **Which layer is the challenge test layer?** The pytest behaviour tests —
 including the frozen Gherkin ACC bindings in `features/*.feature` executed
 via pytest-bdd (`features/conftest.py`, `features/steps/`) — **are** the
-challenge test layer: 73 tagged ACC ids, **53 BDD-bound** (the other 20 are
-collected as explicit reasoned skips in this slice), 73 Scenario lines, and
-1087 `def test_` definitions across `apps packages tests benchmarks
-features`. Mutation, coverage, CRAP < 10, duplication and dependency checks
+challenge test layer: 85 tagged ACC ids, **65 BDD-bound** (the other 20 are
+collected as explicit reasoned skips in this slice), 85 Scenario lines, and
+1831 `def test_` definitions across `apps packages tests benchmarks
+features`. Hosted CI (`.github/workflows/ci.yml`) runs the lint, test
+and web-build jobs on PRs and pushes to `main`; the mutation
+meta-gate stays local by design (see R1). Mutation, coverage, CRAP < 10,
+duplication and dependency checks
 are **meta-gates**: they prove the tests actually test and the code stays
-clean enough for agents to work in, but they are **not substitutes** for a
-workflow file (R1/R2 GAPs) or for live evidence (401 smoke, 402-then-settle
+clean enough for agents to work in, but they are **not substitutes**
+for live evidence (401 smoke, 402-then-settle
 tx). Uncle Bob's framing, as recorded in
 `docs/references/uncle-bob-ai-agent-directives.md`: deterministic tools force
 what prose only requests — "tests not reviews".
@@ -102,7 +112,7 @@ Kilo mapping (all verified in this worktree):
 | QA owns frozen acceptance | `.kilo/agent/gauntlet_qa.md` (read-only; runs `pytest` over `features/`) | `.kilo/agent/gauntlet_qa.md`, `features/*.feature`, `features/conftest.py` |
 | Commands | `/gates` (principal, aggregate `check.sh`, verbatim output, exit≠0 = loop back); `/review-clean` (`gauntlet_qa`, diff + raw gate output + frozen ids only); `/handoff` (fixed template) | `.kilo/command/gates.md`, `.kilo/command/review-clean.md`, `.kilo/command/handoff.md` |
 | Pinned gates (6, aggregate order) | `scripts/gates/check.sh` runs `test lint complexity deps duplication mutation` — order matters: the test gate emits `coverage.json` consumed by the complexity/CRAP gate | `scripts/gates/check.sh` |
-| Frozen acceptance via pytest-bdd | `features/*.feature` (73 tagged ACC ids, 53 BDD-bound) collected by `features/conftest.py` through pytest-bdd scenario machinery; unbound scenarios skip with explicit reason | `features/conftest.py`, `features/steps/` |
+| Frozen acceptance via pytest-bdd | `features/*.feature` (85 tagged ACC ids, 65 BDD-bound) collected by `features/conftest.py` through pytest-bdd scenario machinery; unbound scenarios skip with explicit reason | `features/conftest.py`, `features/steps/` |
 | Parallel slices, PR-only integration | Agent Manager worktree-per-slice (`slice/<topic>` branches), PR-only merge to `main`, plus the local pre-push main guard in `.githooks/pre-push` | `docs/plans/19-agent-manager-worktrees.md`, `.githooks/pre-push` |
 
 **Honest D4 caveat (mandatory).** Role separation in Kilo subagents is
@@ -121,7 +131,7 @@ output + frozen acceptance ids only** — never the coder's summary
 Sources: `docs/plans/13-gauntlet-kilo-agents.md` §3/D4,
 `docs/plans/15-role-protocol.md`, `docs/references/kilo-subagent-permissions.md`.
 
-## §3 Speaker beats (fit the 6:00 script; do not edit `script.md`)
+## §3 Speaker beats (fit the 6:00 script; mutation reserve lines added to `script.md` 2026-12-14)
 
 Timing frame from `presentation/script.md`: **6:00 presentation + 1:00
 questions**; Solution station **1:20–3:20 (2 min)**; Resultado
