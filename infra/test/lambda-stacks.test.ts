@@ -316,7 +316,7 @@ function assertBuyerCorsConfiguration(
 describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
   const template = templates.sellerLambda;
 
-  it('has exactly 1 function, 1 API, 4 routes, 0 authorizers', () => {
+  it('has exactly 1 function, 1 API, 5 routes, 0 authorizers', () => {
     assert.equal(countOfType(template, 'AWS::Lambda::Function'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 0);
@@ -325,11 +325,42 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
       .sort();
     assert.deepEqual(routeKeys, [
       'GET /agregador/cupons',
+      'GET /catalog/products/{product_id}',
       'GET /offers',
       'POST /entregas/cotacoes',
       'POST /loja/cupons/aplicaveis',
     ]);
     assertLambdaRoutes(template, 'SellerLambdaStack');
+  });
+
+  it('registers the catalog product route without an authorizer, targeting the sole integration', () => {
+    const [integrationId] = onlyResource(
+      template,
+      'AWS::ApiGatewayV2::Integration',
+    );
+    const catalogRoutes = resourcesOfType(
+      template,
+      'AWS::ApiGatewayV2::Route',
+    ).filter(
+      ([, r]) => r.Properties?.RouteKey === 'GET /catalog/products/{product_id}',
+    );
+    assert.equal(
+      catalogRoutes.length,
+      1,
+      'exactly one catalog product route must exist',
+    );
+    const [catalogRouteId, catalogRoute] = catalogRoutes[0];
+    assert.equal(
+      'AuthorizerId' in (catalogRoute.Properties ?? {}),
+      false,
+      `${catalogRouteId} must not set an AuthorizerId property`,
+    );
+    assert.ok(
+      JSON.stringify(catalogRoute.Properties?.Target ?? {}).includes(
+        integrationId,
+      ),
+      `${catalogRouteId} Target must reference the sole integration ${integrationId}`,
+    );
   });
 
   it('contains zero ELB/ECS/EC2/CloudFront/VpcLink/table types (SCP point)', () => {
@@ -839,6 +870,37 @@ describe('buyer CORS preflight (live preflight fix)', () => {
       resourcesOfType(templates.sellerFargate, 'AWS::ApiGatewayV2::Api'),
       [],
     );
+  });
+
+  it('forwards every path at the seller Fargate listener: 0 ListenerRules, 1 Listener default-forwarding to the sole TargetGroup', () => {
+    assert.equal(
+      countOfType(
+        templates.sellerFargate,
+        'AWS::ElasticLoadBalancingV2::ListenerRule',
+      ),
+      0,
+      'SellerApiStack must contain zero AWS::ElasticLoadBalancingV2::ListenerRule resources',
+    );
+    const [targetGroupId] = onlyResource(
+      templates.sellerFargate,
+      'AWS::ElasticLoadBalancingV2::TargetGroup',
+    );
+    const [, listener] = onlyResource(
+      templates.sellerFargate,
+      'AWS::ElasticLoadBalancingV2::Listener',
+    );
+    const defaultActions = asArray(
+      listener.Properties?.DefaultActions,
+    ) as Array<Record<string, any>>;
+    assert.equal(
+      defaultActions.length,
+      1,
+      'SellerApiStack listener must have exactly 1 DefaultAction',
+    );
+    assert.deepEqual(defaultActions[0], {
+      TargetGroupArn: { Ref: targetGroupId },
+      Type: 'forward',
+    });
   });
 });
 
