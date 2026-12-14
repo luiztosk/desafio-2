@@ -40,7 +40,7 @@ from buyer_api.paid import (
     InMemoryMismatchRecorder,
     PaidCallExecutor,
 )
-from buyer_api.signer import Signer
+from buyer_api.signer import Signer, derive_payer_address
 from buyer_api.tools import PaidTools
 from buyer_api.turn_runner import StrandsTurnRunner
 
@@ -67,11 +67,13 @@ def _verify_fn(token: str) -> dict:  # verify_fn contract: auth.py:35
 
 
 def _tools_factory(request):
+    signer = Signer()
     executor = PaidCallExecutor(
         guard_core=BudgetGuardCore(request.ledger),
-        signer=Signer(),
+        signer=signer,
         transport=HttpxSellerTransport(os.environ["SELLER_API_URL"]),
         recorder=InMemoryMismatchRecorder(),
+        payer=derive_payer_address(key_id=signer.key_id),
     )
     tools = PaidTools(executor)
     return [

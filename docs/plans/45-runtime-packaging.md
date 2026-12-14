@@ -884,3 +884,58 @@ hardender: skipped per D8 (glue-only entrypoints) — or <reopened cause>
 risks: R1 docker-at-synth · R4 JWKS happy path unsmoked · R5 in-memory stores · R7 CLI/lib skew (empirically discharged)
 delivery: branch push + PR to main on QA pass; never push main, never merge
 ```
+
+## 7. Outcome — KMS payer derivation (§4.4 deferral, 2026-12-14)
+
+Live evidence (coordinator 2026-12-13): deployed buyer paid tools
+blocked pre-flight — `PaidCallExecutor` payer defaulted to the zero
+address and production composition never overrode it, so paid calls
+signed `from = 0x000…0` and never reached seller HTTP. The KMS wallet
+address is derived at runtime only; no deployed address literal is
+recorded in this repo.
+
+Implementation (branch `slice/kms-payer-derivation`):
+
+- `buyer_api.signer`: pure-Python Keccak-256 (no new dependency;
+  `hashlib.sha3_256` is FIPS SHA-3, not Keccak — pinned by vectors),
+  `address_from_public_key_der` (lazy `cryptography` DER parse,
+  secp256k1-only, EIP-55), `derive_payer_address` (lazy boto3
+  `kms:GetPublicKey`, per-key-id process cache on the default-client
+  path; injected client is an uncached test seam). Vector evidence:
+  privkey 1 → `0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf`; Hardhat #0
+  → `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`.
+- `buyer_api.paid`: fail-closed guard — a signer declaring a KMS key
+  id (`hasattr(signer, "key_id") and signer.key_id`) with an
+  empty/zero payer raises `ValueError` at executor construction.
+  Explicit non-zero payer always wins; fake-port/duck test signers and
+  the zero default for explicit-test compositions are unchanged.
+- `infra/runtime/buyer-api/app.py`: `_tools_factory` passes
+  `payer=derive_payer_address(key_id=signer.key_id)` (the same file is
+  copied into the buyer-lambda image, so both compositions derive).
+- `infra/src/stacks/kms.ts`: key-policy statement now grants
+  `['kms:Sign', 'kms:GetPublicKey']` to the buyer-payment role only
+  (jest pin: exactly one such statement; synth grep count 1).
+
+Gates (principal aggregate, verbatim summary): `2303 passed,
+20 skipped` test PASS · lint PASS · complexity PASS (378 checked,
+0 at/over CRAP 10) · deps PASS (4 kept) · duplication PASS (21 clones,
+0.74%) · mutation PASS (`survived=0 unchecked=0`). Infra jest
+82/82 pass. QA clean-context PASS: frozen `features/` 76 passed /
+20 skipped, zero delta; derivation/guard/composition/IAM probes all
+green. Loops: lint 1/2 closed (`TRY004` noqa — `ValueError` is the
+frozen invalid-key-material contract); mutation-equivalent 1/2
+closed (7 proven equivalents retired by behavior-identical
+restructures, Plan 59 precedent). Duplication red once was
+generated-tree (`apps/web/node_modules`) poisoning, adjudicated per
+§3 loop 1 — trees removed, not code.
+
+Recorded debt (architect, non-blocking): `cryptography` is a
+transitive-only uv dependency of `buyer-api` but a standalone pin
+(`51.0.1`) in both production Dockerfiles — those pins are now
+load-bearing. Declare it directly in `apps/buyer-api/pyproject.toml`
+(+ `uv.lock` regen) in the next slice authorized to touch them.
+
+Deferred (not this slice): coordinator redeploys buyer runtime after
+merge, human funds the derived wallet on Base Sepolia, then live
+paid smoke. No deploy from the slice session; delivery is
+commit + push + PR to `main` on QA pass, never merge.

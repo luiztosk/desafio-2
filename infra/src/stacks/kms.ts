@@ -10,7 +10,9 @@ import { CfnOutput, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 
 // Asymmetric signing key + the buyer-payment task role (Plan 31 D1).
-// The key policy grants kms:Sign to that role only. Note: CDK also emits
+// The key policy grants kms:Sign and kms:GetPublicKey (payer-address
+// derivation from the key public key, Plan 45 §4.4 deferral) to that
+// role only. Note: CDK also emits
 // its default account-root enable-IAM statement on every KMS key; that is
 // the standard root-enable statement, not a Sign grant added by this code.
 // allowLambdaSign (Plan 52 D5, default false) additionally trusts the
@@ -88,7 +90,7 @@ export class KmsStack extends Stack {
 
     this.key.addToResourcePolicy(
       new PolicyStatement({
-        actions: ['kms:Sign'],
+        actions: ['kms:Sign', 'kms:GetPublicKey'],
         principals: [new ArnPrincipal(this.buyerPaymentRole.roleArn)],
         resources: ['*'],
       }),

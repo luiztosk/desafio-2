@@ -7495,3 +7495,487 @@ def test_settingsload_create_app_unknown_backend_before_settings(monkeypatch):
         )
     assert table.get_calls == []
     assert table.put_calls == []
+
+
+# ---------------------------------------------------------------------------
+# KMS payer composition (Plan 45 §4.4 deferral): the production entrypoint
+# infra/runtime/buyer-api/app.py wires payer=derive_payer_address(...) into
+# PaidCallExecutor. Subprocess-behavioral (precedent above): the real module
+# is loaded with production-like env; only derive_payer_address is patched.
+# mangum is absent from the uv env (Dockerfile-only pin), so the runner
+# stubs sys.modules["mangum"] with a dummy class before exec — principal
+# adjudication 2026-12-14 (Lambda ASGI adapter, irrelevant to factory
+# wiring; everything else stays real). Additions only.
+# ---------------------------------------------------------------------------
+_KMS_COMPOSITION_SCRIPT = "\n".join(
+    [
+        "import importlib.util, os, sys, types",
+        "from types import SimpleNamespace",
+        "_stub = types.ModuleType('mangum')",
+        "class _DummyMangum:",
+        "    def __init__(self, app=None, **kwargs):",
+        "        self.app = app",
+        "_stub.Mangum = _DummyMangum",
+        "sys.modules['mangum'] = _stub",
+        "root = os.getcwd()",
+        "for _p in (os.path.join(root, 'apps/buyer-api/src'), os.path.join(root, 'packages/shared-python/src')):",
+        "    sys.path.insert(0, _p)",
+        "spec = importlib.util.spec_from_file_location('buyer_prod_app', os.path.join(root, 'infra/runtime/buyer-api/app.py'))",
+        "mod = importlib.util.module_from_spec(spec)",
+        "spec.loader.exec_module(mod)",
+        "mode = os.environ.get('KMS_COMPOSITION_MODE', 'ok')",
+        "recorded = {}",
+        "def fake_derive(key_id=None):",
+        "    recorded['key_id'] = key_id",
+        "    return '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf' if mode == 'ok' else '0x' + '00' * 20",
+        "mod.derive_payer_address = fake_derive",
+        "try:",
+        "    tools = mod._tools_factory(SimpleNamespace(ledger=object()))",
+        "except ValueError:",
+        "    print('RAISED')",
+        "    raise SystemExit(0)",
+        "executor = tools[0].__self__.executor",
+        "assert executor.payer == '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf', executor.payer",
+        "assert executor.signer.key_id == 'composition-test-key', executor.signer.key_id",
+        "assert recorded.get('key_id') == 'composition-test-key', recorded",
+        "print('OK')",
+    ]
+)
+
+
+def _kms_composition_run(mode):
+    import os as _os
+    from pathlib import Path as _Path
+
+    # Root resolution must survive the mutmut copy (tests/ mirrored under
+    # mutants/, where infra/ and apps/ do not exist): walk up from this
+    # file (then cwd) to the directory holding the production entrypoint.
+    root = _Path(__file__).resolve().parents[1]
+    for _candidate in (
+        *_Path(__file__).resolve().parents,
+        *_Path(_os.getcwd()).resolve().parents,
+        _Path(_os.getcwd()).resolve(),
+    ):
+        if (_candidate / "infra" / "runtime" / "buyer-api" / "app.py").is_file():
+            root = _candidate
+            break
+    env = dict(_os.environ)
+    env.update(
+        {
+            "SELLER_ADDRESS": "0x" + "11" * 20,
+            "X402_KMS_KEY_ID": "composition-test-key",
+            "AWS_REGION": "us-east-1",
+            "AWS_ACCESS_KEY_ID": "test",
+            "AWS_SECRET_ACCESS_KEY": "test",
+            "COGNITO_USER_POOL_ID": "dummy",
+            "COGNITO_USER_POOL_CLIENT_ID": "dummy",
+            "SELLER_API_URL": "http://seller.invalid",
+            "KMS_COMPOSITION_MODE": mode,
+        }
+    )
+    env.pop("LEDGER_BACKEND", None)
+    return subprocess.run(
+        [sys.executable, "-c", _KMS_COMPOSITION_SCRIPT],
+        cwd=str(root),
+        env=env,
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=120,
+    )
+
+
+def test_kms_payer_composition_factory_derives_payer():
+    completed = _kms_composition_run("ok")
+    assert completed.returncode == 0, completed.stderr
+    assert "OK" in completed.stdout, completed.stdout
+
+
+def test_kms_payer_composition_factory_zero_payer_raises():
+    completed = _kms_composition_run("zero")
+    assert completed.returncode == 0, completed.stderr
+    assert "RAISED" in completed.stdout, completed.stdout
+
+
+# ---------------------------------------------------------------------------
+# KMS payer derivation hardening (Plan 45 §4.4 deferral, mutation slice):
+# root mirrors of the apps/buyer-api derivation seam so the mutmut runner
+# (which maps only root tests/ onto mutants/src) covers the pure-Python
+# Keccak, DER->address derivation, derive_payer_address cache seams, and
+# the PaidCallExecutor KMS payer guard. Keccak digests are hard-coded
+# principal-probed vectors (independent pycryptodome oracle); no Crypto
+# import here. White-box pins on _keccak256: the public seam only ever
+# hashes 64-byte points and 40-char hex, so padding-edge (135 bytes) and
+# multi-block (>136 bytes) mutants survive public tests alone.
+# ---------------------------------------------------------------------------
+from buyer_api.signer import (  # noqa: E402
+    address_from_public_key_der as _kmsp_address_from_der,
+)
+from buyer_api.signer import (  # noqa: E402
+    derive_payer_address as _kmsp_derive_payer,
+)
+
+_KMSP_PRIV1_ADDRESS = "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf"
+_KMSP_PRIV2_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+_KMSP_ZERO = "0x" + "00" * 20
+_KMSP_GUARD_MESSAGE = (
+    "KMS-backed signer requires an explicit non-zero payer "
+    "address derived from the KMS public key"
+)
+
+
+def _kmsp_spki_der(private_key):
+    from cryptography.hazmat.primitives import serialization
+
+    return private_key.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+
+
+def _kmsp_secp256k1_der(priv_int):
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    return _kmsp_spki_der(ec.derive_private_key(priv_int, ec.SECP256K1()))
+
+
+_KMSP_PRIV1_DER = _kmsp_secp256k1_der(1)
+_KMSP_PRIV2_DER = _kmsp_secp256k1_der(
+    int(
+        "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+        16,
+    )
+)
+
+
+@pytest.mark.parametrize(
+    "data,expected_hex",
+    [
+        (b"", "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"),
+        (b"abc", "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"),
+        (
+            bytes(135),
+            "29e3704feeca7fb9ba229f0fa04d9b36449cf3ad6e1d85d9cfff3a10df9abc3e",
+        ),
+        (
+            bytes(136),
+            "3a5912a7c5faa06ee4fe906253e339467a9ce87d533c65be3c15cb231cdb25f9",
+        ),
+        (
+            b"a" * 200,
+            "96ea54061def936c4be90b518992fdc6f12f535068a256229aca54267b4d084d",
+        ),
+        (
+            bytes(range(256)),
+            "dc924469b334aed2a19fac7252e9961aea41f8d91996366029dbe0884229bf36",
+        ),
+        (
+            bytes(64),
+            "ad3228b676f7d3cd4284a5443f17f1962b36e491b30a40b2405849e597ba5fb5",
+        ),
+    ],
+    ids=["empty", "abc", "pad135", "block136", "a200", "range256", "zeros64"],
+)
+def test_kmsp_keccak256_vectors(data, expected_hex):
+    assert signer_module._keccak256(data).hex() == expected_hex
+
+
+def test_kmsp_address_from_der_vectors_and_bytearray():
+    assert _kmsp_address_from_der(_KMSP_PRIV1_DER) == _KMSP_PRIV1_ADDRESS
+    assert _kmsp_address_from_der(_KMSP_PRIV2_DER) == _KMSP_PRIV2_ADDRESS
+    assert _kmsp_address_from_der(bytearray(_KMSP_PRIV1_DER)) == _KMSP_PRIV1_ADDRESS
+
+
+@pytest.mark.parametrize(
+    "der",
+    [b"", b"garbage", _KMSP_PRIV1_DER[:-8]],
+    ids=["empty", "garbage", "truncated"],
+)
+def test_kmsp_address_from_der_malformed_refused(der):
+    with pytest.raises(ValueError) as excinfo:
+        _kmsp_address_from_der(der)
+    # Exact prefix pin: the wrapped parser error follows the colon.
+    assert str(excinfo.value).startswith("invalid public key DER: ")
+
+
+def test_kmsp_address_from_der_wrong_key_types_refused():
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+    rsa_der = _kmsp_spki_der(
+        rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    )
+    with pytest.raises(ValueError) as excinfo:
+        _kmsp_address_from_der(rsa_der)
+    assert str(excinfo.value) == "invalid public key: expected an EC public key"
+    for curve in (ec.SECP256R1(), ec.SECP384R1()):
+        der = _kmsp_spki_der(ec.generate_private_key(curve))
+        with pytest.raises(ValueError) as excinfo:
+            _kmsp_address_from_der(der)
+        assert str(excinfo.value) == (
+            "invalid public key: expected secp256k1 curve, "
+            f"got {curve.name}"
+        )
+
+
+class _KmspFakeKms:
+    def __init__(self, response=None, exc=None):
+        self.response = {"PublicKey": _KMSP_PRIV1_DER} if response is None else response
+        self.exc = exc
+        self.calls = []
+
+    def get_public_key(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.response
+
+
+def test_kmsp_derive_injected_client_records_key_id():
+    fake = _KmspFakeKms()
+    assert _kmsp_derive_payer(key_id="kmsp-key-1", kms_client=fake) == _KMSP_PRIV1_ADDRESS
+    assert fake.calls == [{"KeyId": "kmsp-key-1"}]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [{}, {"PublicKey": None}, object()],
+    ids=["missing", "none", "non-dict"],
+)
+def test_kmsp_derive_missing_public_key_value_error(response):
+    fake = _KmspFakeKms(response=response)
+    with pytest.raises(ValueError) as excinfo:
+        _kmsp_derive_payer(key_id="kmsp-key-1", kms_client=fake)
+    assert (
+        str(excinfo.value)
+        == "KMS get_public_key response has no PublicKey for payer derivation"
+    )
+    assert fake.calls == [{"KeyId": "kmsp-key-1"}]
+
+
+def test_kmsp_derive_client_exception_propagates():
+    fake = _KmspFakeKms(exc=RuntimeError("kmsp kms boom"))
+    with pytest.raises(RuntimeError, match="kmsp kms boom"):
+        _kmsp_derive_payer(key_id="kmsp-key-1", kms_client=fake)
+
+
+def test_kmsp_derive_bytearray_public_key_accepted():
+    fake = _KmspFakeKms(response={"PublicKey": bytearray(_KMSP_PRIV1_DER)})
+    assert _kmsp_derive_payer(key_id="kmsp-key-1", kms_client=fake) == _KMSP_PRIV1_ADDRESS
+
+
+def test_kmsp_derive_no_key_refuses_before_any_client(monkeypatch):
+    monkeypatch.setattr(signer_module, "KMS_KEY_ID", "")
+    fake = _KmspFakeKms()
+    with pytest.raises(ValueError) as excinfo:
+        _kmsp_derive_payer(key_id="", kms_client=fake)
+    assert str(excinfo.value) == (
+        "X402_KMS_KEY_ID is not set: cannot derive payer address "
+        "from a KMS public key"
+    )
+    assert fake.calls == []
+
+    def _exploding_client(*args, **kwargs):  # pragma: no cover - tripwire
+        raise AssertionError("boto3.client constructed on the no-key path")
+
+    _stub = sys.modules.get("boto3")
+    import types as _types
+
+    _fake_boto3 = _types.ModuleType("boto3")
+    _fake_boto3.client = _exploding_client  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "boto3", _fake_boto3)
+    try:
+        with pytest.raises(ValueError) as excinfo:
+            _kmsp_derive_payer(key_id=None, kms_client=None)
+        assert str(excinfo.value) == (
+            "X402_KMS_KEY_ID is not set: cannot derive payer address "
+            "from a KMS public key"
+        )
+    finally:
+        if _stub is not None:
+            monkeypatch.setitem(sys.modules, "boto3", _stub)
+
+
+@pytest.mark.parametrize("key_id", [None, ""])
+def test_kmsp_derive_falls_back_to_module_key_id(monkeypatch, key_id):
+    monkeypatch.setattr(signer_module, "KMS_KEY_ID", "kmsp-module-key")
+    fake = _KmspFakeKms()
+    assert _kmsp_derive_payer(key_id=key_id, kms_client=fake) == _KMSP_PRIV1_ADDRESS
+    assert fake.calls == [{"KeyId": "kmsp-module-key"}]
+
+
+class _KmspCountingBoto3:
+    """Fake boto3 module: per-KeyId DERs, construction/call counters."""
+
+    def __init__(self, der_by_key):
+        self.der_by_key = der_by_key
+        self.client_constructions = 0
+        self.get_public_key_calls = []
+        self.requested_services = []
+
+    def client(self, service, **kwargs):
+        self.client_constructions += 1
+        self.requested_services.append(service)
+        outer = self
+
+        class _Client:
+            def get_public_key(self, **kw):
+                outer.get_public_key_calls.append(kw)
+                return {"PublicKey": outer.der_by_key[kw["KeyId"]]}
+
+        return _Client()
+
+
+@pytest.fixture
+def _kmsp_fake_boto3(monkeypatch):
+    signer_module._PAYER_ADDRESS_CACHE.clear()
+    module = _KmspCountingBoto3(
+        {"kmsp-key-a": _KMSP_PRIV1_DER, "kmsp-key-b": _KMSP_PRIV2_DER}
+    )
+    import types as _types
+
+    fake_module = _types.ModuleType("boto3")
+    fake_module.client = module.client  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "boto3", fake_module)
+    yield module
+    signer_module._PAYER_ADDRESS_CACHE.clear()
+
+
+def test_kmsp_derive_default_path_cached_per_key(_kmsp_fake_boto3):
+    fake_boto3 = _kmsp_fake_boto3
+    first = _kmsp_derive_payer(key_id="kmsp-key-a")
+    assert first == _KMSP_PRIV1_ADDRESS
+    assert signer_module._PAYER_ADDRESS_CACHE == {"kmsp-key-a": _KMSP_PRIV1_ADDRESS}
+
+    def _exploding_client(*args, **kwargs):  # pragma: no cover - tripwire
+        raise AssertionError("boto3.client constructed on a cache hit")
+
+    import types as _types
+
+    _boom = _types.ModuleType("boto3")
+    _boom.client = _exploding_client  # type: ignore[attr-defined]
+    original = sys.modules["boto3"]
+    sys.modules["boto3"] = _boom
+    try:
+        second = _kmsp_derive_payer(key_id="kmsp-key-a")
+    finally:
+        sys.modules["boto3"] = original
+    assert second == _KMSP_PRIV1_ADDRESS
+    assert fake_boto3.client_constructions == 1
+    assert fake_boto3.requested_services == ["kms"]
+    assert fake_boto3.get_public_key_calls == [{"KeyId": "kmsp-key-a"}]
+
+
+def test_kmsp_derive_default_path_second_key_different_address(_kmsp_fake_boto3):
+    fake_boto3 = _kmsp_fake_boto3
+    assert _kmsp_derive_payer(key_id="kmsp-key-a") == _KMSP_PRIV1_ADDRESS
+    assert _kmsp_derive_payer(key_id="kmsp-key-b") == _KMSP_PRIV2_ADDRESS
+    assert fake_boto3.client_constructions == 2
+    assert fake_boto3.get_public_key_calls == [
+        {"KeyId": "kmsp-key-a"},
+        {"KeyId": "kmsp-key-b"},
+    ]
+    assert signer_module._PAYER_ADDRESS_CACHE == {
+        "kmsp-key-a": _KMSP_PRIV1_ADDRESS,
+        "kmsp-key-b": _KMSP_PRIV2_ADDRESS,
+    }
+
+
+def test_kmsp_derive_injected_client_never_cached_then_default_calls(
+    _kmsp_fake_boto3,
+):
+    fake_boto3 = _kmsp_fake_boto3
+    fake = _KmspFakeKms()
+    assert _kmsp_derive_payer(key_id="kmsp-key-a", kms_client=fake) == _KMSP_PRIV1_ADDRESS
+    assert _kmsp_derive_payer(key_id="kmsp-key-a", kms_client=fake) == _KMSP_PRIV1_ADDRESS
+    assert fake.calls == [{"KeyId": "kmsp-key-a"}, {"KeyId": "kmsp-key-a"}]
+    assert signer_module._PAYER_ADDRESS_CACHE == {}
+    # The injected calls must not populate the cache: the default path
+    # for the same key still constructs a boto3 client and calls KMS.
+    assert _kmsp_derive_payer(key_id="kmsp-key-a") == _KMSP_PRIV1_ADDRESS
+    assert fake_boto3.client_constructions == 1
+    assert fake_boto3.get_public_key_calls == [{"KeyId": "kmsp-key-a"}]
+    assert signer_module._PAYER_ADDRESS_CACHE == {"kmsp-key-a": _KMSP_PRIV1_ADDRESS}
+
+
+class _KmspStubTransport:
+    def __init__(self):
+        self.calls = []
+
+    def request(self, method, path, params=None, json_body=None, headers=None):
+        self.calls.append((method, path, params, json_body, headers))
+        return TransportResponse(200)
+
+
+def _kmsp_executor(signer, payer_marker="omitted"):
+    kwargs = {}
+    if payer_marker != "omitted":
+        kwargs["payer"] = payer_marker
+    return PaidCallExecutor(
+        guard_core=BudgetGuardCore(InMemoryLedger()),
+        signer=signer,
+        transport=_KmspStubTransport(),
+        recorder=InMemoryMismatchRecorder(),
+        **kwargs,
+    )
+
+
+def _kmsp_kms_signer():
+    return Signer(key_id="kmsp-prod-key", seller_address=TEST_SELLER)
+
+
+@pytest.mark.parametrize(
+    "payer",
+    [
+        "omitted",
+        _KMSP_ZERO,
+        "0X" + "00" * 20,
+        "  " + _KMSP_ZERO + "  ",
+        "",
+        None,
+        "   ",
+    ],
+    ids=["default", "zero", "zero-upper-x", "zero-padded", "empty", "none", "spaces"],
+)
+def test_kmsp_guard_kms_backed_bad_payer_refused_exact_message(payer):
+    with pytest.raises(ValueError) as excinfo:
+        _kmsp_executor(_kmsp_kms_signer(), payer)
+    assert str(excinfo.value) == _KMSP_GUARD_MESSAGE
+
+
+def test_kmsp_guard_kms_backed_explicit_payer_allowed():
+    payer = "0x" + "22" * 20
+    executor = _kmsp_executor(_kmsp_kms_signer(), payer)
+    assert executor.payer == payer
+
+
+def test_kmsp_guard_kms_backed_short_zero_allowed():
+    # Frozen normalization: exact equality against "" / the zero literal,
+    # so a short zero string is NOT the zero address and passes the guard.
+    payer = "0x" + "00" * 19
+    executor = _kmsp_executor(_kmsp_kms_signer(), payer)
+    assert executor.payer == payer
+
+
+def test_kmsp_guard_whitespace_key_id_is_kms_backed():
+    signer = SimpleNamespace(key_id=" ")
+    with pytest.raises(ValueError) as excinfo:
+        _kmsp_executor(signer, _KMSP_ZERO)
+    assert str(excinfo.value) == _KMSP_GUARD_MESSAGE
+
+
+def test_kmsp_guard_fake_port_signer_zero_allowed(monkeypatch):
+    monkeypatch.setattr(signer_module, "KMS_KEY_ID", "")
+    signer = Signer(kms_signer=FakeKmsSigner(), seller_address=TEST_SELLER)
+    assert signer.key_id == ""
+    assert _kmsp_executor(signer, "omitted").payer == _KMSP_ZERO
+    assert _kmsp_executor(signer, _KMSP_ZERO).payer == _KMSP_ZERO
+
+
+@pytest.mark.parametrize(
+    "signer",
+    [SimpleNamespace(), SimpleNamespace(key_id=None), SimpleNamespace(key_id="")],
+    ids=["no-attr", "none", "empty"],
+)
+def test_kmsp_guard_duck_signers_zero_allowed(signer):
+    assert _kmsp_executor(signer, "omitted").payer == _KMSP_ZERO
+    assert _kmsp_executor(signer, _KMSP_ZERO).payer == _KMSP_ZERO
