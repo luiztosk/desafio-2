@@ -21,11 +21,12 @@
 > time — candidate pins to re-verify at freeze, never `@latest`.
 
 **Verdict one-liner: cherry-pick bare shadcn primitives now (Sheet /
-Collapsible / DropdownMenu / Button-family, Radix flavor, React-18-safe),
-borrow AI-Elements *patterns* for chat composition while keeping
-`AgentMarkdown` + commit chips as authored children, defer the
-MessageScroller (its behavior package hard-requires React ≥19) and
-assistant-ui's full runtime to a separate human decision — all behind a
+Collapsible / DropdownMenu / Button-family, Radix flavor), borrow
+AI-Elements *patterns* for chat composition while keeping
+`AgentMarkdown` + commit chips as authored children, bump React 18.3.1
+→ 19 in its own slice (human-approved 2026-12-14, Amplify-unaffected
+per §2.1 evidence) to unlock MessageScroller/`@shadcn/react`, and run
+the approved assistant-ui ExternalStore trial (P3) — all behind a
 narrow jscpd exclusion for vendored `components/ui/**`, exact pins, and
 a token-alias bridge that leaves Plan 70 `tokens.css` the single source.**
 
@@ -53,6 +54,54 @@ a token-alias bridge that leaves Plan 70 `tokens.css` the single source.**
 | **Q4 — shadcn stack migration?** | **REOPENED.** *"human prefers shadcn polish; build the case properly"* | Plan 66 §3.1/§6.1 SKIP verdict for E4 is superseded as a *blanket* rejection. This plan re-derives the case option-by-option against the gates (§5 is the accommodation the rejection lacked). Plan 54 §2.3's "no React-19/Tailwind churn as a refresh" is **not** silently reversed — §6 keeps React 18.3.1 pinned and treats any React-19 bump as its own named decision (Q-D3, §7) |
 | **Q1 — Anthropic `frontend-design` A/B pilot?** | **DEFERRED** | No skill pilot is scheduled by this plan. If/when it runs, Plan 70 tokens landing (already Q7=YES in Plan 66) plus this plan's token bridge (§5.3) are its input contract — skill output still maps to `tokens.css` semantic names only (Plan 66 §6.3 guardrails stand) |
 | Plan 70 Q16 (already frozen) | **A — hex + OKLCH `@supports` parity from day one** | The token bridge in §5.3 is designed *for* parity: shadcn vars alias Plan 70 semantic vars, so the OKLCH flip flows through automatically; raw values never duplicated |
+
+### 2.1 Decision record 2 (human, 2026-12-14 — answers to §7)
+
+Human verbatim instruction: *"qd2 trial, qd3 prefer bumping to react 19,
+even if you have to replace components, as long as it is compatible with
+cognito (do we have an amplify requisite?); qd4 tailwind v4; qd5 accept;
+other questions you can do the recommended path"* (2026-12-14).
+
+| Q-id | Human answer | Effect |
+|---|---|---|
+| Q-D1 cherry-pick course | **Recommended path** (= approve P0→P1→P2) | §6 phases proceed as ranked; specifier freezes P0/P1 slice specs next |
+| Q-D2 assistant-ui trial (P3) | **YES — trial approved** | P3 runs as a bounded trial judged by a pre-registered A/B rule (Plan 66 §6.2 shape), sequenced with Plan 63 (Q-D6); approval authorizes the *trial*, adoption still needs its pre-registered readout |
+| Q-D3 React 19 bump | **YES — prefer bumping to React 19, even if components must be replaced, conditional on Cognito/Amplify compatibility** | See §2.1.1 evidence: **compatible, no Amplify requisite blocks it**. The bump becomes its own frozen slice *before* P2 MessageScroller adoption; hand-rolled components (CollapsiblePanel, UserWidget, ChatPanel scroll logic) may be **replaced** by primitives/patterns/scroller where behavior tests pin the frozen semantics (§6 P1/P2 amended) |
+| Q-D4 Tailwind | **v4** (recommended) | §5.4 stands: `@tailwindcss/vite`, reject v3 PostCSS |
+| Q-D5 icons | **Accept** (recommended) | `lucide-react` exact-pinned package inside vendored `ui/**`; Plan 70 vendored SVG subset for authored chrome |
+| Q-D6 sequencing | **Recommended path** | P0+P1 now (transport-free); P2 chat rebuild after Plan 63 S4 polling freezes — one chat rebuild, not two |
+
+#### 2.1.1 Q-D3 condition answered: Cognito/Amplify compatibility with React 19
+
+**Question asked:** *"do we have an amplify requisite?"* — i.e. does our
+Cognito sign-in stack impose a React version constraint that blocks
+the bump? **Answer: no.** Evidence (fetched 2026-12-14):
+
+| Package (installed pin) | How this app uses it | React peer constraint |
+|---|---|---|
+| `@aws-amplify/auth` **6.21.2** | Headless functions only: `signIn`, `confirmSignIn`, `fetchAuthSession`, `signOut` (`apps/web/src/lib/auth.ts:34-40`, mocked identically in `auth.test.ts`) | **None.** Fetched package metadata: `peerDependencies` = `@aws-amplify/core ^6.19.0` (+ optional react-native) — no `react` peer at all. The auth↔core coupling (`^6.19.0`) is React-independent and unchanged by the bump |
+| `aws-amplify` **6.22.2** (umbrella) | `Amplify.configure` only (`auth.ts:92`) | **None.** No `peerDependencies` field in the fetched metadata |
+| `@aws-amplify/ui-react` | **Not installed, not imported anywhere** (grep over `apps/web/src`: zero hits) | Irrelevant — and even its latest (6.15.8, fetched) allows `react ^19`, so it would not block either if ever adopted |
+
+Rest of the bump surface (fetched peer ranges, 2026-12-14): `react-markdown`
+9.0.3 peer `react >=18` ✅; `@testing-library/react` 16.1.0 peer
+`^18.0.0 ‖ ^19.0.0` ✅; `@vitejs/plugin-react` 4.7.0 peers only on `vite`
+✅; `vitest` 2.1.9 declares no react peer ✅. Only
+`@types/react`/`@types/react-dom` must move 18→19 (exact pin,
+re-verified at freeze; upstream radix-ui/assistant-ui already develop
+against @types/react 19.3.x).
+
+Honest boundary (peer ranges ≠ runtime proof): the bump slice must
+still *prove* green — full vitest suite under jsdom on React 19,
+`tsc --noEmit` with types-19, `vite build`, plus a grep confirming no
+React-19-removed APIs are in use (main.tsx already uses
+`createRoot`, never legacy render/string refs). Live Cognito sign-in
+against the deployed pool stays a human-authorized post-deploy smoke
+(Plan 63 §7 precedent), never a gate; the mocked auth suites are the
+gate-shaped evidence. With that proof obligation recorded, the Q-D3
+condition is satisfied on current evidence and `@shadcn/react`
+(peer `react >=19`) becomes installable — MessageScroller moves from
+blocked (§3.2) to P2-eligible.
 
 ## 3. The five options, evidence-based (fetched 2026-12-14)
 
@@ -440,8 +489,9 @@ Frozen rules for every adopting slice (architect verifies; grep-shaped):
 ## 6. Ranked recommendation + phased migration
 
 **Recommendation: cherry-pick primitives (Option 5) now; borrow
-Option 2/3 patterns piecemeal; gate assistant-ui (Option 1) behind
-its own runtime decision tied to Plan 63; never vendor Option 4.**
+Option 2/3 patterns (incl. MessageScroller after the approved React 19
+bump, P1.5); run the approved assistant-ui trial (Option 1, Q-D2)
+tied to Plan 63; never vendor Option 4 — per decision record 2 (§2.1).**
 Not adopt-full (the Chat/MessageScroller flagship is React-19-gated
 and Streamdown-coupled; assistant-ui-full drags a second markdown
 system and a state-machine migration into a polish budget), not
@@ -452,9 +502,10 @@ wrong at the margins).
 | Phase | Scope | Gate/accommodation delivered | Effort (coder slices) |
 |---|---|---|---|
 | **P0 — Token bridge** (after Plan 70 landing) | Land `design/identity/tokens.css` (Plan 70 slice, Q15=A) → add `apps/web/src/index.css` alias bridge (§5.3) + Tailwind v4 plugin wiring (§5.4), **zero component swaps**, zero visual delta claim checked by screenshot evidence | Duplication ignore added (empty `ui/` yet — harmless); pins: `tailwindcss`, `@tailwindcss/vite` exact; contrast pairs for new stacks recorded | 0.5–1 d |
-| **P1 — Primitives for panels/menus** | `shadcn init` frozen config (§5.2: Radix flavor, cssVariables, aliases) → vendor `button`, `sheet`, `collapsible`, `dropdown-menu`, `input`, `textarea`, `label`, `badge`, `separator`, `avatar`, `scroll-area` (final list frozen per slice) → swap: mobile side panel → `Sheet`; `CollapsiblePanel` → primitive **with mounted-while-collapsed test pinned** (keep our wrapper if the primitive can't honor it); `UserWidget` → `DropdownMenu` trigger (identity button semantics + `aria-expanded/controls` preserved). `AuthScreen`, `apiClient`, chat bubbles untouched | Provenance record per item (§5.2.4); authored wrappers carry vitest (focus return, Escape close, dirty-state survival, aria); cleaner pass at the 0.75% duplication reality | 2–3 d (split per surface if needed) |
-| **P2 — Chat composition (patterns)** | Rebuild bubble/composer chrome from Message/Bubble/InputGroup *patterns* (§3.2/§3.3) as authored components: user bubble = Bubble pattern (plain-text child), assistant = `AgentMarkdown` + `OutcomeEntries` chips unchanged inside Message pattern; composer = InputGroup pattern + our autosize/focus logic; suggestion chips = `Suggestion` pattern shape with frozen pt-BR copy. **No MessageScroller** (React ≥19 peer — §7 Q-D3 decides if that ever changes); follow-bottom stays `ChatPanel` logic | Screenshot bundle before/after (evidence, Plan 66 §5); markdown-safety fixtures stay green (Plan 54 P1-4 tests) | 2–4 d |
-| **P3 — Runtime decision gate (assistant-ui)** | Only on human approval (§7 Q-D2) and sequenced with/after Plan 63 async slices: `ExternalStoreRuntime` adapter over existing App state, `onNew` = POST-202-then-poll (Plan 63 §6.7), renderer override mounting `TurnOutcomeView`, `ui/` flavor confirmed Radix. Trial on one slice vs P2 baseline (Plan 66 §6.2 A/B shape: blinded human rubric + both arms' gates exit 0 + pre-registered rule) | `assistant-ui/**` duplication ignore added *in this slice only*; exact pins for the runtime tree; adoption rule frozen before arm B starts | 3–5 d trial (adopt/reject by the pre-registered rule) |
+| **P1 — Primitives for panels/menus** | `shadcn init` frozen config (§5.2: Radix flavor, cssVariables, aliases) → vendor `button`, `sheet`, `collapsible`, `dropdown-menu`, `input`, `textarea`, `label`, `badge`, `separator`, `avatar`, `scroll-area` (final list frozen per slice) → swap: mobile side panel → `Sheet`; `CollapsiblePanel` → primitive (**replacement authorized Q-D3** — mounted-while-collapsed law now pinned by test against the primitive, or keep wrapper if `forceMount`-style semantics can't honor it); `UserWidget` → `DropdownMenu` trigger (identity button semantics + `aria-expanded/controls` preserved). `AuthScreen`, `apiClient`, chat bubbles untouched | Provenance record per item (§5.2.4); authored wrappers carry vitest (focus return, Escape close, dirty-state survival, aria); cleaner pass at the 0.75% duplication reality | 2–3 d (split per surface if needed) |
+| **P1.5 — React 19 bump** (new, Q-D3 approved) | Exact-pin bump `react`/`react-dom` 18.3.1 → 19.x + `@types/react(-dom)` 18→19 (versions re-verified at freeze); grep proof for removed APIs; **no other change in the slice** (one variable at a time) | Full web suite + typecheck + build green on 19 *before* any scroller adoption; Amplify-auth suites green (mocked seam §2.1.1); lockfile churn reviewed as its own diff | 0.5–1 d |
+| **P2 — Chat composition (patterns + scroller)** (after Plan 63 S4, Q-D6) | Rebuild bubble/composer chrome from Message/Bubble/InputGroup *patterns* (§3.2/§3.3) as authored components, now including **MessageScroller** (eligible post-P1.5: `@shadcn/react` peer `>=19` satisfied): user bubble = Bubble pattern (plain-text child), assistant = `AgentMarkdown` + `OutcomeEntries` chips unchanged inside Message pattern; composer = InputGroup pattern + our autosize/focus logic; suggestion chips = `Suggestion` pattern shape with frozen pt-BR copy. Hand-rolled follow-bottom (ChatPanel) may be replaced by scroller follow/anchor semantics where tests pin reader-place + focus behavior | Screenshot bundle before/after (evidence, Plan 66 §5); markdown-safety fixtures stay green (Plan 54 P1-4 tests) | 2–4 d |
+| **P3 — assistant-ui trial** (Q-D2 approved) | Bounded `ExternalStoreRuntime` trial vs the P2 baseline: adapter over existing App state, `onNew` = POST-202-then-poll (Plan 63 §6.7), renderer override mounting `TurnOutcomeView`, `ui/` flavor confirmed Radix. Judged by the pre-registered A/B rule (Plan 66 §6.2 shape: blinded human rubric + both arms' gates exit 0 + step/loop caps), frozen before arm B starts. Approval (Q-D2) authorizes the trial only — adoption follows the readout | `assistant-ui/**` duplication ignore added *in this slice only*; exact pins for the runtime tree | 3–5 d trial (adopt/reject by the pre-registered rule) |
 
 Risks priced in (each phase names its mitigation; none is a reason to
 raise a threshold):
@@ -468,10 +519,17 @@ raise a threshold):
   in the P1 spec *before* the coder runs `init` (Radix flavor is the
   load-bearing choice — Base-UI default would strand assistant-ui
   and current registry items).
-- **React-19 temptation (P2/P3):** MessageScroller polish is real,
-  but the bump churns the whole lockfile and every component for one
-  primitive (Plan 54 §2.3). Mitigation: Q-D3 is a separate stack
-  decision with its own evidence; nothing in P0–P2 depends on it.
+- **React-19 bump blast radius (P1.5):** approved (Q-D3), but it is
+  still a lockfile-wide change (Plan 54 §2.3's caution now spent by
+  explicit human decision, not by drift). Mitigation: P1.5 is a
+  one-variable slice — bump + types only, suite/typecheck/build must
+  go green before P2 touches the scroller; Amplify compatibility is
+  evidence-backed (§2.1.1: headless auth carries no react peer), with
+  the mocked auth suites as gate evidence and live Cognito as a
+  human-authorized smoke, never a gate. "Replace components" is
+  authorized, but replacement ≠ semantic loss: mounted-while-collapsed,
+  follow/reader-place, and focus behaviors stay test-pinned whoever
+  owns the DOM.
 - **Second markdown system (P2/P3):** Streamdown / assistant-ui
   markdown-text must not enter by default. Mitigation: §5.5 rule 4;
   Plan 54 §3.2 fixtures gate any renderer swap.
@@ -484,6 +542,12 @@ raise a threshold):
   only item-by-item with justification in the slice spec).
 
 ## 7. Decision questions for the human
+
+> **ALL ANSWERED 2026-12-14 — see decision record 2 (§2.1):** Q-D1
+> recommended (cherry-pick P0→P1→P2) · Q-D2 trial YES · Q-D3 React 19
+> YES (Amplify-compatible, §2.1.1) · Q-D4 Tailwind v4 · Q-D5 accept
+> lucide-react in `ui/` · Q-D6 recommended sequencing (P0+P1 now, P2
+> after Plan 63 S4). Original question texts retained below as asked.
 
 - **Q-D1 — Approve the cherry-pick course (P0→P1→P2) as ranked?**
   *Recommend: yes* — primitives now, patterns next, runtime later.
@@ -576,6 +640,15 @@ raise a threshold):
   (AI Chats category = 248 items, per-author publishes);
   `https://magicui.design/docs` (landing-page philosophy, component
   list without chat primitives, Pro templates $199).
+- React-19 bump compatibility (fetched 2026-12-14, §2.1.1):
+  `https://registry.npmjs.org/@aws-amplify/auth/6.21.2` (peer =
+  `@aws-amplify/core ^6.19.0` only, no react peer);
+  `https://registry.npmjs.org/aws-amplify/6.22.2` (no peerDependencies);
+  `npm view` peer ranges for `react-markdown@9.0.3` (`react >=18`),
+  `@testing-library/react@16.1.0` (`^18 ‖ ^19`),
+  `@vitejs/plugin-react@4.7.0` (vite-only peers), `vitest@2.1.9`
+  (no react peer), `@aws-amplify/ui-react` latest 6.15.8 (unused here;
+  peer allows `^19` regardless).
 
 ## Handoff
 
@@ -591,20 +664,24 @@ gates: N/A (docs-only research slice; claims anchored to in-tree files
   read 2026-12-14 + official sources fetched 2026-12-14 in §8;
   duplication gate config quoted from scripts/gates/duplication.sh)
 loops: 0
-pending: human answers Q-D1..Q-D6 (§7) -> Plan 70 tokens landing (P0
-  prerequisite, already frozen record 1) -> specifier P0/P1 slice specs
-  (pin re-verification at freeze; components.json init values frozen
-  before any `shadcn init`)
-risks: MessageScroller/@shadcn/react hard-requires React >=19 (peer
-  evidence §3.2) — do not let polish smuggle a framework bump; Tailwind
-  v4 preflight vs hand-written styles.css needs same-slice evidence
-  (§5.4); assistant-ui/Streamdown markdown must not displace
-  AgentMarkdown (Plan 54 §3.2 law, §5.5 rule 4)
-headline: RANKING 1 bare primitives (adopt now, React-18-safe) · 2
-  assistant-ui ExternalStore runtime (adopt-gated, best Plan 63 fit)
-  · 3 AI-Elements/official patterns minus MessageScroller (borrow
-  compositions) · 4 community (inspiration only) — GATE ACCOMMODATION:
-  narrow jscpd --ignore for vendored components/ui/** in
+pending: decision record 2 FROZEN 2026-12-14 (§2.1: Q-D1 recommended,
+  Q-D2 trial YES, Q-D3 React 19 YES — Amplify-compatible §2.1.1, Q-D4
+  Tailwind v4, Q-D5 accept, Q-D6 recommended sequencing) -> Plan 70
+  tokens landing (P0 prerequisite, record 1 already frozen) ->
+  specifier P0/P1/P1.5 slice specs (pin re-verification at freeze;
+  components.json init values frozen before any `shadcn init`;
+  React-19 bump proven green before P2 scroller adoption)
+risks: Tailwind v4 preflight vs hand-written styles.css needs
+  same-slice evidence (§5.4); assistant-ui/Streamdown markdown must
+  not displace AgentMarkdown (Plan 54 §3.2 law, §5.5 rule 4);
+  React-19 bump is lockfile-wide — one-variable slice P1.5, green
+  suite/typecheck/build before scroller lands (§6 risks)
+headline: RANKING 1 bare primitives (adopt now) · 2 assistant-ui
+  ExternalStore runtime (trial APPROVED Q-D2, best Plan 63 fit) · 3
+  AI-Elements/official patterns + MessageScroller (eligible after
+  approved React 19 bump P1.5; Amplify carries no react peer) · 4
+  community (inspiration only) — GATE ACCOMMODATION: narrow jscpd
+  --ignore for vendored components/ui/** in
   scripts/gates/duplication.sh, threshold 0.8% untouched for authored
   code, exact pins + pinned CLI 4.24.1, token-alias bridge over Plan
   70 tokens.css
