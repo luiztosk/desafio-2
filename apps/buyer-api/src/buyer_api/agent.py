@@ -77,6 +77,22 @@ def _model_tools_for_resolved(resolved: list) -> list:
     return transformed
 
 
+def _catalog_tools_for_inventory(inventory: list) -> list:
+    """Return the free catalog tool for the first ``PaidTools`` owner.
+
+    Scans the raw (profile-independent) inventory for the first entry
+    whose ``__self__`` is a ``PaidTools`` instance and returns that
+    owner's ``catalog_product`` wrapper as a one-element list. No
+    owner — ``None``/empty inventory or plain fakes — returns ``[]``,
+    leaving construction identical to a catalog-free build.
+    """
+    for entry in inventory:
+        owner = getattr(entry, "__self__", None)
+        if isinstance(owner, PaidTools):
+            return [owner.model_tools()["catalog_product"]]
+    return []
+
+
 def build_agent(
     ledger,
     model: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0",
@@ -90,13 +106,18 @@ def build_agent(
     `paid_tools` is the inventory of paid callables injected by the
     composition root; the profile in shared PROFILES governs which of
     them are used, resolving each string entry by ``__name__`` in profile
-    order after the free trio. Inventory entries not named by the profile
+    order after the free trio. When the inventory carries a bound
+    ``PaidTools`` owner, exactly one free ``catalog_product`` tool from
+    the first such owner follows the trio under every profile.
+    Inventory entries not named by the profile
     are dropped, non-string profile entries pass through unchanged, and a
     profile name with no matching inventory entry raises ValueError
     before any Agent is constructed.
     """
-    resolved = _resolve_profile_tools(profile, paid_tools)
+    inventory = list(paid_tools) if paid_tools is not None else []
+    resolved = _resolve_profile_tools(profile, inventory)
     transformed = _model_tools_for_resolved(resolved)
+    catalog_tools = _catalog_tools_for_inventory(inventory)
 
     from strands import Agent  # lazy: LLM framework only in the agent path
 
@@ -112,6 +133,7 @@ def build_agent(
         model=model,
         tools=[
             *free_model_tools(),
+            *catalog_tools,
             *transformed,
         ],
         system_prompt=SYSTEM_PROMPT,

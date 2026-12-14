@@ -19,7 +19,8 @@ from shared_python.schemas import OrderCommit
 
 FREE_NAMES = ["get_checkout_context", "commit_order", "clear_product_lock"]
 PAID_NAMES = ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"]
-ALL_NAMES = FREE_NAMES + PAID_NAMES
+CATALOG_NAMES = ["catalog_product"]
+ALL_NAMES = FREE_NAMES + CATALOG_NAMES + PAID_NAMES
 
 
 class _FakeModel(Model):
@@ -97,12 +98,19 @@ def _build(profile="all", model=None, stack=None):
 
 
 # ---------------------------------------------------------------------------
-# REG-01: registry contains exactly the 6 tools (per-tool pins)
+# REG-01: registry contains exactly the 7 tools (per-tool pins)
 # ---------------------------------------------------------------------------
-def test_registry_all_exactly_six():
+def test_registry_all_exactly_seven():
     _stack, agent = _build()
     assert set(agent.tool_registry.registry) == set(ALL_NAMES)
-    assert len(agent.tool_registry.registry) == 6
+    assert len(agent.tool_registry.registry) == 7
+
+
+def test_catalog_product_in_registry_and_specs_all_profile():
+    _stack, agent = _build(profile="all")
+    assert "catalog_product" in agent.tool_registry.registry
+    specs = {spec["name"]: spec for spec in agent.tool_registry.get_all_tool_specs()}
+    assert "catalog_product" in specs
 
 
 @pytest.mark.parametrize("tool_name", ALL_NAMES)
@@ -118,11 +126,21 @@ def test_tool_spec_present_for_each_tool(tool_name):
     assert tool_name in specs
 
 
-def test_registry_public_only_exactly_trio():
+def test_registry_public_only_trio_plus_catalog_with_inventory():
     _stack, agent = _build(profile="public_only")
-    assert set(agent.tool_registry.registry) == set(FREE_NAMES)
+    assert set(agent.tool_registry.registry) == {*FREE_NAMES, *CATALOG_NAMES}
+    assert "catalog_product" in agent.tool_registry.registry
     for paid in PAID_NAMES:
         assert paid not in agent.tool_registry.registry
+
+
+def test_registry_public_only_no_inventory_exactly_trio():
+    stack = make_stack()
+    agent = build_agent(
+        stack.ledger, model=_FakeModel(), profile="public_only", paid_tools=None
+    )
+    assert set(agent.tool_registry.registry) == set(FREE_NAMES)
+    assert "catalog_product" not in agent.tool_registry.registry
 
 
 # ---------------------------------------------------------------------------
@@ -255,7 +273,7 @@ def test_free_model_tools_names():
 def test_paid_model_tools_keys_and_specs():
     stack = make_stack()
     tools = stack.tools.model_tools()
-    assert set(tools) == set(PAID_NAMES)
+    assert set(tools) == {*PAID_NAMES, *CATALOG_NAMES}
     for name, wrapper in tools.items():
         assert wrapper.tool_spec["name"] == name
 
@@ -438,7 +456,7 @@ def test_paid_wrapper_store_applicable_delegation_none_and_explicit():
     }
 
 
-@pytest.mark.parametrize("tool_name", PAID_NAMES)
+@pytest.mark.parametrize("tool_name", [*PAID_NAMES, *CATALOG_NAMES])
 def test_paid_tool_specs_no_tool_context_leak(tool_name):
     _stack, agent = _build()
     specs = {spec["name"]: spec for spec in agent.tool_registry.get_all_tool_specs()}

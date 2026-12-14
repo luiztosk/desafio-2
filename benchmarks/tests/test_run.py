@@ -395,45 +395,69 @@ def test_run_case_real_build_agent_all_constructs_offline(monkeypatch, stub_traj
     inventory = captured["inventory"]
     assert [tool.__name__ for tool in inventory] == PAID_TOOL_NAMES
     tools = constructed[0]["tools"]
-    assert _agent_tool_names(tools) == [*FREE_TOOL_NAMES, *PAID_TOOL_NAMES]
-    assert all(tool is not expected for tool, expected in zip(tools[3:], inventory))
-    assert [t.tool_spec["name"] for t in tools[3:]] == PAID_TOOL_NAMES
+    assert _agent_tool_names(tools) == [
+        *FREE_TOOL_NAMES,
+        "catalog_product",
+        *PAID_TOOL_NAMES,
+    ]
+    assert all(tool is not expected for tool, expected in zip(tools[4:], inventory))
+    assert [t.tool_spec["name"] for t in tools[3:]] == [
+        "catalog_product",
+        *PAID_TOOL_NAMES,
+    ]
     assert not any(isinstance(tool, str) for tool in tools)
     assert result.spend_usdc == 0.0
     assert result.commits == [EXPECTED_COMMITS[CHINA_CASE_NAME]]
 
 
+def _assert_singleton_construction_and_inventory(constructed, captured):
+    assert len(constructed) == 1
+    inventory = captured["inventory"]
+    # The inventory still carries all three; the profile selects one.
+    assert [tool.__name__ for tool in inventory] == PAID_TOOL_NAMES
+    return inventory
+
+
+def _assert_singleton_agent_tools(constructed, inventory, paid_name):
+    expected = inventory[PAID_TOOL_NAMES.index(paid_name)]
+    tools = constructed[0]["tools"]
+    assert _agent_tool_names(tools) == [
+        *FREE_TOOL_NAMES,
+        "catalog_product",
+        paid_name,
+    ]
+    assert tools[-2].tool_spec["name"] == "catalog_product"
+    assert tools[-1] is not expected
+    assert tools[-1].tool_spec["name"] == paid_name
+    assert not any(isinstance(tool, str) for tool in tools)
+
+
+@pytest.mark.parametrize(
+    ("profile", "paid_name"),
+    [
+        ("plus_aggregator", "aggregator_coupons"),
+        ("plus_applicable", "store_applicable_coupons"),
+        ("plus_shipping", "shipping_quotes"),
+    ],
+)
 def test_run_case_real_build_agent_plus_profiles_singleton_identities(
-    monkeypatch, stub_trajectory
+    monkeypatch, stub_trajectory, profile, paid_name
 ):
     case = _case_by_name(CHINA_CASE_NAME)
     _stubbed_commit(stub_trajectory, CHINA_CASE_NAME)
     constructed = _install_counting_agent(monkeypatch)
     captured = _capture_inventory(monkeypatch)
-    singletons = {
-        "plus_aggregator": "aggregator_coupons",
-        "plus_applicable": "store_applicable_coupons",
-        "plus_shipping": "shipping_quotes",
-    }
 
-    for profile, paid_name in singletons.items():
-        constructed.clear()
-        result = bench_run.run_case(case, profile, InMemoryLedger())
+    result = bench_run.run_case(case, profile, InMemoryLedger())
 
-        assert len(constructed) == 1
-        inventory = captured["inventory"]
-        # The inventory still carries all three; the profile selects one.
-        assert [tool.__name__ for tool in inventory] == PAID_TOOL_NAMES
-        expected = inventory[PAID_TOOL_NAMES.index(paid_name)]
-        tools = constructed[0]["tools"]
-        assert _agent_tool_names(tools) == [*FREE_TOOL_NAMES, paid_name]
-        assert tools[-1] is not expected
-        assert tools[-1].tool_spec["name"] == paid_name
-        assert not any(isinstance(tool, str) for tool in tools)
-        assert result.spend_usdc == 0.0
+    inventory = _assert_singleton_construction_and_inventory(
+        constructed, captured
+    )
+    _assert_singleton_agent_tools(constructed, inventory, paid_name)
+    assert result.spend_usdc == 0.0
 
 
-def test_run_case_real_build_agent_public_only_trio_only_default(
+def test_run_case_real_build_agent_public_only_trio_plus_catalog_default(
     monkeypatch, stub_trajectory
 ):
     case = _case_by_name(CHINA_CASE_NAME)
@@ -445,7 +469,12 @@ def test_run_case_real_build_agent_public_only_trio_only_default(
 
     assert len(constructed) == 1
     assert [tool.__name__ for tool in captured["inventory"]] == PAID_TOOL_NAMES
-    assert _agent_tool_names(constructed[0]["tools"]) == FREE_TOOL_NAMES
+    # Default inventory carries a real PaidTools owner, so the free
+    # catalog tool is present even under public_only (CAT-12).
+    assert _agent_tool_names(constructed[0]["tools"]) == [
+        *FREE_TOOL_NAMES,
+        "catalog_product",
+    ]
     assert result.spend_usdc == 0.0
     assert result.commits == [EXPECTED_COMMITS[CHINA_CASE_NAME]]
 

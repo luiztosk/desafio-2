@@ -6,7 +6,7 @@ over the same public seams, following ``tests/test_buyer_hardening.py``
 conventions (its ``make_stack``/counting ledger imported from the sibling
 module): ``PaidTools.catalog_product`` branches (200 exact per-store prices
 with zero spend, 404 honest error, timeout honest blocked, missing-transport
-honest error, never a model tool) plus the ``SYSTEM_PROMPT`` presentation
+honest error, exposed as a model tool) plus the ``SYSTEM_PROMPT`` presentation
 pins (report tool-result prices, rank by total, present all ties, blocked
 tools listed with partial marking, commit firewall unchanged). No network,
 KMS, or LLM is contacted beyond the in-process seller ``TestClient`` stack.
@@ -245,7 +245,7 @@ def test_catalog_product_500_never_fabricates_prices():
     assert executor.execute_calls == []
 
 
-def test_catalog_product_is_not_a_model_tool():
+def test_catalog_product_is_a_model_tool():
     stack = make_stack(cap=1.00)
 
     tools = stack.tools.model_tools()
@@ -254,8 +254,9 @@ def test_catalog_product_is_not_a_model_tool():
         "aggregator_coupons",
         "store_applicable_coupons",
         "shipping_quotes",
+        "catalog_product",
     }
-    assert "catalog_product" not in tools
+    assert tools["catalog_product"].tool_spec["name"] == "catalog_product"
 
 
 # ---------------------------------------------------------------------------
@@ -300,3 +301,15 @@ def test_prompt_commit_firewall_forbids_prices():
         "The order system recomputes the final price from the commit; "
         "agent-reported prices are never trusted." in text
     )
+
+
+def test_prompt_catalog_guidance_call_first_slug_and_honest_relay():
+    text = _prompt_text()
+    assert (
+        "Call catalog_product for product/price questions "
+        "before claiming no catalog access." in text
+    )
+    assert "slug product_id" in text
+    assert '"fone xyz" -> product_id "fone-xyz"' in text
+    assert "relay not-found/error honestly" in text
+    assert "never invent prices" in text

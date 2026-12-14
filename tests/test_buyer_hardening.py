@@ -7012,7 +7012,9 @@ def test_loop1_paid_model_tools_wrappers_delegate_to_paid_owner():
         "aggregator_coupons",
         "store_applicable_coupons",
         "shipping_quotes",
+        "catalog_product",
     }
+    assert wrappers["catalog_product"].tool_spec["name"] == "catalog_product"
     result = wrappers["shipping_quotes"](
         tool_context=_loop1_tool_context(),
         store="libre_store",
