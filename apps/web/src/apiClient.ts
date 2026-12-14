@@ -12,6 +12,8 @@ import type {
   ChatResponse,
   InviteRequest,
   InviteResponse,
+  SessionDetailView,
+  SessionsResponse,
   SettingsPatch,
   SettingsPayload,
 } from "./types";
@@ -172,4 +174,29 @@ export function loadAdminTraces(
     { method: "GET" },
     token,
   );
+}
+
+/** GET /sessions — own summaries newest-first (Plan 69 §D-A). */
+export function loadSessions(token: string): Promise<SessionsResponse> {
+  return requestJson<SessionsResponse>("/sessions", { method: "GET" }, token);
+}
+
+/** GET /sessions/{id} — own detail; the id segment is escaped (Plan 69 §D-A). */
+export function loadSession(
+  token: string,
+  sessionId: string,
+): Promise<SessionDetailView> {
+  return requestJson<SessionDetailView>(
+    `/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "GET" },
+    token,
+  );
+}
+
+/**
+ * GET /traces — own traces from the token sub, no params (Plan 69 §D-D).
+ * Returns the admin-traces response shape; scope is server-derived.
+ */
+export function loadOwnTraces(token: string): Promise<AdminTracesResponse> {
+  return requestJson<AdminTracesResponse>("/traces", { method: "GET" }, token);
 }

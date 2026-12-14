@@ -3246,6 +3246,15 @@ def test_chatmirror_authed_turn_exact_response_request_and_history():
             "content": "ok",
             "status": "completed",
             "clarification": None,
+            "task_id": body["task_id"],
+            "commits": [
+                {
+                    "store": "libre_store",
+                    "product_id": "fone-xyz",
+                    "coupon_code": "PRIMEIRA30",
+                }
+            ],
+            "blocked": [CHAT_MIRROR_BLOCKED],
         },
     ]
 
@@ -3695,6 +3704,9 @@ def test_chatmirror_finalization_releases_unsettled(unsettled_item, amount):
         "content": None,
         "status": "clarification",
         "clarification": "Which one?",
+        "task_id": body["task_id"],
+        "commits": [],
+        "blocked": [],
     }
 
 
@@ -3847,8 +3859,19 @@ def test_chatmirror_create_app_authorizer_wiring_empty_pool_strings():
         "/settings",
         "/admin/invites",
         "/admin/traces",
+        "/sessions",
+        "/sessions/{session_id}",
+        "/traces",
     }
-    for path in ("/chat", "/settings", "/admin/invites", "/admin/traces"):
+    for path in (
+        "/chat",
+        "/settings",
+        "/admin/invites",
+        "/admin/traces",
+        "/sessions",
+        "/sessions/{session_id}",
+        "/traces",
+    ):
         authorizer = authorizers[path]
         assert authorizer.user_pool_id == ""
         assert isinstance(authorizer.user_pool_id, str)
@@ -8325,6 +8348,8 @@ class _SessMirrorTable:
         self.get_calls = []
         self.put_calls = []
         self.update_calls = []
+        self.scan_calls = []
+        self.page_size = None
         self._put_errors = []
         self._update_errors = []
         self.get_responses = []
@@ -8376,6 +8401,30 @@ class _SessMirrorTable:
             item["version"] = values[":newv"]
             item["updated_at"] = values[":ts"]
             return {"Attributes": copy.deepcopy(item)}
+
+    def scan(self, **kwargs):
+        with self.lock:
+            self.scan_calls.append(copy.deepcopy(kwargs))
+            items = list(self.items.values())
+            start = kwargs.get("ExclusiveStartKey")
+            if start is not None:
+                index = next(
+                    (
+                        i
+                        for i, item in enumerate(items)
+                        if (item["pk"], item["sk"])
+                        == (start["pk"], start["sk"])
+                    ),
+                    None,
+                )
+                items = items[index + 1 :] if index is not None else []
+            if self.page_size is None or len(items) <= self.page_size:
+                return {"Items": copy.deepcopy(items)}
+            page = items[: self.page_size]
+            return {
+                "Items": copy.deepcopy(page),
+                "LastEvaluatedKey": {"pk": page[-1]["pk"], "sk": page[-1]["sk"]},
+            }
 
 
 class _SessMirrorByRefTable:
@@ -9649,3 +9698,509 @@ def test_sessmirror_create_app_dynamo_env_reuses_shared_table_once(monkeypatch):
     assert continued.json()["session_id"] == response.json()["session_id"]
     assert table_calls == ["task-ledger"]
     assert len(resource_calls) == 1
+
+
+# ---------------------------------------------------------------------------
+# Plan 69 session-persistence root mirror: GET /sessions(+{id}) own reads,
+# GET /traces own scope, §D-C finalize enrichment, list_by_owner units.
+# Mirrors apps/buyer-api/tests/test_session_reads.py over chatmirror_*
+# seams; mutmut collects root tests/.
+# ---------------------------------------------------------------------------
+from buyer_api.stores import (
+    SESSION_LIST_LIMIT as _SESSREAD_LIST_LIMIT,
+)
+from buyer_api.stores import (
+    SESSION_LIST_MAX_SCAN_ITEMS as _SESSREAD_MAX_SCAN,
+)
+
+
+class _SessReadExplodingStore:
+    """Session store whose reads fault with secret-bearing text."""
+
+    def create(self, owner_sub):
+        raise RuntimeError("sessread-boom-secret")
+
+    def get(self, session_id):
+        raise RuntimeError("sessread-boom-secret")
+
+    def save(self, record):
+        raise RuntimeError("sessread-boom-secret")
+
+    def list_by_owner(self, owner_sub, *, limit):
+        raise RuntimeError("sessread-boom-secret")
+
+
+class _SessReadExplodingTraceStore:
+    def record(self, trace):
+        pass
+
+    def list_traces(self, *, user_id, limit):
+        raise RuntimeError("sessread-trace-secret")
+
+
+def _sessread_client(session_store=None, trace_store=None, runner=None):
+    app = buyer_create_app(
+        verify_fn=chatmirror_verify,
+        settings_store=InMemorySettingsStore(),
+        session_store=InMemorySessionStore()
+        if session_store is None
+        else session_store,
+        ledger=InMemoryLedger(),
+        turn_runner=ChatMirrorRunner() if runner is None else runner,
+        trace_store=ChatMirrorTraceStore()
+        if trace_store is None
+        else trace_store,
+    )
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def _sessread_seed(store, owner, session_id, history, updated_at):
+    record = SessionRecord(
+        owner_sub=owner,
+        session_id=session_id,
+        history=history,
+        created_at="2026-12-14T09:00:00+00:00",
+        updated_at=updated_at,
+    )
+    store._by_id[session_id] = record
+    return record
+
+
+def test_sessread_constants_pinned():
+    assert _SESSREAD_LIST_LIMIT == 100
+    assert _SESSREAD_MAX_SCAN == 10_000
+
+
+def test_sessread_list_isolation_order_params_ignored():
+    store = InMemorySessionStore()
+    stamp = "2026-12-14T10:00:00+00:00"
+    for session_id in ("sess-a", "sess-c", "sess-b"):
+        _sessread_seed(store, "user-a", session_id, [], stamp)
+    _sessread_seed(
+        store,
+        "user-a",
+        "sess-new",
+        [{"role": "user", "content": "  olá,\n quero   comprar "}],
+        "2026-12-14T11:00:00+00:00",
+    )
+    _sessread_seed(store, "user-b", "sess-b1", [], "2026-12-14T12:00:00+00:00")
+    client = _sessread_client(session_store=store)
+    response = client.get(
+        "/sessions",
+        params={"user_id": "user-b", "limit": 1},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["limit"] == 100
+    assert body["count"] == 4
+    assert [s["session_id"] for s in body["sessions"]] == [
+        "sess-new",
+        "sess-c",
+        "sess-b",
+        "sess-a",
+    ]
+    assert body["sessions"][0]["title"] == "olá, quero comprar"
+    for summary in body["sessions"]:
+        assert set(summary) == {"session_id", "title", "created_at", "updated_at"}
+    assert "sess-b1" not in response.text
+    assert client.get("/sessions").status_code == 401
+    nosub = {"Authorization": "Bearer chatmirror-token-nosub"}
+    assert client.get("/sessions", headers=nosub).status_code == 401
+
+
+def test_sessread_list_exploding_store_generic_500_no_leak():
+    client = _sessread_client(session_store=_SessReadExplodingStore())
+    response = client.get("/sessions", headers=CHAT_MIRROR_AUTH_A)
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Session unavailable"}
+    assert "sessread-boom-secret" not in response.text
+
+
+def test_sessread_detail_own_foreign_unknown_exploding():
+    store = InMemorySessionStore()
+    history = [
+        {"role": "user", "content": "quero um fone"},
+        {"role": "assistant", "content": "resposta antiga"},
+    ]
+    record = _sessread_seed(
+        store, "user-a", "sess-own", history, "2026-12-14T10:00:00+00:00"
+    )
+    record.agent_state["product_id"] = "fone-xyz"
+    client = _sessread_client(session_store=store)
+    own = client.get("/sessions/sess-own", headers=CHAT_MIRROR_AUTH_A)
+    assert own.status_code == 200, own.text
+    body = own.json()
+    assert set(body) == {
+        "session_id",
+        "title",
+        "created_at",
+        "updated_at",
+        "agent_state",
+        "history",
+    }
+    assert body["title"] == "quero um fone"
+    assert body["agent_state"]["product_id"] == "fone-xyz"
+    assert body["history"] == history
+
+    foreign = client.get("/sessions/sess-own", headers=CHAT_MIRROR_AUTH_B)
+    assert foreign.status_code == 403
+    assert foreign.json() == {"detail": "Session not accessible"}
+    assert "quero um fone" not in foreign.text
+    unknown = client.get("/sessions/sess-nope", headers=CHAT_MIRROR_AUTH_A)
+    assert unknown.status_code == 404
+    assert unknown.json() == {"detail": "Session not found"}
+    assert client.get("/sessions/sess-own").status_code == 401
+
+    exploding = _sessread_client(session_store=_SessReadExplodingStore())
+    fault = exploding.get("/sessions/sess-own", headers=CHAT_MIRROR_AUTH_A)
+    assert fault.status_code == 500
+    assert fault.json() == {"detail": "Session unavailable"}
+    assert "sessread-boom-secret" not in fault.text
+
+
+def test_sessread_enrichment_entry_matches_trace_payload():
+    trace_store = ChatMirrorTraceStore()
+    client = _sessread_client(trace_store=trace_store)
+    created = client.post(
+        "/chat", json={"message": "comprar"}, headers=CHAT_MIRROR_AUTH_A
+    )
+    assert created.status_code == 200, created.text
+    body = created.json()
+    detail = client.get(
+        f"/sessions/{body['session_id']}", headers=CHAT_MIRROR_AUTH_A
+    )
+    assert detail.status_code == 200, detail.text
+    history = detail.json()["history"]
+    assert history[0] == {"role": "user", "content": "comprar"}
+    assistant = history[1]
+    assert assistant["task_id"] == body["task_id"]
+    assert assistant["commits"] == [
+        {"store": "libre_store", "product_id": "fone-xyz", "coupon_code": "PRIMEIRA30"}
+    ]
+    assert assistant["blocked"] == [CHAT_MIRROR_BLOCKED]
+    assert trace_store.recorded[0]["task_id"] == body["task_id"]
+    assert trace_store.recorded[0]["commits"] == assistant["commits"]
+    assert trace_store.recorded[0]["blocked"] == assistant["blocked"]
+
+
+def test_sessread_own_traces_params_ignored_and_fault():
+    trace_store = ChatMirrorTraceStore()
+    trace_store.record(
+        {
+            "task_id": "task-a1",
+            "user_id": "user-a",
+            "created_at": "2026-12-13T10:00:00+00:00",
+            "status": "completed",
+            "cap_usdc": 0.05,
+            "spend_total_usdc": 0.0,
+            "commits": [],
+            "blocked": [],
+        }
+    )
+    trace_store.record(
+        {
+            "task_id": "task-b1",
+            "user_id": "user-b",
+            "created_at": "2026-12-13T11:00:00+00:00",
+            "status": "completed",
+            "cap_usdc": 0.05,
+            "spend_total_usdc": 0.0,
+            "commits": [],
+            "blocked": [],
+        }
+    )
+    client = _sessread_client(trace_store=trace_store)
+    response = client.get(
+        "/traces",
+        params={"user_id": "user-b", "limit": 1},
+        headers=CHAT_MIRROR_AUTH_A,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["user_id"] == "user-a"
+    assert body["limit"] == 20
+    assert [t["task_id"] for t in body["traces"]] == ["task-a1"]
+    assert client.get("/traces").status_code == 401
+
+    exploding = _sessread_client(trace_store=_SessReadExplodingTraceStore())
+    fault = exploding.get("/traces", headers=CHAT_MIRROR_AUTH_A)
+    assert fault.status_code == 500
+    assert fault.json() == {"detail": "Trace service unavailable"}
+    assert "sessread-trace-secret" not in fault.text
+
+
+def _sessread_item(session_id, owner_sub, updated_at, schema=1):
+    return {
+        "pk": f"SESSION#{session_id}",
+        "sk": "SESSION",
+        "schema_version": Decimal(schema),
+        "session_id": session_id,
+        "owner_sub": owner_sub,
+        "agent_state": dict(_SESSMIRROR_TRIO),
+        "history": [{"role": "user", "content": "hi"}],
+        "version": Decimal(0),
+        "created_at": "2026-12-14T09:00:00+00:00",
+        "updated_at": updated_at,
+    }
+
+
+def test_sessread_list_by_owner_inmemory_parity():
+    store = InMemorySessionStore()
+    first = store.create("user-a")
+    second = store.create("user-a")
+    other = store.create("user-b")
+    store._by_id[first.session_id].updated_at = "2026-12-14T10:00:00+00:00"
+    store._by_id[second.session_id].updated_at = "2026-12-14T11:00:00+00:00"
+    store._by_id[other.session_id].updated_at = "2026-12-14T12:00:00+00:00"
+    listed = store.list_by_owner("user-a", limit=100)
+    assert [r.session_id for r in listed] == [second.session_id, first.session_id]
+    listed[0].agent_state["product_id"] = "mutated"
+    listed[0].history.append({"role": "user", "content": "ghost"})
+    assert store.get(second.session_id).agent_state == _SESSMIRROR_TRIO
+    assert store.get(second.session_id).history == []
+    assert store.list_by_owner("user-a", limit=0) == []
+    assert store.list_by_owner("user-a", limit=-1) == []
+
+
+def test_sessread_list_by_owner_dynamo_pagination_filters_budget(monkeypatch):
+    table = _SessMirrorTable()
+    table.page_size = 2
+    table.seed(_sessread_item("s-old", "user-a", "2026-12-14T09:00:00+00:00"))
+    # Other owner's future-schema item: filtered pre-conversion, no raise.
+    table.seed(_sessread_item("s-future", "user-b", "2026-12-14T13:00:00+00:00", 2))
+    table.seed(
+        {"pk": "TASK#t1", "sk": "TRACE", "owner_sub": "user-a", "schema_version": Decimal(2)}
+    )
+    table.seed(_sessread_item("s-new", "user-a", "2026-12-14T11:00:00+00:00"))
+    store = _SessMirrorDynamoStore(table)
+    listed = store.list_by_owner("user-a", limit=100)
+    assert [r.session_id for r in listed] == ["s-new", "s-old"]
+    assert len(table.scan_calls) >= 2
+    assert table.scan_calls[0] == {}
+    assert "ExclusiveStartKey" in table.scan_calls[1]
+
+    # Own future-schema item poisons the own list (ValueError out).
+    table.seed(_sessread_item("s-own-future", "user-a", "2026-12-14T12:00:00+00:00", 2))
+    with pytest.raises(ValueError, match="unsupported session schema_version"):
+        store.list_by_owner("user-a", limit=100)
+
+    # Budget exhaustion stops the scan and returns what was collected.
+    monkeypatch.setattr("buyer_api.stores.SESSION_LIST_MAX_SCAN_ITEMS", 3)
+    budget_table = _SessMirrorTable()
+    budget_table.page_size = 2
+    for index in range(5):
+        budget_table.seed(
+            _sessread_item(f"s-{index}", "user-a", f"2026-12-14T1{index}:00:00+00:00")
+        )
+    collected = _SessMirrorDynamoStore(budget_table).list_by_owner(
+        "user-a", limit=100
+    )
+    assert len(budget_table.scan_calls) == 2
+    assert [r.session_id for r in collected] == ["s-2", "s-1", "s-0"]
+
+
+# ---------------------------------------------------------------------------
+# Plan 69 mutation-hardening pins (gauntlet hardender): _session_title exact
+# boundaries/selection, list_by_owner limit/lock/scan-call pins for both
+# store impls, and _collect_session_scan_page fallback + budget counting.
+# Direct white-box calls over the same seams the endpoint tests exercise.
+# ---------------------------------------------------------------------------
+from buyer_api.main import _session_title as _sesshard_title
+from buyer_api.stores import _collect_session_scan_page as _sesshard_collect
+
+
+def _sesshard_user(content):
+    return {"role": "user", "content": content}
+
+
+def test_sesshard_title_exact_boundaries():
+    # 79/80 chars pass through unchanged; 81 truncates to [:79] + ellipsis.
+    assert _sesshard_title([_sesshard_user("x" * 79)]) == "x" * 79
+    assert _sesshard_title([_sesshard_user("x" * 80)]) == "x" * 80
+    assert _sesshard_title([_sesshard_user("x" * 81)]) == "x" * 79 + "…"
+    assert _sesshard_title([_sesshard_user("x" * 200)]) == "x" * 79 + "…"
+    # Trailing spaces inside the [:79] slice are rstripped before ellipsis.
+    assert _sesshard_title([_sesshard_user("a" * 78 + "  bcdef")]) == "a" * 78 + "…"
+    # An interior space near the cut survives (rstrip trims the tail only).
+    assert (
+        _sesshard_title([_sesshard_user("a" * 77 + "  bcdefghij")])
+        == "a" * 77 + " b…"
+    )
+
+
+def test_sesshard_title_selection_and_fallbacks():
+    # Non-dict entries are skipped without raising; later user string wins.
+    assert _sesshard_title(["junk", 123, None, _sesshard_user("oi")]) == "oi"
+    assert _sesshard_title(["junk", 123, None]) == "Nova conversa"
+    # Assistant entries before the first user entry are skipped.
+    assert (
+        _sesshard_title(
+            [{"role": "assistant", "content": "oi"}, _sesshard_user("pergunta")]
+        )
+        == "pergunta"
+    )
+    # Non-string user content is skipped; a later user string wins.
+    assert _sesshard_title([_sesshard_user(123), _sesshard_user("depois")]) == "depois"
+    assert (
+        _sesshard_title(
+            [_sesshard_user(None), _sesshard_user(["x"]), _sesshard_user({"k": 1}), _sesshard_user("fim")]
+        )
+        == "fim"
+    )
+    assert _sesshard_title([_sesshard_user(123)]) == "Nova conversa"
+    # Role comparison is exact: "User"/"USER" never match.
+    assert (
+        _sesshard_title([{"role": "User", "content": "cap"}, _sesshard_user("real")])
+        == "real"
+    )
+    assert _sesshard_title([{"role": "User", "content": "cap"}]) == "Nova conversa"
+    assert (
+        _sesshard_title([{"role": "USER", "content": "cap"}, _sesshard_user("low")])
+        == "low"
+    )
+    # First user string wins over later user entries.
+    assert (
+        _sesshard_title([_sesshard_user("primeira"), _sesshard_user("segunda")])
+        == "primeira"
+    )
+    # Whitespace-only first user string flattens empty -> fallback at once.
+    assert _sesshard_title([_sesshard_user("   \n\t  ")]) == "Nova conversa"
+    assert (
+        _sesshard_title([_sesshard_user("   "), _sesshard_user("depois")])
+        == "Nova conversa"
+    )
+    assert _sesshard_title([_sesshard_user("")]) == "Nova conversa"
+    # Whitespace flattening is exact (tabs/newlines/runs collapse to one space).
+    assert (
+        _sesshard_title([_sesshard_user("  olá,\n\tquero   comprar  ")])
+        == "olá, quero comprar"
+    )
+    # Missing/empty history fallbacks are the exact fallback string.
+    assert _sesshard_title([]) == "Nova conversa"
+    assert _sesshard_title(None) == "Nova conversa"
+    assert (
+        _sesshard_title([{"role": "assistant", "content": "só resposta"}])
+        == "Nova conversa"
+    )
+
+
+def test_sesshard_list_by_owner_inmemory_limit_one_and_lock_identity():
+    store = InMemorySessionStore()
+    first = store.create("user-a")
+    second = store.create("user-a")
+    store._by_id[first.session_id].updated_at = "2026-12-14T10:00:00+00:00"
+    store._by_id[second.session_id].updated_at = "2026-12-14T11:00:00+00:00"
+    # limit=1 returns exactly the newest record (not []).
+    assert [r.session_id for r in store.list_by_owner("user-a", limit=1)] == [
+        second.session_id
+    ]
+    # Listed copies share the stored record's lock object.
+    listed = store.list_by_owner("user-a", limit=100)
+    assert listed[0].lock is second.lock
+    assert listed[1].lock is first.lock
+
+
+def test_sesshard_dynamo_list_by_owner_nonpositive_limit_never_scans():
+    table = _SessMirrorTable()
+    table.seed(_sessread_item("s-old", "user-a", "2026-12-14T09:00:00+00:00"))
+    table.seed(_sessread_item("s-new", "user-a", "2026-12-14T11:00:00+00:00"))
+    store = _SessMirrorDynamoStore(table)
+    assert store.list_by_owner("user-a", limit=0) == []
+    assert table.scan_calls == []
+    assert store.list_by_owner("user-a", limit=-5) == []
+    assert table.scan_calls == []
+    # limit=1 scans and returns exactly the newest record.
+    assert [r.session_id for r in store.list_by_owner("user-a", limit=1)] == ["s-new"]
+    assert len(table.scan_calls) == 1
+
+
+def test_sesshard_dynamo_list_by_owner_non_dict_responses_stop():
+    class _SessHardJunkTable:
+        def __init__(self, response):
+            self.response = response
+            self.scan_calls = []
+
+        def scan(self, **kwargs):
+            self.scan_calls.append(kwargs)
+            return self.response
+
+    for payload in (None, "junk", 0, [], {}):
+        table = _SessHardJunkTable(payload)
+        assert _SessMirrorDynamoStore(table).list_by_owner("user-a", limit=100) == []
+        assert len(table.scan_calls) == 1
+
+
+def _sesshard_own_item(**overrides):
+    item = {
+        "pk": "SESSION#s-1",
+        "sk": "SESSION",
+        "owner_sub": "user-a",
+        "schema_version": Decimal(1),
+        "created_at": "2026-12-14T09:00:00+00:00",
+        "updated_at": "2026-12-14T10:00:00+00:00",
+    }
+    item.update(overrides)
+    return item
+
+
+def test_sesshard_collect_session_id_fallback_exact():
+    # Own SESSION item without a session_id key: fallback is exactly "".
+    collected, scanned = _sesshard_collect([_sesshard_own_item()], "user-a", 0)
+    assert scanned == 1
+    assert [r.session_id for r in collected] == [""]
+    collected, _ = _sesshard_collect(
+        [_sesshard_own_item(session_id=None)], "user-a", 0
+    )
+    assert [r.session_id for r in collected] == [""]
+    collected, _ = _sesshard_collect([_sesshard_own_item(session_id="")], "user-a", 0)
+    assert [r.session_id for r in collected] == [""]
+    # A present session_id is used verbatim.
+    collected, _ = _sesshard_collect(
+        [_sesshard_own_item(session_id="s-real")], "user-a", 0
+    )
+    assert [r.session_id for r in collected] == ["s-real"]
+
+
+def test_sesshard_collect_budget_boundary_and_skip_counting():
+    budget = _SESSREAD_MAX_SCAN
+    own1 = _sesshard_own_item(session_id="s-1")
+    own2 = _sesshard_own_item(session_id="s-2")
+    other = _sesshard_own_item(session_id="s-3", owner_sub="user-b")
+    trace_item = {
+        "pk": "TASK#t1",
+        "sk": "TRACE",
+        "owner_sub": "user-a",
+        "schema_version": Decimal(2),
+    }
+    # sk != "SESSION" and other-owner items are skipped but counted.
+    collected, scanned = _sesshard_collect([trace_item, other, own1], "user-a", 0)
+    assert [r.session_id for r in collected] == ["s-1"]
+    assert scanned == 3
+    # The item examined at scanned == budget - 1 is collected; the next stops.
+    collected, scanned = _sesshard_collect([own1, own2], "user-a", budget - 1)
+    assert [r.session_id for r in collected] == ["s-1"]
+    assert scanned == budget
+    # Already at budget: nothing is examined.
+    collected, scanned = _sesshard_collect([own1], "user-a", budget)
+    assert collected == []
+    assert scanned == budget
+    # Exhaustion mid-page: skips counted, collected-so-far exact.
+    collected, scanned = _sesshard_collect([own1, other, own2], "user-a", budget - 2)
+    assert [r.session_id for r in collected] == ["s-1"]
+    assert scanned == budget
+    # Other owner's future-schema item is filtered pre-conversion (no raise).
+    future_other = _sesshard_own_item(
+        session_id="s-future", owner_sub="user-b", schema_version=Decimal(2)
+    )
+    collected, scanned = _sesshard_collect([future_other, own1], "user-a", 0)
+    assert [r.session_id for r in collected] == ["s-1"]
+    assert scanned == 2
+    # Own future-schema item raises out of conversion.
+    with pytest.raises(ValueError, match="unsupported session schema_version"):
+        _sesshard_collect(
+            [_sesshard_own_item(session_id="s-f2", schema_version=Decimal(2))],
+            "user-a",
+            0,
+        )
+

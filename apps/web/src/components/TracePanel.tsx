@@ -1,91 +1,74 @@
-// Admin trace panel (Plan 64 §D1–§D4): cosmetic gate only — App renders
-// this solely for signed-in admins; the backend 401/403 is the truth.
-// No fetch on mount: only an explicit Buscar submit loads traces.
-// Outcomes use fixed pt-BR copy; raw server JSON never renders here.
-// This component never logs user_id or token values (no console calls).
+// Own-traces panel (Plan 69 §D-F): auto-loads the signed-in user's
+// traces on mount (scope comes from the token sub server-side), with a
+// manual "Atualizar" refresh. There are no user/limit inputs anymore.
+// A fresh non-empty resolveToken() result wins (Plan 64 §D1 pattern);
+// on rejection/empty the held token prop is used. Rows render verbatim;
+// the per-row user_id is deliberately not rendered.
 
-import { useRef, useState } from "react";
-import type { FormEvent } from "react";
-import { ApiError, loadAdminTraces } from "../apiClient";
-import { BlockedList, CommitList } from "./OutcomeEntries";
+import { useEffect, useRef, useState } from "react";
+import { ApiError, loadOwnTraces } from "../apiClient";
 import type { TraceRecordView } from "../types";
 
 interface TracePanelProps {
   token: string;
-  /** Refresh the ID token at fetch time (App-owned, §D6); optional. */
   resolveToken?: () => Promise<string>;
-  /** App-level error routing: 401 expires the session (§D6). */
   onError: (error: ApiError) => void;
 }
 
 const GENERIC_ERROR = "Algo deu errado. Tente novamente.";
-const USER_ID_ERROR = "Informe o ID do usuário.";
-const LIMIT_ERROR =
-  "Limite inválido. Use um número inteiro entre 1 e 100.";
 
 function TraceRow({ trace }: { trace: TraceRecordView }) {
-  const commits = trace.commits ?? [];
-  const blocked = trace.blocked ?? [];
   return (
-    <li className="trace-row">
-      <div>{trace.created_at}</div>
-      <span className="status-badge">{trace.status}</span>
-      <div>Teto: {String(trace.cap_usdc)} USDC</div>
-      <div>Gasto: {String(trace.spend_total_usdc)} USDC</div>
-      <small className="task-id">{trace.task_id}</small>
-      <CommitList commits={commits} />
-      <BlockedList entries={blocked} />
-    </li>
+    <div className="trace-row">
+      <div className="trace-row-head">
+        <span className="task-id mono">{trace.task_id}</span>
+        <span className="trace-created mono">{trace.created_at}</span>
+        <span className="status-badge">{trace.status}</span>
+        <span className="trace-cap mono">Teto: {trace.cap_usdc} USDC</span>
+        <span className="trace-spend mono">Gasto: {trace.spend_total_usdc} USDC</span>
+      </div>
+      {trace.commits.length > 0 ? (
+        <ul className="commit-list">
+          {trace.commits.map((commit, index) => (
+            <li key={index} className="commit-chip">
+              <span>Loja: {commit.store}</span>
+              <span>Produto: {commit.product_id}</span>
+              <span>Cupom: {commit.coupon_code ?? "sem cupom"}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {trace.blocked.length > 0 ? (
+        <ul className="blocked-list">
+          {trace.blocked.map((entry, index) => (
+            <li key={index} className="blocked-row mono">
+              {Object.entries(entry).map(([key, value]) => (
+                <span key={key} className="blocked-field">
+                  {key}: {String(value)}
+                </span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
-export default function TracePanel({
-  token,
-  resolveToken,
-  onError,
-}: TracePanelProps) {
-  const [userIdInput, setUserIdInput] = useState("");
-  const [limitInput, setLimitInput] = useState("20");
+export default function TracePanel({ token, resolveToken, onError }: TracePanelProps) {
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [traces, setTraces] = useState<TraceRecordView[] | null>(null);
-  const [userIdError, setUserIdError] = useState<string | null>(null);
-  const [limitError, setLimitError] = useState<string | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const loadTraces = async () => {
     if (submittingRef.current) {
       return;
     }
-    // A stale result list is cleared on a new submit attempt (§D2).
-    setTraces(null);
-    setUserIdError(null);
-    setLimitError(null);
-    setPanelError(null);
-
-    const trimmedUserId = userIdInput.trim();
-    if (trimmedUserId === "") {
-      setUserIdError(USER_ID_ERROR);
-      return;
-    }
-    const trimmedLimit = limitInput.trim();
-    if (!/^-?\d+$/.test(trimmedLimit)) {
-      setLimitError(LIMIT_ERROR);
-      return;
-    }
-    const parsedLimit = Number.parseInt(trimmedLimit, 10);
-    if (parsedLimit < 1 || parsedLimit > 100) {
-      setLimitError(LIMIT_ERROR);
-      return;
-    }
-
     submittingRef.current = true;
     setSubmitting(true);
+    setPanelError(null);
     try {
-      // Token resolution mirrors SettingsPanel: prefer a non-empty
-      // fresh resolveToken() result, swallow its rejection, and fall
-      // back to the held token prop.
       let tokenToUse = token;
       if (resolveToken) {
         try {
@@ -94,19 +77,14 @@ export default function TracePanel({
             tokenToUse = fresh;
           }
         } catch {
-          // Keep the held token; the fetch attempt decides auth below.
+          // Keep the held token when no fresh id token is available.
         }
       }
-      const response = await loadAdminTraces(tokenToUse, {
-        user_id: trimmedUserId,
-        limit: parsedLimit,
-      });
+      const response = await loadOwnTraces(tokenToUse);
       setTraces(response.traces);
     } catch (caught) {
-      const apiError =
-        caught instanceof ApiError ? caught : new ApiError(0);
+      const apiError = caught instanceof ApiError ? caught : new ApiError(0);
       if (apiError.status === 401) {
-        // Session-expired flow lives in App (§D6); no local copy.
         onError(apiError);
         return;
       }
@@ -116,17 +94,11 @@ export default function TracePanel({
       }
       if (apiError.status === 422) {
         const fields = apiError.fields ?? [];
-        const text =
+        setPanelError(
           fields.length > 0
             ? `Dados inválidos: ${fields.join(", ")}.`
-            : "Dados inválidos.";
-        if (fields.includes("user_id")) {
-          setUserIdError(text);
-        } else if (fields.includes("limit")) {
-          setLimitError(text);
-        } else {
-          setPanelError(text);
-        }
+            : "Dados inválidos.",
+        );
         return;
       }
       setPanelError(GENERIC_ERROR);
@@ -136,85 +108,38 @@ export default function TracePanel({
     }
   };
 
+  useEffect(() => {
+    void loadTraces();
+    // Mount-only auto-load (Plan 69 §D-F); refresh is manual.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
-    <>
-      <form onSubmit={handleSubmit} noValidate>
-        <div className="field">
-          <label htmlFor="trace-user-id">ID do usuário (sub)</label>{" "}
-          <input
-            id="trace-user-id"
-            type="text"
-            autoComplete="off"
-            value={userIdInput}
-            aria-invalid={userIdError !== null ? true : undefined}
-            aria-describedby={
-              userIdError !== null ? "trace-user-id-error" : undefined
-            }
-            onChange={(event) => {
-              setUserIdInput(event.target.value);
-              setUserIdError(null);
-            }}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="trace-limit">Limite</label>{" "}
-          <input
-            id="trace-limit"
-            type="number"
-            min="1"
-            max="100"
-            step="1"
-            inputMode="numeric"
-            value={limitInput}
-            aria-invalid={limitError !== null ? true : undefined}
-            aria-describedby={
-              limitError !== null ? "trace-limit-error" : undefined
-            }
-            onChange={(event) => {
-              setLimitInput(event.target.value);
-              setLimitError(null);
-            }}
-          />
-        </div>
+    <div>
+      <p>
         <button
-          type="submit"
+          type="button"
           className="btn-primary"
           disabled={submitting}
+          onClick={() => void loadTraces()}
         >
-          Buscar
+          Atualizar
         </button>
-      </form>
+      </p>
       <div aria-live="polite">
-        {userIdError !== null ? (
-          <p id="trace-user-id-error" role="alert">
-            {userIdError}
-          </p>
-        ) : null}
-        {limitError !== null ? (
-          <p id="trace-limit-error" role="alert">
-            {limitError}
-          </p>
-        ) : null}
-        {panelError !== null ? (
-          <p id="trace-panel-error" role="alert">
-            {panelError}
-          </p>
-        ) : null}
+        {panelError ? <p className="error-text">{panelError}</p> : null}
       </div>
       {traces !== null ? (
         traces.length === 0 ? (
-          <p>Nenhum trace encontrado</p>
+          <p className="empty-text">Nenhum trace encontrado</p>
         ) : (
-          <ul className="trace-list">
+          <div className="trace-list">
             {traces.map((trace) => (
-              <TraceRow
-                key={`${trace.task_id}-${trace.created_at}`}
-                trace={trace}
-              />
+              <TraceRow key={trace.task_id} trace={trace} />
             ))}
-          </ul>
+          </div>
         )
       ) : null}
-    </>
+    </div>
   );
 }

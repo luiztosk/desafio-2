@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 from buyer_api.main import _resolve_session_store, create_app
 from buyer_api.stores import (
     SESSION_ITEM_SIZE_GUARD_CHARS,
+    SESSION_LIST_LIMIT,
+    SESSION_LIST_MAX_SCAN_ITEMS,
     DynamoSessionStore,
     InMemorySessionStore,
     InMemorySettingsStore,
@@ -52,6 +54,8 @@ class FakeSessionTable:
         self.get_calls = []
         self.put_calls = []
         self.update_calls = []
+        self.scan_calls = []
+        self.page_size = None
         self._put_errors = []
 
     def fail_put_with(self, error):
@@ -94,6 +98,33 @@ class FakeSessionTable:
             item["version"] = values[":newv"]
             item["updated_at"] = values[":ts"]
             return {"Attributes": copy.deepcopy(item)}
+
+    def scan(self, **kwargs):
+        with self.lock:
+            self.scan_calls.append(copy.deepcopy(kwargs))
+            items = list(self.items.values())
+            start = kwargs.get("ExclusiveStartKey")
+            if start is not None:
+                index = next(
+                    (
+                        i
+                        for i, item in enumerate(items)
+                        if (item["pk"], item["sk"])
+                        == (start["pk"], start["sk"])
+                    ),
+                    None,
+                )
+                items = items[index + 1 :] if index is not None else []
+            if self.page_size is None or len(items) <= self.page_size:
+                return {"Items": copy.deepcopy(items)}
+            page = items[: self.page_size]
+            return {
+                "Items": copy.deepcopy(page),
+                "LastEvaluatedKey": {
+                    "pk": page[-1]["pk"],
+                    "sk": page[-1]["sk"],
+                },
+            }
 
 
 @pytest.fixture(params=["memory", "dynamo"])
@@ -592,3 +623,175 @@ def test_stores_import_constructs_no_boto3_resource():
         timeout=60,
     )
     assert completed.returncode == 0, completed.stderr
+
+
+# --- list_by_owner (Plan 69 §D-B) ---------------------------------------------
+
+
+def _set_updated_at(parity, session_id, updated_at):
+    if parity.table is None:
+        parity.store._by_id[session_id].updated_at = updated_at
+    else:
+        parity.table.items[(f"SESSION#{session_id}", "SESSION")]["updated_at"] = (
+            updated_at
+        )
+
+
+def test_list_by_owner_constants():
+    assert SESSION_LIST_LIMIT == 100
+    assert SESSION_LIST_MAX_SCAN_ITEMS == 10_000
+
+
+def test_list_by_owner_parity_filter_order_detached_limit(parity):
+    store = parity.store
+    first = store.create("user-a")
+    second = store.create("user-a")
+    other = store.create("user-b")
+    _set_updated_at(parity, first.session_id, "2026-12-14T10:00:00+00:00")
+    _set_updated_at(parity, second.session_id, "2026-12-14T11:00:00+00:00")
+    _set_updated_at(parity, other.session_id, "2026-12-14T12:00:00+00:00")
+
+    listed = store.list_by_owner("user-a", limit=100)
+    assert [r.session_id for r in listed] == [second.session_id, first.session_id]
+    assert all(r.owner_sub == "user-a" for r in listed)
+
+    # Detached copies: mutating a listed record never reaches stored state.
+    listed[0].agent_state["product_id"] = "mutated"
+    listed[0].history.append({"role": "user", "content": "ghost"})
+    assert store.get(second.session_id).agent_state == TRIO
+    assert store.get(second.session_id).history == []
+
+    assert [r.session_id for r in store.list_by_owner("user-a", limit=1)] == [
+        second.session_id
+    ]
+    assert store.list_by_owner("user-a", limit=0) == []
+    assert store.list_by_owner("user-a", limit=-1) == []
+    assert store.list_by_owner("nobody", limit=100) == []
+
+
+def test_list_by_owner_inmemory_shares_stored_lock():
+    store = InMemorySessionStore()
+    record = store.create("user-a")
+    listed = store.list_by_owner("user-a", limit=100)
+    assert listed[0].lock is record.lock
+
+
+def _session_item(session_id, owner_sub, updated_at, **overrides):
+    item = {
+        "pk": f"SESSION#{session_id}",
+        "sk": "SESSION",
+        "schema_version": Decimal(1),
+        "session_id": session_id,
+        "owner_sub": owner_sub,
+        "agent_state": {"product_id": None, "locked_store": None, "coupon_code": None},
+        "history": [{"role": "user", "content": "hi"}],
+        "version": Decimal(0),
+        "created_at": "2026-12-14T09:00:00+00:00",
+        "updated_at": updated_at,
+    }
+    item.update(overrides)
+    return item
+
+
+def test_dynamo_list_by_owner_scan_pagination_and_filters():
+    table = FakeSessionTable()
+    table.page_size = 2
+    table.seed(_session_item("s-old", "user-a", "2026-12-14T09:00:00+00:00"))
+    table.seed(_session_item("s-other", "user-b", "2026-12-14T13:00:00+00:00"))
+    table.seed(
+        {
+            "pk": "TASK#task-1",
+            "sk": "TRACE",
+            "owner_sub": "user-a",
+            "schema_version": Decimal(2),
+        }
+    )
+    table.seed(_session_item("s-new", "user-a", "2026-12-14T11:00:00+00:00"))
+    table.seed(_session_item("s-mid", "user-a", "2026-12-14T10:00:00+00:00"))
+    store = DynamoSessionStore(table)
+    listed = store.list_by_owner("user-a", limit=100)
+    assert [r.session_id for r in listed] == ["s-new", "s-mid", "s-old"]
+    assert len(table.scan_calls) >= 2
+    assert table.scan_calls[0] == {}
+    assert "ExclusiveStartKey" in table.scan_calls[1]
+
+
+def test_dynamo_list_by_owner_tiebreak_session_id_desc():
+    table = FakeSessionTable()
+    stamp = "2026-12-14T10:00:00+00:00"
+    for session_id in ("s-a", "s-c", "s-b"):
+        table.seed(_session_item(session_id, "user-a", stamp))
+    listed = DynamoSessionStore(table).list_by_owner("user-a", limit=100)
+    assert [r.session_id for r in listed] == ["s-c", "s-b", "s-a"]
+
+
+def test_dynamo_list_by_owner_other_owner_future_schema_skipped():
+    table = FakeSessionTable()
+    table.seed(
+        _session_item(
+            "s-future-other",
+            "user-b",
+            "2026-12-14T12:00:00+00:00",
+            schema_version=Decimal(2),
+        )
+    )
+    table.seed(_session_item("s-own", "user-a", "2026-12-14T11:00:00+00:00"))
+    listed = DynamoSessionStore(table).list_by_owner("user-a", limit=100)
+    assert [r.session_id for r in listed] == ["s-own"]
+
+
+def test_dynamo_list_by_owner_own_future_schema_raises():
+    table = FakeSessionTable()
+    table.seed(
+        _session_item(
+            "s-future-own",
+            "user-a",
+            "2026-12-14T12:00:00+00:00",
+            schema_version=Decimal(2),
+        )
+    )
+    with pytest.raises(ValueError, match="unsupported session schema_version"):
+        DynamoSessionStore(table).list_by_owner("user-a", limit=100)
+
+
+def test_dynamo_list_by_owner_budget_stop_returns_collected(monkeypatch):
+    monkeypatch.setattr("buyer_api.stores.SESSION_LIST_MAX_SCAN_ITEMS", 3)
+    table = FakeSessionTable()
+    table.page_size = 2
+    for index in range(5):
+        table.seed(
+            _session_item(
+                f"s-{index}", "user-a", f"2026-12-14T1{index}:00:00+00:00"
+            )
+        )
+    listed = DynamoSessionStore(table).list_by_owner("user-a", limit=100)
+    # Budget (3 scanned) stops collection; page 3 is never scanned.
+    assert len(table.scan_calls) == 2
+    assert [r.session_id for r in listed] == ["s-2", "s-1", "s-0"]
+
+
+def test_dynamo_list_by_owner_nonpositive_limit_never_scans():
+    table = FakeSessionTable()
+    table.seed(_session_item("s-new", "user-a", "2026-12-14T11:00:00+00:00"))
+    store = DynamoSessionStore(table)
+    assert store.list_by_owner("user-a", limit=0) == []
+    assert store.list_by_owner("user-a", limit=-2) == []
+    assert table.scan_calls == []
+    # limit=1 scans and returns exactly the newest record.
+    assert [r.session_id for r in store.list_by_owner("user-a", limit=1)] == ["s-new"]
+
+
+def test_dynamo_list_by_owner_non_dict_scan_responses_stop():
+    class JunkTable:
+        def __init__(self, response):
+            self.response = response
+            self.scan_calls = []
+
+        def scan(self, **kwargs):
+            self.scan_calls.append(kwargs)
+            return self.response
+
+    for payload in (None, "junk", 0, {}):
+        table = JunkTable(payload)
+        assert DynamoSessionStore(table).list_by_owner("user-a", limit=100) == []
+        assert len(table.scan_calls) == 1

@@ -4,9 +4,9 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ChatPanel, { createConversation } from "./ChatPanel";
+import ChatPanel, { createConversation, projectHistory } from "./ChatPanel";
 import type { LocalConversation, LocalTurn } from "./ChatPanel";
-import type { ChatResponse } from "../types";
+import type { ChatResponse, HistoryEntryView, SessionDetailView } from "../types";
 
 afterEach(() => {
   cleanup();
@@ -312,10 +312,10 @@ describe("ChatPanel bubble interface", () => {
     expect(onRetry).toHaveBeenCalledWith("turn-1");
   });
 
-  it("keeps the in-memory conversation copy", () => {
+  it("keeps the persisted conversation copy", () => {
     const { container } = renderPanel();
     expect(container.textContent).toContain(
-      "As conversas ficam apenas nesta página e somem ao recarregar.",
+      "Suas conversas são salvas na sua conta e voltam quando você entrar novamente.",
     );
   });
 
@@ -391,5 +391,93 @@ describe("ChatPanel bubble interface", () => {
     const { container } = renderPanel({ turn: makeTurn() });
     expect(container.textContent).toContain("Olá");
     expect(container.textContent).toContain("Resposta do agente.");
+  });
+});
+
+describe("projectHistory restore pairing (Plan 69 §D-E)", () => {
+  const detail = (history: HistoryEntryView[]): SessionDetailView => ({
+    session_id: "sess-1",
+    title: "t",
+    created_at: "2026-12-14T09:00:00+00:00",
+    updated_at: "2026-12-14T10:00:00+00:00",
+    agent_state: {},
+    history,
+  });
+
+  it("pairs enriched entries and defaults legacy entries", () => {
+    const turns = projectHistory(
+      detail([
+        { role: "user", content: "primeira" },
+        {
+          role: "assistant",
+          content: null,
+          status: "clarification",
+          clarification: "Qual produto?",
+          task_id: "task-1",
+          commits: [
+            { store: "TiendaLibre", product_id: "p1", coupon_code: null },
+          ],
+          blocked: [{ blocked: "budget", tool: "checkout" }],
+        },
+        { role: "user", content: "legada" },
+        { role: "assistant", content: "resposta antiga" },
+      ]),
+    );
+    expect(turns).toHaveLength(2);
+    expect(turns[0].userMessage).toBe("primeira");
+    expect(turns[0].response).toEqual({
+      task_id: "task-1",
+      session_id: "sess-1",
+      status: "clarification",
+      outcome: {
+        text: null,
+        clarification: "Qual produto?",
+        commits: [{ store: "TiendaLibre", product_id: "p1", coupon_code: null }],
+        blocked: [{ blocked: "budget", tool: "checkout" }],
+      },
+    });
+    expect(turns[0].createdAt).toBeUndefined();
+    expect(turns[1].response).toEqual({
+      task_id: "",
+      session_id: "sess-1",
+      status: "completed",
+      outcome: {
+        text: "resposta antiga",
+        clarification: null,
+        commits: [],
+        blocked: [],
+      },
+    });
+  });
+
+  it("collapses consecutive users and flushes a trailing user", () => {
+    const turns = projectHistory(
+      detail([
+        { role: "user", content: "perdida" },
+        { role: "user", content: "vale a última" },
+        { role: "assistant", content: "ok", status: "weird" },
+        { role: "user", content: "sem resposta" },
+      ]),
+    );
+    expect(turns).toHaveLength(2);
+    expect(turns[0].userMessage).toBe("vale a última");
+    expect(turns[0].response?.status).toBe("completed");
+    expect(turns[1]).toMatchObject({
+      userMessage: "sem resposta",
+      response: null,
+      failed: false,
+    });
+  });
+
+  it("skips orphan assistant entries with no pending user", () => {
+    const turns = projectHistory(
+      detail([
+        { role: "assistant", content: "órfã" },
+        { role: "user", content: "oi" },
+      ]),
+    );
+    expect(turns).toHaveLength(1);
+    expect(turns[0].userMessage).toBe("oi");
+    expect(turns[0].response).toBeNull();
   });
 });

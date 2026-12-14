@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-// TracePanel contract (Plan 64 §D6): no fetch on mount, client-side
-// validation without a call, trimmed/integer submitted args, fresh-token
-// resolution with held-token fallback, verbatim row rendering, and the
+// Own-traces panel contract (Plan 69 §D-F): auto-load on mount via
+// loadOwnTraces (no user/limit inputs), "Atualizar" refresh with an
+// in-flight guard keeping stale rows, fresh-token resolution with
+// held-token fallback, verbatim row rendering, empty copy, and the
 // 401/403/422/generic error taxonomy.
 
 import {
@@ -18,12 +19,12 @@ import type { AdminTracesResponse, TraceRecordView } from "../types";
 
 vi.mock("../apiClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../apiClient")>();
-  return { ...actual, loadAdminTraces: vi.fn() };
+  return { ...actual, loadOwnTraces: vi.fn(), loadAdminTraces: vi.fn() };
 });
 
-import { ApiError, loadAdminTraces } from "../apiClient";
+import { ApiError, loadOwnTraces } from "../apiClient";
 
-const loadAdminTracesMock = vi.mocked(loadAdminTraces);
+const loadOwnTracesMock = vi.mocked(loadOwnTraces);
 
 const SAMPLE_TRACE: TraceRecordView = {
   task_id: "task-1",
@@ -54,9 +55,6 @@ const SAMPLE_RESPONSE: AdminTracesResponse = {
   user_id: "user-123",
 };
 
-const USER_ID_ERROR = "Informe o ID do usuário.";
-const LIMIT_ERROR =
-  "Limite inválido. Use um número inteiro entre 1 e 100.";
 const GENERIC_ERROR = "Algo deu errado. Tente novamente.";
 
 afterEach(() => {
@@ -65,7 +63,7 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  loadAdminTracesMock.mockResolvedValue(SAMPLE_RESPONSE);
+  loadOwnTracesMock.mockResolvedValue(SAMPLE_RESPONSE);
 });
 
 function renderPanel(
@@ -81,149 +79,62 @@ function renderPanel(
   return { ...utils, onError };
 }
 
-function userIdInput(): HTMLInputElement {
-  return screen.getByLabelText(
-    "ID do usuário (sub)",
-  ) as HTMLInputElement;
+function refreshButton(): HTMLButtonElement {
+  return screen.getByRole("button", { name: "Atualizar" }) as HTMLButtonElement;
 }
 
-function limitInput(): HTMLInputElement {
-  return screen.getByLabelText("Limite") as HTMLInputElement;
-}
-
-function submitButton(): HTMLButtonElement {
-  return screen.getByRole("button", { name: "Buscar" }) as HTMLButtonElement;
-}
-
-function typeUserId(value: string) {
-  fireEvent.change(userIdInput(), { target: { value } });
-}
-
-function submitValidUser(value = "user-123") {
-  typeUserId(value);
-  fireEvent.click(submitButton());
-}
-
-describe("TracePanel mount and controls (Plan 64 §D2)", () => {
-  it("makes no fetch on mount and renders the exact controls", () => {
+describe("TracePanel mount auto-load (Plan 69 §D-F)", () => {
+  it("auto-loads own traces once on mount with the held token", async () => {
     renderPanel();
-    expect(loadAdminTracesMock).not.toHaveBeenCalled();
-
-    const user = userIdInput();
-    expect(user.id).toBe("trace-user-id");
-    expect(user.getAttribute("type")).toBe("text");
-    expect(user.getAttribute("autocomplete")).toBe("off");
-
-    const limit = limitInput();
-    expect(limit.id).toBe("trace-limit");
-    expect(limit.getAttribute("type")).toBe("number");
-    expect(limit.value).toBe("20");
-    expect(limit.getAttribute("min")).toBe("1");
-    expect(limit.getAttribute("max")).toBe("100");
-    expect(limit.getAttribute("step")).toBe("1");
-    expect(limit.getAttribute("inputmode")).toBe("numeric");
-
-    expect(submitButton().className).toContain("btn-primary");
-    expect(submitButton().disabled).toBe(false);
+    expect(await screen.findByText("task-1")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token");
   });
 
-  it("rejects blank and whitespace user_id without a call", async () => {
+  it("renders no user_id or limit inputs", async () => {
     renderPanel();
-    fireEvent.click(submitButton());
-    expect(await screen.findByText(USER_ID_ERROR)).toBeTruthy();
-    expect(loadAdminTracesMock).not.toHaveBeenCalled();
-    expect(userIdInput().getAttribute("aria-invalid")).toBe("true");
-    expect(userIdInput().getAttribute("aria-describedby")).toBe(
-      "trace-user-id-error",
-    );
-    expect(
-      document.getElementById("trace-user-id-error")?.textContent,
-    ).toBe(USER_ID_ERROR);
-
-    typeUserId("   ");
-    fireEvent.click(submitButton());
-    expect(await screen.findByText(USER_ID_ERROR)).toBeTruthy();
-    expect(loadAdminTracesMock).not.toHaveBeenCalled();
-  });
-
-  it("sends the default limit 20 and the trimmed user_id", async () => {
-    renderPanel();
-    submitValidUser("  user-123  ");
     await screen.findByText("task-1");
-    expect(loadAdminTracesMock).toHaveBeenCalledTimes(1);
-    expect(loadAdminTracesMock).toHaveBeenCalledWith("held-token", {
-      user_id: "user-123",
-      limit: 20,
-    });
+    expect(screen.queryByLabelText("ID do usuário (sub)")).toBeNull();
+    expect(screen.queryByLabelText("Limite")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Buscar" })).toBeNull();
   });
 
-  it.each(["0", "101", "abc", "2.5", ""])(
-    "rejects limit %j without a call",
-    async (value) => {
-      renderPanel();
-      typeUserId("user-123");
-      fireEvent.change(limitInput(), { target: { value } });
-      fireEvent.click(submitButton());
-      expect(await screen.findByText(LIMIT_ERROR)).toBeTruthy();
-      expect(loadAdminTracesMock).not.toHaveBeenCalled();
-      expect(limitInput().getAttribute("aria-invalid")).toBe("true");
-      expect(limitInput().getAttribute("aria-describedby")).toBe(
-        "trace-limit-error",
-      );
-    },
-  );
-
-  it.each(["1", "100"])("sends boundary limit %s", async (value) => {
+  it("refreshes once per Atualizar click after mount", async () => {
     renderPanel();
-    typeUserId("user-123");
-    fireEvent.change(limitInput(), { target: { value } });
-    fireEvent.click(submitButton());
     await screen.findByText("task-1");
-    expect(loadAdminTracesMock).toHaveBeenCalledWith("held-token", {
-      user_id: "user-123",
-      limit: Number(value),
+    fireEvent.click(refreshButton());
+    await waitFor(() => {
+      expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
     });
+    expect(refreshButton().disabled).toBe(false);
   });
 });
 
-describe("TracePanel token resolution (Plan 64 §D1)", () => {
+describe("TracePanel token resolution (Plan 64 §D1 pattern)", () => {
   it("prefers a fresh non-empty resolveToken result", async () => {
     renderPanel({ resolveToken: vi.fn().mockResolvedValue("fresh-token") });
-    submitValidUser();
     await screen.findByText("task-1");
-    expect(loadAdminTracesMock).toHaveBeenCalledWith("fresh-token", {
-      user_id: "user-123",
-      limit: 20,
-    });
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("fresh-token");
   });
 
   it("falls back to the held token when resolveToken rejects", async () => {
     renderPanel({
       resolveToken: vi.fn().mockRejectedValue(new Error("no session")),
     });
-    submitValidUser();
     await screen.findByText("task-1");
-    expect(loadAdminTracesMock).toHaveBeenCalledWith("held-token", {
-      user_id: "user-123",
-      limit: 20,
-    });
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token");
   });
 
   it("falls back to the held token when resolveToken yields empty", async () => {
     renderPanel({ resolveToken: vi.fn().mockResolvedValue("") });
-    submitValidUser();
     await screen.findByText("task-1");
-    expect(loadAdminTracesMock).toHaveBeenCalledWith("held-token", {
-      user_id: "user-123",
-      limit: 20,
-    });
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token");
   });
 });
 
-describe("TracePanel rendering (Plan 64 §D4)", () => {
+describe("TracePanel rendering (Plan 64 §D4 rows carried over)", () => {
   it("renders a trace row verbatim without the per-row user_id", async () => {
     const { container } = renderPanel();
-    submitValidUser();
     expect(await screen.findByText("task-1")).toBeTruthy();
 
     expect(container.textContent).toContain("2026-12-13T10:00:00+00:00");
@@ -253,49 +164,43 @@ describe("TracePanel rendering (Plan 64 §D4)", () => {
   });
 
   it("renders nothing for empty commits/blocked in a row", async () => {
-    loadAdminTracesMock.mockResolvedValue({
+    loadOwnTracesMock.mockResolvedValue({
       traces: [{ ...SAMPLE_TRACE, commits: [], blocked: [] }],
       count: 1,
       limit: 20,
       user_id: "user-123",
     });
     const { container } = renderPanel();
-    submitValidUser();
     expect(await screen.findByText("task-1")).toBeTruthy();
     expect(container.querySelector(".commit-list")).toBeNull();
     expect(container.querySelector(".blocked-list")).toBeNull();
   });
 
   it("shows exactly the empty-result copy for zero traces", async () => {
-    loadAdminTracesMock.mockResolvedValue({
+    loadOwnTracesMock.mockResolvedValue({
       traces: [],
       count: 0,
       limit: 20,
       user_id: "user-123",
     });
     renderPanel();
-    submitValidUser();
     expect(await screen.findByText("Nenhum trace encontrado")).toBeTruthy();
   });
 
-  it("clears stale results on a new submit attempt", async () => {
+  it("keeps stale rows when a refresh fails", async () => {
     renderPanel();
-    submitValidUser();
     expect(await screen.findByText("task-1")).toBeTruthy();
-
-    typeUserId("   ");
-    fireEvent.click(submitButton());
-    expect(await screen.findByText(USER_ID_ERROR)).toBeTruthy();
-    expect(screen.queryByText("task-1")).toBeNull();
-    expect(loadAdminTracesMock).toHaveBeenCalledTimes(1);
+    loadOwnTracesMock.mockRejectedValue(new ApiError(500));
+    fireEvent.click(refreshButton());
+    expect(await screen.findByText(GENERIC_ERROR)).toBeTruthy();
+    expect(screen.getByText("task-1")).toBeTruthy();
   });
 });
 
-describe("TracePanel error taxonomy (Plan 64 §D4)", () => {
+describe("TracePanel error taxonomy (Plan 69 §D-F)", () => {
   it("routes 401 to onError once with no local generic copy", async () => {
-    loadAdminTracesMock.mockRejectedValue(new ApiError(401));
+    loadOwnTracesMock.mockRejectedValue(new ApiError(401));
     const { onError } = renderPanel();
-    submitValidUser();
 
     await waitFor(() => {
       expect(onError).toHaveBeenCalledTimes(1);
@@ -308,18 +213,16 @@ describe("TracePanel error taxonomy (Plan 64 §D4)", () => {
   });
 
   it("shows the admin-only copy locally on 403 without onError", async () => {
-    loadAdminTracesMock.mockRejectedValue(new ApiError(403));
+    loadOwnTracesMock.mockRejectedValue(new ApiError(403));
     const { onError } = renderPanel();
-    submitValidUser();
 
     expect(await screen.findByText("Apenas administradores")).toBeTruthy();
     expect(onError).not.toHaveBeenCalled();
   });
 
   it("shows joined fields copy on 422 with fields", async () => {
-    loadAdminTracesMock.mockRejectedValue(new ApiError(422, ["user_id"]));
+    loadOwnTracesMock.mockRejectedValue(new ApiError(422, ["user_id"]));
     const { onError } = renderPanel();
-    submitValidUser();
 
     expect(
       await screen.findByText("Dados inválidos: user_id."),
@@ -328,9 +231,8 @@ describe("TracePanel error taxonomy (Plan 64 §D4)", () => {
   });
 
   it("shows the bare copy on 422 without fields", async () => {
-    loadAdminTracesMock.mockRejectedValue(new ApiError(422, []));
+    loadOwnTracesMock.mockRejectedValue(new ApiError(422, []));
     renderPanel();
-    submitValidUser();
 
     expect(await screen.findByText("Dados inválidos.")).toBeTruthy();
   });
@@ -338,9 +240,8 @@ describe("TracePanel error taxonomy (Plan 64 §D4)", () => {
   it.each([500, 0] as const)(
     "shows the generic copy on status %s",
     async (status) => {
-      loadAdminTracesMock.mockRejectedValue(new ApiError(status));
+      loadOwnTracesMock.mockRejectedValue(new ApiError(status));
       const { onError } = renderPanel();
-      submitValidUser();
 
       expect(await screen.findByText(GENERIC_ERROR)).toBeTruthy();
       expect(onError).not.toHaveBeenCalled();
@@ -348,27 +249,26 @@ describe("TracePanel error taxonomy (Plan 64 §D4)", () => {
   );
 });
 
-describe("TracePanel in-flight guard (Plan 64 §D2)", () => {
-  it("disables submit while in flight and makes one call on double submit", async () => {
+describe("TracePanel in-flight guard (Plan 69 §D-F)", () => {
+  it("disables refresh while in flight and makes one call on double click", async () => {
     let resolveFetch: (value: AdminTracesResponse) => void = () => {};
-    loadAdminTracesMock.mockReturnValue(
+    loadOwnTracesMock.mockReturnValue(
       new Promise<AdminTracesResponse>((resolve) => {
         resolveFetch = resolve;
       }),
     );
     renderPanel();
-    typeUserId("user-123");
-    fireEvent.click(submitButton());
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    expect(refreshButton().disabled).toBe(true);
 
-    expect(submitButton().disabled).toBe(true);
-    fireEvent.click(submitButton());
-    expect(loadAdminTracesMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(refreshButton());
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       resolveFetch(SAMPLE_RESPONSE);
     });
     expect(await screen.findByText("task-1")).toBeTruthy();
-    expect(submitButton().disabled).toBe(false);
-    expect(loadAdminTracesMock).toHaveBeenCalledTimes(1);
+    expect(refreshButton().disabled).toBe(false);
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
   });
 });

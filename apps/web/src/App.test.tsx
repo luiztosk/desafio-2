@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// App-level trace panel visibility (Plan 64 §D6): entering a crafted
-// JWT through the dev-token shim shows the "Traces (admin)" toggle
-// (collapsed) only for Admins-group claims; non-admin groups, an
-// opaque token, and a JWT without groups show no trace panel at all.
-// Settings load is the only apiClient call the authenticated shell
-// makes on entry; it is stubbed with a full echo. The Amplify wrapper
+// App-level traces visibility + session restore (Plan 69 §D-E/§D-F):
+// the "Traces" panel shows for every authenticated user (admin gate
+// removed; invites stay admin-only), sign-in hydrates server session
+// stubs from GET /sessions, detail loads lazily on first select, and
+// an account switch resets the local slate. Settings load remains
+// the entry call alongside the session list. The Amplify wrapper
 // (lib/auth) is stubbed so importing App never touches aws-amplify.
 
 import {
@@ -15,7 +15,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SettingsPayload } from "./types";
+import type { SettingsPayload, SessionDetailView } from "./types";
 
 vi.mock("./apiClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./apiClient")>();
@@ -25,6 +25,9 @@ vi.mock("./apiClient", async (importOriginal) => {
     saveSettings: vi.fn(),
     sendChatMessage: vi.fn(),
     loadAdminTraces: vi.fn(),
+    loadOwnTraces: vi.fn(),
+    loadSessions: vi.fn(),
+    loadSession: vi.fn(),
     createInvite: vi.fn(),
   };
 });
@@ -38,15 +41,33 @@ vi.mock("./lib/auth", () => ({
 }));
 
 import App from "./App";
-import { loadSettings } from "./apiClient";
+import {
+  ApiError,
+  loadOwnTraces,
+  loadSession,
+  loadSessions,
+  loadSettings,
+} from "./apiClient";
 
 const loadSettingsMock = vi.mocked(loadSettings);
+const loadSessionsMock = vi.mocked(loadSessions);
+const loadSessionMock = vi.mocked(loadSession);
+const loadOwnTracesMock = vi.mocked(loadOwnTraces);
 
 const ECHO: SettingsPayload = {
   postal_code: null,
   shipping_method: null,
   customer_profile: {},
   per_turn_spending_usdc: 0,
+};
+
+const EMPTY_DETAIL: SessionDetailView = {
+  session_id: "sess-1",
+  title: "quero um fone",
+  created_at: "2026-12-14T09:00:00+00:00",
+  updated_at: "2026-12-14T10:00:00+00:00",
+  agent_state: {},
+  history: [],
 };
 
 function base64url(text: string): string {
@@ -69,10 +90,17 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   loadSettingsMock.mockResolvedValue(ECHO);
+  loadSessionsMock.mockResolvedValue({ sessions: [], count: 0, limit: 100 });
+  loadSessionMock.mockResolvedValue(EMPTY_DETAIL);
+  loadOwnTracesMock.mockResolvedValue({
+    traces: [],
+    count: 0,
+    limit: 20,
+    user_id: "user-sub",
+  });
 });
 
-async function enterDevToken(token: string) {
-  render(<App />);
+async function submitDevToken(token: string) {
   const input = await screen.findByLabelText(
     "Token de desenvolvimento (somente local)",
   );
@@ -88,61 +116,220 @@ async function enterDevToken(token: string) {
   });
 }
 
-async function expectTracePanelAbsent() {
-  await waitFor(() => {
-    // Plan 71 §D2 removes the "Conta" collapsible toggle (AccountPanel
-    // renders directly inside the side panel); the always-present
-    // Configurações toggle proves the authenticated shell mounted.
-    // The side panel starts hidden, so role queries need hidden:true.
-    expect(
-      screen.getByRole("button", { name: "Configurações", hidden: true }),
-    ).toBeTruthy();
-  });
-  expect(
-    screen.queryByRole("button", { name: "Traces (admin)", hidden: true }),
-  ).toBeNull();
-  expect(screen.queryByLabelText("ID do usuário (sub)")).toBeNull();
+async function enterDevToken(token: string) {
+  render(<App />);
+  await submitDevToken(token);
 }
 
-describe("App trace panel visibility by claims (Plan 64 §D1/§D6)", () => {
-  it("shows the collapsed Traces (admin) toggle for Admins claims", async () => {
-    await enterDevToken(
-      makeToken({
-        sub: "admin-sub",
-        email: "root@example.com",
-        "cognito:groups": ["Admins"],
-      }),
-    );
+describe("App traces panel visibility (Plan 69 §D-F)", () => {
+  it.each([
+    ["admins claims", makeToken({ sub: "admin-sub", "cognito:groups": ["Admins"] })],
+    ["non-admin groups", makeToken({ sub: "user-sub", "cognito:groups": ["Users"] })],
+    ["no groups", makeToken({ sub: "user-sub" })],
+    ["opaque token", "opaque-dev-token-value"],
+  ])("shows the collapsed Traces toggle for %s", async (_label, token) => {
+    await enterDevToken(token);
+    // Plan 71 §D2: the side panel starts hidden behind the user
+    // widget, so role queries need hidden:true.
     const toggle = await screen.findByRole("button", {
-      name: "Traces (admin)",
+      name: "Traces",
       hidden: true,
     });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.getAttribute("aria-controls")).toBe("panel-traces-body");
-    // Trace controls exist in the (hidden) panel body for admins.
-    expect(screen.getByLabelText("ID do usuário (sub)")).toBeTruthy();
+    expect(document.getElementById("panel-traces-body")).not.toBeNull();
+    // Own-traces panel has no manual user/limit inputs.
+    expect(screen.queryByLabelText("ID do usuário (sub)")).toBeNull();
+    expect(screen.queryByLabelText("Limite")).toBeNull();
+  });
+});
+
+describe("App session restore (Plan 69 §D-E)", () => {
+  it("hydrates server stubs on sign-in without fetching details", async () => {
+    const token = makeToken({ sub: "user-sub" });
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-1",
+          title: "a".repeat(50),
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+        {
+          session_id: "sess-2",
+          title: "segunda conversa",
+          created_at: "2026-12-14T08:00:00+00:00",
+          updated_at: "2026-12-14T09:00:00+00:00",
+        },
+      ],
+      count: 2,
+      limit: 100,
+    });
+    await enterDevToken(token);
+    expect(loadSessionsMock).toHaveBeenCalledWith(token);
+    expect(
+      await screen.findByRole("button", { name: new RegExp(`${"a".repeat(40)}…`) }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /segunda conversa/ }),
+    ).toBeTruthy();
+    // Lazy: no detail fetch at list time.
+    expect(loadSessionMock).not.toHaveBeenCalled();
   });
 
-  it("hides the trace panel for non-admin groups", async () => {
-    await enterDevToken(
-      makeToken({
-        sub: "user-sub",
-        "cognito:groups": ["Users", "Editors"],
-      }),
-    );
-    await expectTracePanelAbsent();
-    expect(document.getElementById("panel-traces-body")).toBeNull();
+  it("loads detail lazily on first select and never refetches", async () => {
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-1",
+          title: "quero um fone",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    loadSessionMock.mockResolvedValue({
+      ...EMPTY_DETAIL,
+      history: [
+        { role: "user", content: "quero um fone" },
+        {
+          role: "assistant",
+          content: "Aqui está.",
+          status: "completed",
+          clarification: null,
+          task_id: "task-9",
+          commits: [
+            { store: "TiendaLibre", product_id: "prod-1", coupon_code: "PRIMEIRA30" },
+          ],
+          blocked: [],
+        },
+      ],
+    });
+    const token = makeToken({ sub: "user-sub" });
+    await enterDevToken(token);
+    const sidebarButton = await screen.findByRole("button", {
+      name: /quero um fone/,
+    });
+    fireEvent.click(sidebarButton);
+    expect(await screen.findByText("Aqui está.")).toBeTruthy();
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    expect(loadSessionMock).toHaveBeenCalledWith(token, "sess-1");
+    expect(screen.getByText("Loja: TiendaLibre")).toBeTruthy();
+
+    fireEvent.click(sidebarButton);
+    await waitFor(() => {
+      expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it("hides the trace panel for a JWT without groups", async () => {
+  it("marks detail 403 closed without refetching on reselect", async () => {
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-1",
+          title: "quero um fone",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    loadSessionMock.mockRejectedValue(new ApiError(403));
     await enterDevToken(makeToken({ sub: "user-sub" }));
-    await expectTracePanelAbsent();
+    const sidebarButton = await screen.findByRole("button", {
+      name: /quero um fone/,
+    });
+    fireEvent.click(sidebarButton);
+    expect(
+      await screen.findByText("Esta conversa não está acessível."),
+    ).toBeTruthy();
+    const closedButton = await screen.findByRole("button", {
+      name: /quero um fone \(encerrada\)/,
+    });
+    fireEvent.click(closedButton);
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
   });
 
-  it("hides the trace panel for an opaque (non-JWT) token", async () => {
-    await enterDevToken("opaque-dev-token-value");
-    await expectTracePanelAbsent();
-    expect(document.getElementById("panel-traces-body")).toBeNull();
+  it("expires the session when the list load returns 401", async () => {
+    loadSessionsMock.mockRejectedValue(new ApiError(401));
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+    expect(
+      await screen.findByText("Sua sessão expirou. Entre novamente."),
+    ).toBeTruthy();
+    expect(
+      await screen.findByLabelText("Token de desenvolvimento (somente local)"),
+    ).toBeTruthy();
+  });
+
+  it("resets conversations and refetches the list on account switch", async () => {
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-a",
+          title: "conversa da conta A",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    render(<App />);
+    await submitDevToken(makeToken({ sub: "user-a" }));
+    expect(
+      await screen.findByRole("button", { name: /conversa da conta A/ }),
+    ).toBeTruthy();
+
+    // Plan 71 §D2: AccountPanel renders inline in the side panel
+    // (no "Conta" collapsible); open it via the user widget toggle.
+    fireEvent.click(document.getElementById("user-widget-toggle") as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: "Sair" }));
+    await screen.findByLabelText("Token de desenvolvimento (somente local)");
+
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-b",
+          title: "conversa da conta B",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    vi.clearAllMocks();
+    loadSettingsMock.mockResolvedValue(ECHO);
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-b",
+          title: "conversa da conta B",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    loadSessionMock.mockResolvedValue(EMPTY_DETAIL);
+    loadOwnTracesMock.mockResolvedValue({
+      traces: [],
+      count: 0,
+      limit: 20,
+      user_id: "user-b",
+    });
+    await submitDevToken(makeToken({ sub: "user-b" }));
+    expect(
+      await screen.findByRole("button", { name: /conversa da conta B/ }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /conversa da conta A/ }),
+    ).toBeNull();
+    expect(loadSessionsMock).toHaveBeenCalledTimes(1);
   });
 });
 
