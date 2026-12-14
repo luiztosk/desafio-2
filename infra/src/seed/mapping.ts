@@ -4,10 +4,9 @@ import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 export interface ProductRecord {
   name: string;
   brand: string;
-  price_brl: number;
+  prices_by_store: Record<string, number>;
   weight_kg: number;
   category: string;
-  stores: string[];
 }
 
 export interface CouponRecord {
@@ -30,10 +29,16 @@ export function productToItem(
     product_id: { S: productId },
     name: { S: record.name },
     brand: { S: record.brand },
-    price_brl: { N: formatNumber(record.price_brl) },
+    prices_by_store: {
+      M: Object.fromEntries(
+        Object.entries(record.prices_by_store).map(([store, price]) => [
+          store,
+          { N: formatNumber(price) },
+        ]),
+      ),
+    },
     weight_kg: { N: formatNumber(record.weight_kg) },
     category: { S: record.category },
-    stores: { L: record.stores.map((store) => ({ S: store })) },
   };
 }
 

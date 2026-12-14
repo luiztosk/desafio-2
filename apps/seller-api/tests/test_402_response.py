@@ -168,7 +168,7 @@ def test_acc027_applicable_and_shipping_return_exact_resources_after_payment():
     assert applicable.status_code == 200
     assert applicable.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": ["first_purchase"],
     }
     assert shipping.status_code == 200
@@ -203,7 +203,7 @@ def test_acc029_first_purchase_coupon_wins_tie_over_eletro10():
     assert response.status_code == 200
     assert response.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": ["first_purchase"],
     }
 
@@ -228,7 +228,7 @@ def test_delta1_no_first_purchase_fone_xyz_matches_eletro10():
     assert response.status_code == 200
     assert response.json() == {
         "best_coupon": "ELETRO10",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": [],
     }
 
@@ -249,7 +249,7 @@ def test_delta1_hardware_only_no_first_purchase_returns_null():
     assert response.status_code == 200
     assert response.json() == {
         "best_coupon": None,
-        "subtotal_after_discount": 1000.00,
+        "subtotal_after_discount": 806.89,
         "rules_applied": [],
     }
 

@@ -6,1150 +6,1046 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
   "prod_1001el482": {
     "name": "Sony PlayStation 5 Slim Digital 825GB",
     "brand": "Sony",
-    "price_brl": 4500.0,
+    "prices_by_store": {
+      "china_store": 4876.85,
+      "libre_store": 4444.74,
+      "mara_stores": 4037.71
+    },
     "weight_kg": 3.9,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1002el917": {
     "name": "Nintendo Switch 2 256GB",
     "brand": "Nintendo",
-    "price_brl": 4000.0,
+    "prices_by_store": {
+      "libre_store": 4648.94,
+      "mara_stores": 4527.25
+    },
     "weight_kg": 0.6,
-    "category": "electronics",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1003el263": {
     "name": "Samsung Galaxy A17 128GB",
     "brand": "Samsung",
-    "price_brl": 950.0,
+    "prices_by_store": {
+      "china_store": 952.15,
+      "libre_store": 857.43,
+      "mara_stores": 1066.8
+    },
     "weight_kg": 0.2,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1004el730": {
     "name": "Apple iPhone 16e 128GB",
     "brand": "Apple",
-    "price_brl": 3300.0,
+    "prices_by_store": {
+      "libre_store": 2839.63
+    },
     "weight_kg": 0.2,
-    "category": "electronics",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "electronics"
   },
   "prod_1005el158": {
     "name": "JBL Tune 530BT Wireless Headphones",
     "brand": "JBL",
-    "price_brl": 190.0,
+    "prices_by_store": {
+      "china_store": 196.12,
+      "libre_store": 168.99,
+      "mara_stores": 178.97
+    },
     "weight_kg": 0.2,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1006el624": {
     "name": "Amazon Echo Dot (5th Generation)",
     "brand": "Amazon",
-    "price_brl": 390.0,
+    "prices_by_store": {
+      "china_store": 452.12,
+      "libre_store": 417.35
+    },
     "weight_kg": 0.3,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "electronics"
   },
   "prod_1007el395": {
     "name": "Samsung 32-inch LED Smart TV",
     "brand": "Samsung",
-    "price_brl": 1000.0,
+    "prices_by_store": {
+      "mara_stores": 1163.7
+    },
     "weight_kg": 3.8,
-    "category": "electronics",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_2001hw847": {
     "name": "NVIDIA GeForce RTX 5060 Ti 16GB Graphics Card",
     "brand": "NVIDIA",
-    "price_brl": 6000.0,
+    "prices_by_store": {
+      "libre_store": 6646.26,
+      "mara_stores": 6636.08
+    },
     "weight_kg": 1.2,
-    "category": "hardware",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2002hw519": {
     "name": "AMD Ryzen 5 5500 Processor",
     "brand": "AMD",
-    "price_brl": 650.0,
+    "prices_by_store": {
+      "china_store": 716.78
+    },
     "weight_kg": 0.3,
-    "category": "hardware",
-    "stores": [
-      "china_store"
-    ]
+    "category": "hardware"
   },
   "prod_2003hw286": {
     "name": "Kingston NV3 1TB SSD",
     "brand": "Kingston",
-    "price_brl": 1000.0,
+    "prices_by_store": {
+      "china_store": 1198.29,
+      "libre_store": 806.89,
+      "mara_stores": 834.81
+    },
     "weight_kg": 0.05,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2004hw661": {
     "name": "Kingston FURY Beast 16GB DDR5 Memory",
     "brand": "Kingston",
-    "price_brl": 450.0,
+    "prices_by_store": {
+      "china_store": 496.34
+    },
     "weight_kg": 0.05,
-    "category": "hardware",
-    "stores": [
-      "china_store"
-    ]
+    "category": "hardware"
   },
   "prod_2005hw904": {
     "name": "Logitech M170 Wireless Mouse",
     "brand": "Logitech",
-    "price_brl": 50.0,
+    "prices_by_store": {
+      "china_store": 57.44,
+      "libre_store": 49.65,
+      "mara_stores": 42.79
+    },
     "weight_kg": 0.09,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2006hw377": {
     "name": "Redragon Cobra Chroma RGB Gaming Mouse",
     "brand": "Redragon",
-    "price_brl": 90.0,
+    "prices_by_store": {
+      "china_store": 81.52,
+      "mara_stores": 87.87
+    },
     "weight_kg": 0.12,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2007hw728": {
     "name": "AOC AGON G50 24-inch Gaming Monitor",
     "brand": "AOC",
-    "price_brl": 650.0,
+    "prices_by_store": {
+      "mara_stores": 708.71
+    },
     "weight_kg": 3.5,
-    "category": "hardware",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2008hw143": {
     "name": "Havit Fuxi H3 Wireless Gaming Headset",
     "brand": "Havit",
-    "price_brl": 170.0,
+    "prices_by_store": {
+      "china_store": 187.26,
+      "libre_store": 170.05,
+      "mara_stores": 149.65
+    },
     "weight_kg": 0.3,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_3001fu562": {
     "name": "Secretlab TITAN Evo Gaming Chair",
     "brand": "Secretlab",
-    "price_brl": 3500.0,
+    "prices_by_store": {
+      "libre_store": 3151.67
+    },
     "weight_kg": 28.0,
-    "category": "furniture",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "furniture"
   },
   "prod_3002fu918": {
     "name": "ThunderX3 TC5 Gaming Chair",
     "brand": "ThunderX3",
-    "price_brl": 1200.0,
+    "prices_by_store": {
+      "china_store": 1428.47,
+      "libre_store": 964.05,
+      "mara_stores": 1027.62
+    },
     "weight_kg": 17.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3003fu274": {
     "name": "DT3 Diana Gaming Chair",
     "brand": "DT3",
-    "price_brl": 900.0,
+    "prices_by_store": {
+      "libre_store": 959.26,
+      "mara_stores": 1034.08
+    },
     "weight_kg": 15.0,
-    "category": "furniture",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3004fu689": {
     "name": "Herman Miller Aeron Office Chair",
     "brand": "Herman Miller",
-    "price_brl": 6000.0,
+    "prices_by_store": {
+      "libre_store": 6893.83
+    },
     "weight_kg": 18.0,
-    "category": "furniture",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "furniture"
   },
   "prod_3005fu831": {
     "name": "Secretlab MAGNUS Pro Desk",
     "brand": "Secretlab",
-    "price_brl": 4000.0,
+    "prices_by_store": {
+      "mara_stores": 4005.88
+    },
     "weight_kg": 35.0,
-    "category": "furniture",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3006fu257": {
     "name": "ELG F80N Monitor Arm",
     "brand": "ELG",
-    "price_brl": 150.0,
+    "prices_by_store": {
+      "china_store": 145.66,
+      "libre_store": 166.74,
+      "mara_stores": 170.31
+    },
     "weight_kg": 1.8,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_4001so745": {
     "name": "Grand Theft Auto VI - PlayStation 5",
     "brand": "Rockstar Games",
-    "price_brl": 450.0,
+    "prices_by_store": {
+      "china_store": 397.65,
+      "libre_store": 383.83,
+      "mara_stores": 507.17
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4002so386": {
     "name": "EA Sports FC 27 - PlayStation 5",
     "brand": "Electronic Arts",
-    "price_brl": 320.0,
+    "prices_by_store": {
+      "libre_store": 261.81,
+      "mara_stores": 382.71
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4003so651": {
     "name": "Mario Kart World - Nintendo Switch 2",
     "brand": "Nintendo",
-    "price_brl": 440.0,
+    "prices_by_store": {
+      "libre_store": 364.28,
+      "mara_stores": 375.17
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4004so924": {
     "name": "The Legend of Zelda: Ocarina of Time - Nintendo Switch 2",
     "brand": "Nintendo",
-    "price_brl": 440.0,
+    "prices_by_store": {
+      "china_store": 439.71,
+      "libre_store": 485.29
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "software"
   },
   "prod_4005so418": {
     "name": "Marvel's Spider-Man 2 - PlayStation 5",
     "brand": "PlayStation",
-    "price_brl": 140.0,
+    "prices_by_store": {
+      "china_store": 135.9,
+      "mara_stores": 115.69
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4006so772": {
     "name": "God of War Hits - PlayStation 4",
     "brand": "PlayStation",
-    "price_brl": 60.0,
+    "prices_by_store": {
+      "china_store": 57.73,
+      "libre_store": 51.43,
+      "mara_stores": 68.96
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4007so239": {
     "name": "Ghost of Tsushima - PlayStation 4",
     "brand": "PlayStation",
-    "price_brl": 70.0,
+    "prices_by_store": {
+      "china_store": 80.99,
+      "mara_stores": 61.37
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4008so586": {
     "name": "Microsoft 365 Family (1 Year)",
     "brand": "Microsoft",
-    "price_brl": 300.0,
+    "prices_by_store": {
+      "libre_store": 351.26,
+      "mara_stores": 324.05
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4009so913": {
     "name": "Xbox Game Pass Ultimate (1 Month)",
     "brand": "Xbox",
-    "price_brl": 60.0,
+    "prices_by_store": {
+      "china_store": 52.67,
+      "libre_store": 67.22
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "software"
   },
   "prod_1008el3x9": {
     "name": "Samsung Galaxy S25 256GB",
     "brand": "Samsung",
-    "price_brl": 3800.0,
+    "prices_by_store": {
+      "china_store": 3652.51,
+      "libre_store": 3393.36,
+      "mara_stores": 3329.85
+    },
     "weight_kg": 0.2,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1009el8m2": {
     "name": "Xiaomi Redmi Note 14 128GB",
     "brand": "Xiaomi",
-    "price_brl": 1100.0,
+    "prices_by_store": {
+      "china_store": 1274.43,
+      "libre_store": 975.24
+    },
     "weight_kg": 0.2,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "electronics"
   },
   "prod_1010el5q7": {
     "name": "Samsung Galaxy Fit3 Smartwatch",
     "brand": "Samsung",
-    "price_brl": 210.0,
+    "prices_by_store": {
+      "libre_store": 245.35
+    },
     "weight_kg": 0.03,
-    "category": "electronics",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "electronics"
   },
   "prod_1011el9w4": {
     "name": "Apple iPhone 17 256GB",
     "brand": "Apple",
-    "price_brl": 6200.0,
+    "prices_by_store": {
+      "china_store": 5716.31,
+      "libre_store": 6177.15,
+      "mara_stores": 5025.7
+    },
     "weight_kg": 0.2,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1012el2n8": {
     "name": "Amazon Fire TV Stick HD",
     "brand": "Amazon",
-    "price_brl": 300.0,
+    "prices_by_store": {
+      "libre_store": 332.48,
+      "mara_stores": 357.34
+    },
     "weight_kg": 0.05,
-    "category": "electronics",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1013el6r3": {
     "name": "JBL Flip 7 Portable Speaker",
     "brand": "JBL",
-    "price_brl": 650.0,
+    "prices_by_store": {
+      "mara_stores": 657.4
+    },
     "weight_kg": 0.7,
-    "category": "electronics",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1014el8t5": {
     "name": "Samsung 50-inch Crystal UHD 4K Smart TV",
     "brand": "Samsung",
-    "price_brl": 2600.0,
+    "prices_by_store": {
+      "china_store": 2642.03,
+      "libre_store": 2857.49,
+      "mara_stores": 2559.74
+    },
     "weight_kg": 12.0,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1015el4v9": {
     "name": "Samsung Galaxy A57 5G 128GB",
     "brand": "Samsung",
-    "price_brl": 2200.0,
+    "prices_by_store": {
+      "china_store": 2483.2,
+      "mara_stores": 1940.07
+    },
     "weight_kg": 0.2,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1016el1z6": {
     "name": "Motorola Moto G35 5G 128GB",
     "brand": "Motorola",
-    "price_brl": 900.0,
+    "prices_by_store": {
+      "china_store": 1056.86
+    },
     "weight_kg": 0.2,
-    "category": "electronics",
-    "stores": [
-      "china_store"
-    ]
+    "category": "electronics"
   },
   "prod_1017el7b2": {
     "name": "Apple Watch Series 11 45mm",
     "brand": "Apple",
-    "price_brl": 3200.0,
+    "prices_by_store": {
+      "china_store": 3181.97,
+      "libre_store": 3548.77,
+      "mara_stores": 2924.68
+    },
     "weight_kg": 0.05,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1018el3d8": {
     "name": "Xiaomi Poco X7 256GB",
     "brand": "POCO",
-    "price_brl": 1600.0,
+    "prices_by_store": {
+      "china_store": 1476.11,
+      "libre_store": 1561.13
+    },
     "weight_kg": 0.2,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "electronics"
   },
   "prod_1019el9f5": {
     "name": "Sony WH-1000XM6 Wireless Headphones",
     "brand": "Sony",
-    "price_brl": 2400.0,
+    "prices_by_store": {
+      "libre_store": 2426.75
+    },
     "weight_kg": 0.3,
-    "category": "electronics",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "electronics"
   },
   "prod_1020el2h7": {
     "name": "LG 55-inch UHD 4K Smart TV",
     "brand": "LG",
-    "price_brl": 2800.0,
+    "prices_by_store": {
+      "china_store": 3255.18,
+      "libre_store": 3067.71,
+      "mara_stores": 2425.99
+    },
     "weight_kg": 14.0,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1021el6j4": {
     "name": "Anker Soundcore P20i True Wireless Earbuds",
     "brand": "Anker",
-    "price_brl": 150.0,
+    "prices_by_store": {
+      "libre_store": 157.32,
+      "mara_stores": 175.65
+    },
     "weight_kg": 0.05,
-    "category": "electronics",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1022el8s1": {
     "name": "Philips TAT1109 True Wireless Earbuds",
     "brand": "Philips",
-    "price_brl": 100.0,
+    "prices_by_store": {
+      "mara_stores": 97.72
+    },
     "weight_kg": 0.05,
-    "category": "electronics",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1023el4a9": {
     "name": "Amazon Echo Show 5 (3rd Generation)",
     "brand": "Amazon",
-    "price_brl": 630.0,
+    "prices_by_store": {
+      "china_store": 579.43,
+      "libre_store": 748.37,
+      "mara_stores": 549.8
+    },
     "weight_kg": 0.4,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1024el5c6": {
     "name": "Garmin Forerunner 255 Smartwatch",
     "brand": "Garmin",
-    "price_brl": 2200.0,
+    "prices_by_store": {
+      "china_store": 1890.82,
+      "mara_stores": 2523.86
+    },
     "weight_kg": 0.05,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "prod_1025el1e3": {
     "name": "Roku Streaming Stick HD 2025",
     "brand": "Roku",
-    "price_brl": 200.0,
+    "prices_by_store": {
+      "china_store": 225.55
+    },
     "weight_kg": 0.03,
-    "category": "electronics",
-    "stores": [
-      "china_store"
-    ]
+    "category": "electronics"
   },
   "prod_2009hw6t8": {
     "name": "AMD Ryzen 7 5800X3D Processor",
     "brand": "AMD",
-    "price_brl": 2400.0,
+    "prices_by_store": {
+      "china_store": 2595.04,
+      "libre_store": 2127.13,
+      "mara_stores": 2283.96
+    },
     "weight_kg": 0.3,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2010hw3n5": {
     "name": "ASRock Radeon RX 7600 Challenger Pro 8GB Graphics Card",
     "brand": "ASRock",
-    "price_brl": 3000.0,
+    "prices_by_store": {
+      "china_store": 3334.13,
+      "libre_store": 3543.87
+    },
     "weight_kg": 0.8,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "hardware"
   },
   "prod_2011hw9q2": {
     "name": "NVIDIA GeForce RTX 5070 12GB Graphics Card",
     "brand": "NVIDIA",
-    "price_brl": 5200.0,
+    "prices_by_store": {
+      "libre_store": 5149.25
+    },
     "weight_kg": 1.1,
-    "category": "hardware",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "hardware"
   },
   "prod_2012hw4r7": {
     "name": "Kingston KC3000 2TB SSD",
     "brand": "Kingston",
-    "price_brl": 1800.0,
+    "prices_by_store": {
+      "china_store": 1985.12,
+      "libre_store": 1844.94,
+      "mara_stores": 1488.11
+    },
     "weight_kg": 0.06,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2013hw8v3": {
     "name": "XPG Spectrix D35G 8GB DDR4 Memory",
     "brand": "XPG",
-    "price_brl": 250.0,
+    "prices_by_store": {
+      "libre_store": 261.96,
+      "mara_stores": 201.76
+    },
     "weight_kg": 0.05,
-    "category": "hardware",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2014hw2x6": {
     "name": "Corsair Vengeance RGB 32GB DDR5 Memory",
     "brand": "Corsair",
-    "price_brl": 900.0,
+    "prices_by_store": {
+      "mara_stores": 1005.44
+    },
     "weight_kg": 0.1,
-    "category": "hardware",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2015hw7z4": {
     "name": "Logitech G PRO X Superlight 2 Wireless Mouse",
     "brand": "Logitech",
-    "price_brl": 900.0,
+    "prices_by_store": {
+      "china_store": 751.25,
+      "libre_store": 926.23,
+      "mara_stores": 913.43
+    },
     "weight_kg": 0.06,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2016hw5b1": {
     "name": "Razer DeathAdder V3 Wireless Mouse",
     "brand": "Razer",
-    "price_brl": 700.0,
+    "prices_by_store": {
+      "china_store": 673.67,
+      "mara_stores": 743.39
+    },
     "weight_kg": 0.07,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2017hw1d9": {
     "name": "Samsung Odyssey G5 27-inch Gaming Monitor",
     "brand": "Samsung",
-    "price_brl": 1800.0,
+    "prices_by_store": {
+      "china_store": 2117.3
+    },
     "weight_kg": 5.5,
-    "category": "hardware",
-    "stores": [
-      "china_store"
-    ]
+    "category": "hardware"
   },
   "prod_2018hw6f3": {
     "name": "LG UltraGear 27-inch QHD Gaming Monitor",
     "brand": "LG",
-    "price_brl": 2200.0,
+    "prices_by_store": {
+      "china_store": 2378.94,
+      "libre_store": 1965.56,
+      "mara_stores": 2609.48
+    },
     "weight_kg": 5.0,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2019hw3h8": {
     "name": "HyperX Cloud III Wireless Headset",
     "brand": "HyperX",
-    "price_brl": 800.0,
+    "prices_by_store": {
+      "china_store": 769.11,
+      "libre_store": 922.84
+    },
     "weight_kg": 0.35,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "hardware"
   },
   "prod_2020hw9j5": {
     "name": "ASUS TUF Gaming B650M-Plus Motherboard",
     "brand": "ASUS",
-    "price_brl": 1300.0,
+    "prices_by_store": {
+      "libre_store": 1228.5
+    },
     "weight_kg": 1.0,
-    "category": "hardware",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "hardware"
   },
   "prod_2021hw4k2": {
     "name": "Gigabyte P650G 650W Power Supply",
     "brand": "Gigabyte",
-    "price_brl": 320.0,
+    "prices_by_store": {
+      "china_store": 269.4,
+      "libre_store": 355.81,
+      "mara_stores": 365.29
+    },
     "weight_kg": 1.4,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2022hw8m7": {
     "name": "Corsair RM850e 850W Power Supply",
     "brand": "Corsair",
-    "price_brl": 800.0,
+    "prices_by_store": {
+      "libre_store": 661.86,
+      "mara_stores": 689.24
+    },
     "weight_kg": 1.6,
-    "category": "hardware",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2023hw2p4": {
     "name": "Western Digital Black SN7100 1TB SSD",
     "brand": "Western Digital",
-    "price_brl": 700.0,
+    "prices_by_store": {
+      "mara_stores": 819.21
+    },
     "weight_kg": 0.05,
-    "category": "hardware",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2024hw5s9": {
     "name": "Logitech MX Master 3S Wireless Mouse",
     "brand": "Logitech",
-    "price_brl": 650.0,
+    "prices_by_store": {
+      "china_store": 719.73,
+      "libre_store": 574.98,
+      "mara_stores": 535.62
+    },
     "weight_kg": 0.14,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2025hw1t6": {
     "name": "Razer BlackWidow V4 Mechanical Keyboard",
     "brand": "Razer",
-    "price_brl": 1100.0,
+    "prices_by_store": {
+      "china_store": 947.02,
+      "mara_stores": 931.14
+    },
     "weight_kg": 1.2,
-    "category": "hardware",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "hardware"
   },
   "prod_2026hw7w3": {
     "name": "Attack Shark X11 Wireless Gaming Mouse",
     "brand": "Attack Shark",
-    "price_brl": 250.0,
+    "prices_by_store": {
+      "china_store": 202.67
+    },
     "weight_kg": 0.08,
-    "category": "hardware",
-    "stores": [
-      "china_store"
-    ]
+    "category": "hardware"
   },
   "prod_3007fu8x4": {
     "name": "DXRacer Formula Gaming Chair",
     "brand": "DXRacer",
-    "price_brl": 1400.0,
+    "prices_by_store": {
+      "china_store": 1473.7,
+      "libre_store": 1455.3,
+      "mara_stores": 1390.35
+    },
     "weight_kg": 17.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3008fu3n7": {
     "name": "AKRacing Core EX Gaming Chair",
     "brand": "AKRacing",
-    "price_brl": 1600.0,
+    "prices_by_store": {
+      "china_store": 1289.76,
+      "libre_store": 1843.5
+    },
     "weight_kg": 20.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "furniture"
   },
   "prod_3009fu9q5": {
     "name": "Steelcase Series 1 Office Chair",
     "brand": "Steelcase",
-    "price_brl": 3000.0,
+    "prices_by_store": {
+      "libre_store": 2692.5
+    },
     "weight_kg": 15.0,
-    "category": "furniture",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "furniture"
   },
   "prod_3010fu4r2": {
     "name": "Herman Miller Sayl Office Chair",
     "brand": "Herman Miller",
-    "price_brl": 4500.0,
+    "prices_by_store": {
+      "china_store": 4377.3,
+      "libre_store": 3660.4,
+      "mara_stores": 4110.89
+    },
     "weight_kg": 16.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3011fu8v6": {
     "name": "ThunderX3 XCore Gaming Chair",
     "brand": "ThunderX3",
-    "price_brl": 1000.0,
+    "prices_by_store": {
+      "libre_store": 1063.64,
+      "mara_stores": 1084.11
+    },
     "weight_kg": 16.0,
-    "category": "furniture",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3012fu2x9": {
     "name": "Secretlab MAGNUS Pro XL Sit-to-Stand Desk",
     "brand": "Secretlab",
-    "price_brl": 5500.0,
+    "prices_by_store": {
+      "mara_stores": 5813.54
+    },
     "weight_kg": 45.0,
-    "category": "furniture",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3013fu7z3": {
     "name": "DT3 Diana XL Gaming Chair",
     "brand": "DT3",
-    "price_brl": 1100.0,
+    "prices_by_store": {
+      "china_store": 932.71,
+      "libre_store": 1139.61,
+      "mara_stores": 1046.18
+    },
     "weight_kg": 17.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3014fu5b8": {
     "name": "Elements Astra Gaming Desk",
     "brand": "Elements",
-    "price_brl": 1800.0,
+    "prices_by_store": {
+      "china_store": 1613.62,
+      "mara_stores": 1634.08
+    },
     "weight_kg": 28.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3015fu1d4": {
     "name": "Multilaser Monitor Arm",
     "brand": "Multilaser",
-    "price_brl": 120.0,
+    "prices_by_store": {
+      "china_store": 104.26
+    },
     "weight_kg": 1.5,
-    "category": "furniture",
-    "stores": [
-      "china_store"
-    ]
+    "category": "furniture"
   },
   "prod_3016fu6f7": {
     "name": "Husky Gaming G500 Chair",
     "brand": "Husky",
-    "price_brl": 900.0,
+    "prices_by_store": {
+      "china_store": 952.89,
+      "libre_store": 911.23,
+      "mara_stores": 911.38
+    },
     "weight_kg": 15.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3017fu3h2": {
     "name": "Secretlab Premium Footrest",
     "brand": "Secretlab",
-    "price_brl": 600.0,
+    "prices_by_store": {
+      "china_store": 568.37,
+      "libre_store": 628.84
+    },
     "weight_kg": 3.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "furniture"
   },
   "prod_3018fu9j6": {
     "name": "DT3 Evo Gaming Desk",
     "brand": "DT3",
-    "price_brl": 1500.0,
+    "prices_by_store": {
+      "libre_store": 1548.0
+    },
     "weight_kg": 25.0,
-    "category": "furniture",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "furniture"
   },
   "prod_3019fu4k8": {
     "name": "Herman Miller Embody Office Chair",
     "brand": "Herman Miller",
-    "price_brl": 7500.0,
+    "prices_by_store": {
+      "china_store": 7248.19,
+      "libre_store": 7351.63,
+      "mara_stores": 6563.07
+    },
     "weight_kg": 22.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3020fu8m5": {
     "name": "Steelcase Leap Office Chair",
     "brand": "Steelcase",
-    "price_brl": 5500.0,
+    "prices_by_store": {
+      "libre_store": 5885.25,
+      "mara_stores": 5352.97
+    },
     "weight_kg": 18.0,
-    "category": "furniture",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3021fu2p1": {
     "name": "Mancer Phoenix Gaming Chair",
     "brand": "Mancer",
-    "price_brl": 800.0,
+    "prices_by_store": {
+      "mara_stores": 815.39
+    },
     "weight_kg": 14.0,
-    "category": "furniture",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3022fu5s7": {
     "name": "Elements Venus Gaming Chair",
     "brand": "Elements",
-    "price_brl": 850.0,
+    "prices_by_store": {
+      "china_store": 992.9,
+      "libre_store": 685.24,
+      "mara_stores": 1005.66
+    },
     "weight_kg": 14.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3023fu1t3": {
     "name": "Multilaser Gaming Desk",
     "brand": "Multilaser",
-    "price_brl": 1200.0,
+    "prices_by_store": {
+      "china_store": 1334.61,
+      "mara_stores": 1326.02
+    },
     "weight_kg": 25.0,
-    "category": "furniture",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "furniture"
   },
   "prod_3024fu7w9": {
     "name": "DXRacer King Series Gaming Chair",
     "brand": "DXRacer",
-    "price_brl": 2200.0,
+    "prices_by_store": {
+      "china_store": 1864.28
+    },
     "weight_kg": 24.0,
-    "category": "furniture",
-    "stores": [
-      "china_store"
-    ]
+    "category": "furniture"
   },
   "prod_4010so6x2": {
     "name": "Elden Ring: Shadow of the Erdtree - PlayStation 5",
     "brand": "Bandai Namco",
-    "price_brl": 350.0,
+    "prices_by_store": {
+      "china_store": 400.05,
+      "libre_store": 315.83,
+      "mara_stores": 414.8
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4011so3n9": {
     "name": "Black Myth: Wukong - PlayStation 5",
     "brand": "Game Science",
-    "price_brl": 400.0,
+    "prices_by_store": {
+      "china_store": 446.6,
+      "libre_store": 428.36
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "software"
   },
   "prod_4012so9q4": {
     "name": "Call of Duty: Black Ops 7 - PlayStation 5",
     "brand": "Activision",
-    "price_brl": 450.0,
+    "prices_by_store": {
+      "libre_store": 377.98
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "software"
   },
   "prod_4013so4r8": {
     "name": "Ghost of Yotei - PlayStation 5",
     "brand": "PlayStation",
-    "price_brl": 440.0,
+    "prices_by_store": {
+      "china_store": 502.51,
+      "libre_store": 433.35,
+      "mara_stores": 462.39
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4014so8v5": {
     "name": "Death Stranding 2: On the Beach - PlayStation 5",
     "brand": "PlayStation",
-    "price_brl": 450.0,
+    "prices_by_store": {
+      "libre_store": 410.13,
+      "mara_stores": 412.32
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4015so2x7": {
     "name": "Super Mario Bros. Wonder - Nintendo Switch",
     "brand": "Nintendo",
-    "price_brl": 350.0,
+    "prices_by_store": {
+      "mara_stores": 300.81
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4016so7z1": {
     "name": "Donkey Kong Bananza - Nintendo Switch 2",
     "brand": "Nintendo",
-    "price_brl": 440.0,
+    "prices_by_store": {
+      "china_store": 390.31,
+      "libre_store": 514.55,
+      "mara_stores": 503.6
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4017so5b6": {
     "name": "The Legend of Zelda: Tears of the Kingdom - Nintendo Switch",
     "brand": "Nintendo",
-    "price_brl": 400.0,
+    "prices_by_store": {
+      "china_store": 369.7,
+      "mara_stores": 340.09
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4018so1d3": {
     "name": "Forza Horizon 6 - Xbox Series X",
     "brand": "Xbox",
-    "price_brl": 400.0,
+    "prices_by_store": {
+      "china_store": 376.92
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store"
-    ]
+    "category": "software"
   },
   "prod_4019so6f9": {
     "name": "Microsoft Office Home & Student 2024",
     "brand": "Microsoft",
-    "price_brl": 900.0,
+    "prices_by_store": {
+      "china_store": 1070.99,
+      "libre_store": 927.97,
+      "mara_stores": 1019.26
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4020so3h5": {
     "name": "Windows 11 Pro (Digital License)",
     "brand": "Microsoft",
-    "price_brl": 1200.0,
+    "prices_by_store": {
+      "china_store": 1419.59,
+      "libre_store": 1053.06
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store"
-    ]
+    "category": "software"
   },
   "prod_4021so9j2": {
     "name": "Xbox Game Pass Ultimate (3 Months)",
     "brand": "Xbox",
-    "price_brl": 160.0,
+    "prices_by_store": {
+      "libre_store": 141.76
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "libre_store"
-    ]
+    "category": "software"
   },
   "prod_4022so4k7": {
     "name": "PlayStation Store Gift Card BRL 100",
     "brand": "PlayStation",
-    "price_brl": 100.0,
+    "prices_by_store": {
+      "china_store": 94.13,
+      "libre_store": 112.1,
+      "mara_stores": 114.6
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4023so8m4": {
     "name": "Nintendo eShop Gift Card BRL 100",
     "brand": "Nintendo",
-    "price_brl": 100.0,
+    "prices_by_store": {
+      "libre_store": 87.83,
+      "mara_stores": 102.48
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4024so2p8": {
     "name": "Adobe Creative Cloud (1 Year)",
     "brand": "Adobe",
-    "price_brl": 1400.0,
+    "prices_by_store": {
+      "mara_stores": 1431.35
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4025so5s3": {
     "name": "Spotify Premium (12 Months)",
     "brand": "Spotify",
-    "price_brl": 250.0,
+    "prices_by_store": {
+      "china_store": 234.77,
+      "libre_store": 280.9,
+      "mara_stores": 291.93
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4026so1t7": {
     "name": "Kaspersky Premium Antivirus (1 Year)",
     "brand": "Kaspersky",
-    "price_brl": 200.0,
+    "prices_by_store": {
+      "china_store": 182.51,
+      "mara_stores": 161.54
+    },
     "weight_kg": 0.01,
-    "category": "software",
-    "stores": [
-      "china_store",
-      "mara_stores"
-    ]
+    "category": "software"
   },
   "prod_4027so7w5": {
     "name": "EA Sports FC 27 - Nintendo Switch 2",
     "brand": "Electronic Arts",
-    "price_brl": 320.0,
+    "prices_by_store": {
+      "china_store": 287.03
+    },
     "weight_kg": 0.1,
-    "category": "software",
-    "stores": [
-      "china_store"
-    ]
+    "category": "software"
   },
   "fone-xyz": {
     "name": "Fone XYZ",
     "brand": "XYZ",
-    "price_brl": 200.0,
+    "prices_by_store": {
+      "china_store": 175.14,
+      "libre_store": 182.01,
+      "mara_stores": 216.53
+    },
     "weight_kg": 0.3,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   },
   "fone-abc": {
     "name": "Fone ABC",
     "brand": "ABC",
-    "price_brl": 150.0,
+    "prices_by_store": {
+      "china_store": 157.2,
+      "libre_store": 175.7,
+      "mara_stores": 125.04
+    },
     "weight_kg": 0.25,
-    "category": "electronics",
-    "stores": [
-      "china_store",
-      "libre_store",
-      "mara_stores"
-    ]
+    "category": "electronics"
   }
 };
 

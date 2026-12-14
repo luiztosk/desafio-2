@@ -10,20 +10,20 @@ import {
 import { SEED_COUPONS, SEED_PRODUCTS } from '../src/seed/snapshot';
 
 const PINNED_SEED_BUNDLE_SHA256 =
-  '176d3dca828f0432a9449b707c9f8e8d46c458b4a4883d5c907f627743513161';
+  '64e9658b95995cc407ee7aefe83c8115bf2ecd56fa8539b03e29180b1caf27ad';
 // Hash pins for synthetic fixtures below, computed by running the current
-// (pre-hardening) implementation — not guessed. Empty maps hash the
+// implementation — not guessed. Empty maps hash the
 // canonical payload {"coupons":[],"products":[]}.
 const EMPTY_SEED_BUNDLE_SHA256 =
   'b5982910e93e5940b5ee466e1e997c52e7dcb9ce7401512819c0217ebad44691';
 const SYNTH_PRODUCT_ONLY_SHA256 =
-  'f5542b55555396bfd5dc96959acc0427e8bc0802821451cddd751c95de588699';
+  'a42203cd47c74f606a7a34dc96e37f597a08399c77e655ad87f672b2ff3b05d5';
 const SYNTH_COUPON_ONLY_SHA256 =
   'fc6c9e35a57548fc43517822dc118e8bc2efee25b7bcb67998413e5253e78c84';
 const SYNTH_MIXED_SHA256 =
-  '1cdabdca1ef5364e226bfdce2ec7376c90ff81954f6682bed4a5f696c7ea3c49';
+  '82401d3e7314c2ee18bf1c15a0bc10f9127c560d245927854b701f907de0c215';
 const SYNTH_EXOTIC_SHA256 =
-  '1a2f5cbed8376f3519d2b613976ce595cf22587e8a216d32a25a7dc02c85ed84';
+  'e493d8f066014da203c422432b91812327ee9cb7bbf03a15706267b00d23e9a0';
 const TWO_DECIMAL = /^-?\d+\.\d{2}$/;
 const ALLOWED_STORES = new Set(['china_store', 'libre_store', 'mara_stores']);
 const ALLOWED_CATEGORIES = new Set([
@@ -60,17 +60,16 @@ function containsNullType(value: unknown): boolean {
 
 // Synthetic fixtures: every field carries a distinct value so that a mutant
 // swapping, dropping, renaming or hardcoding any single field changes the
-// expected item. Stores are deliberately not in sorted order (the snapshot
-// stores all happen to be sorted, unique, non-empty and closed-set, so
-// sort/dedup/filter/omit-empty mutants survive snapshot-only tests).
+// expected item. Price-map entries are deliberately not in sorted order
+// (the snapshot entries all happen to be in canonical order, so sort/omit
+// mutants survive snapshot-only tests).
 function syntheticProduct(overrides: Partial<ProductRecord> = {}): ProductRecord {
   return {
     name: 'Synthetic Name',
     brand: 'SyntheticBrand',
-    price_brl: 1,
+    prices_by_store: { mara_stores: 1, china_store: 2 },
     weight_kg: 0.1,
     category: 'furniture',
-    stores: ['mara_stores', 'china_store'],
     ...overrides,
   };
 }
@@ -105,9 +104,8 @@ describe('productToItem', () => {
       'brand',
       'category',
       'name',
-      'price_brl',
+      'prices_by_store',
       'product_id',
-      'stores',
       'weight_kg',
     ]);
     assert.deepEqual(sample.product_id, { S: 'prod_1001el482' });
@@ -126,7 +124,10 @@ describe('productToItem', () => {
 
   it('renders every numeric field with exactly two decimals', () => {
     for (const item of mappedProducts()) {
-      assert.match(item.price_brl.N ?? '', TWO_DECIMAL);
+      const prices = item.prices_by_store.M ?? {};
+      for (const price of Object.values(prices)) {
+        assert.match(price.N ?? '', TWO_DECIMAL);
+      }
       assert.match(item.weight_kg.N ?? '', TWO_DECIMAL);
     }
     for (const item of mappedCoupons()) {
@@ -135,7 +136,13 @@ describe('productToItem', () => {
     }
 
     const sample = productToItem('prod_1001el482', SEED_PRODUCTS.prod_1001el482);
-    assert.deepEqual(sample.price_brl, { N: '4500.00' });
+    assert.deepEqual(sample.prices_by_store, {
+      M: {
+        china_store: { N: '4876.85' },
+        libre_store: { N: '4444.74' },
+        mara_stores: { N: '4037.71' },
+      },
+    });
     assert.deepEqual(
       productToItem('prod_3001fu562', SEED_PRODUCTS.prod_3001fu562).weight_kg,
       { N: '28.00' },
@@ -153,23 +160,40 @@ describe('productToItem', () => {
       { N: '0.35' },
     );
     assert.deepEqual(
-      productToItem('fone-abc', SEED_PRODUCTS['fone-abc']).price_brl,
-      { N: '150.00' },
+      productToItem('fone-abc', SEED_PRODUCTS['fone-abc']).prices_by_store.M
+        ?.mara_stores,
+      { N: '125.04' },
+    );
+    assert.deepEqual(
+      productToItem('fone-xyz', SEED_PRODUCTS['fone-xyz']).prices_by_store.M
+        ?.libre_store,
+      { N: '182.01' },
     );
   });
 
-  it('preserves snapshot store order within the allowed store set', () => {
+  it('preserves snapshot price-map key order within the allowed store set', () => {
     const sample = productToItem('prod_1001el482', SEED_PRODUCTS.prod_1001el482);
-    assert.deepEqual(sample.stores, {
-      L: [{ S: 'china_store' }, { S: 'libre_store' }, { S: 'mara_stores' }],
+    assert.deepEqual(sample.prices_by_store, {
+      M: {
+        china_store: { N: '4876.85' },
+        libre_store: { N: '4444.74' },
+        mara_stores: { N: '4037.71' },
+      },
     });
+    // deepEqual ignores object key order, so pin insertion order explicitly.
+    assert.deepEqual(Object.keys(sample.prices_by_store.M ?? {}), [
+      'china_store',
+      'libre_store',
+      'mara_stores',
+    ]);
 
     for (const [productId, record] of Object.entries(SEED_PRODUCTS)) {
       const item = productToItem(productId, record);
-      const stores = (item.stores.L ?? []).map((entry) => entry.S);
-      assert.deepEqual(stores, record.stores);
+      const stores = Object.keys(item.prices_by_store.M ?? {});
+      assert.deepEqual(stores, Object.keys(record.prices_by_store));
+      assert.ok(stores.length > 0);
       for (const store of stores) {
-        assert.ok(store !== undefined && ALLOWED_STORES.has(store));
+        assert.ok(ALLOWED_STORES.has(store));
       }
     }
   });
@@ -185,52 +209,68 @@ describe('productToItem', () => {
   });
 
   it('maps a synthetic record field-by-field with two-decimal numbers (no swaps or hardcoding)', () => {
-    // price 1 -> "1.00" and weight 0.1 -> "0.10" kill String(value),
-    // toFixed(0)/(1)/(3) and trailing-zero-stripping mutants; every field
-    // value is distinct, so any field swap or hardcoded value fails.
-    assert.deepEqual(productToItem('synth-id-001', syntheticProduct()), {
+    // mara price 1 -> "1.00" vs china price 2 -> "2.00" and weight 0.1 ->
+    // "0.10" kill String(value), toFixed(0)/(1)/(3), trailing-zero-stripping
+    // and per-store swap mutants; every field value is distinct, so any
+    // field swap or hardcoded value fails.
+    const syntheticItem = productToItem('synth-id-001', syntheticProduct());
+    assert.deepEqual(syntheticItem, {
       product_id: { S: 'synth-id-001' },
       name: { S: 'Synthetic Name' },
       brand: { S: 'SyntheticBrand' },
-      price_brl: { N: '1.00' },
+      prices_by_store: {
+        M: {
+          mara_stores: { N: '1.00' },
+          china_store: { N: '2.00' },
+        },
+      },
       weight_kg: { N: '0.10' },
       category: { S: 'furniture' },
-      stores: { L: [{ S: 'mara_stores' }, { S: 'china_store' }] },
     });
+    assert.deepEqual(Object.keys(syntheticItem.prices_by_store.M ?? {}), [
+      'mara_stores',
+      'china_store',
+    ]);
     assert.deepEqual(
       productToItem('synth-id-002', syntheticProduct({ weight_kg: 28 })).weight_kg,
       { N: '28.00' },
     );
   });
 
-  it('preserves store order, duplicates and unknown ids, and keeps empty stores as {L: []}', () => {
-    // Snapshot stores are all sorted/unique/closed-set/non-empty, so
-    // mutants that sort, dedup, filter to the closed set, keep only the
+  it('preserves price-map key order and unknown ids, and keeps empty prices as {M: {}}', () => {
+    // Snapshot price maps are all in canonical order with closed-set keys,
+    // so mutants that sort keys, filter to the closed set, keep only the
     // first entry, or omit the attribute when empty need synthetics.
     const item = productToItem(
       'synth-stores',
       syntheticProduct({
-        stores: ['mara_stores', 'synthetic_store', 'china_store', 'mara_stores'],
+        prices_by_store: { mara_stores: 3, synthetic_store: 4, china_store: 5 },
       }),
     );
-    assert.deepEqual(item.stores, {
-      L: [
-        { S: 'mara_stores' },
-        { S: 'synthetic_store' },
-        { S: 'china_store' },
-        { S: 'mara_stores' },
-      ],
+    assert.deepEqual(item.prices_by_store, {
+      M: {
+        mara_stores: { N: '3.00' },
+        synthetic_store: { N: '4.00' },
+        china_store: { N: '5.00' },
+      },
     });
+    assert.deepEqual(Object.keys(item.prices_by_store.M ?? {}), [
+      'mara_stores',
+      'synthetic_store',
+      'china_store',
+    ]);
 
-    const empty = productToItem('synth-empty', syntheticProduct({ stores: [] }));
-    assert.deepEqual(empty.stores, { L: [] });
+    const empty = productToItem(
+      'synth-empty',
+      syntheticProduct({ prices_by_store: {} }),
+    );
+    assert.deepEqual(empty.prices_by_store, { M: {} });
     assert.deepEqual(Object.keys(empty).sort(), [
       'brand',
       'category',
       'name',
-      'price_brl',
+      'prices_by_store',
       'product_id',
-      'stores',
       'weight_kg',
     ]);
   });
@@ -360,7 +400,10 @@ describe('seedBundleSha256', () => {
   });
 
   it('is insertion-order independent for product and coupon keys', () => {
-    const productB = syntheticProduct({ name: 'B Prod', price_brl: 2 });
+    const productB = syntheticProduct({
+      name: 'B Prod',
+      prices_by_store: { mara_stores: 3, china_store: 2 },
+    });
     const productA = syntheticProduct();
     const couponY = syntheticCoupon({ store: 'y_store', discount_pct: 9 });
     const couponX = syntheticCoupon();
@@ -377,10 +420,9 @@ describe('seedBundleSha256', () => {
 
     // Record field order must not matter either (mappers read by name).
     const scrambledProduct: ProductRecord = {
-      stores: ['mara_stores', 'china_store'],
+      prices_by_store: { mara_stores: 1, china_store: 2 },
       category: 'furniture',
       weight_kg: 0.1,
-      price_brl: 1,
       brand: 'SyntheticBrand',
       name: 'Synthetic Name',
     };
@@ -396,9 +438,10 @@ describe('seedBundleSha256', () => {
     // produce the same string. These pins also kill descending-sort,
     // canonical key-sort removal/reversal, separator/quoting changes and
     // hash algorithm/encoding/digest mutants, because any payload change
-    // changes the pinned hex. The product fixtures carry stores in
-    // non-sorted order, so sorting lists inside canonicalStringify (which
-    // leaves the all-sorted snapshot unchanged) is killed here too.
+    // changes the pinned hex. The product fixtures carry price-map entries
+    // in non-sorted order (mara before china), so a mutant sorting map keys
+    // inside the mapper — which leaves the canonically ordered snapshot
+    // unchanged — is killed here too.
     assert.equal(seedBundleSha256({}, {}), EMPTY_SEED_BUNDLE_SHA256);
     assert.equal(
       seedBundleSha256({ 'synth-prod-a': syntheticProduct() }, {}),
@@ -412,7 +455,10 @@ describe('seedBundleSha256', () => {
       seedBundleSha256(
         {
           'synth-prod-a': syntheticProduct(),
-          'synth-prod-b': syntheticProduct({ name: 'B Prod', price_brl: 2 }),
+          'synth-prod-b': syntheticProduct({
+            name: 'B Prod',
+            prices_by_store: { mara_stores: 3, china_store: 2 },
+          }),
         },
         {
           SYNTHX: syntheticCoupon(),
@@ -443,20 +489,37 @@ describe('seedBundleSha256', () => {
     );
   });
 
-  it('changes hash when store order, duplicate stores, price, category presence or BOOL changes', () => {
+  it('changes hash when a per-store price changes, category presence or BOOL changes', () => {
     const baseProducts = { 'synth-prod-a': syntheticProduct() };
     const baseCoupons = { SYNTH7: syntheticCoupon() };
     const base = seedBundleSha256(baseProducts, baseCoupons);
 
     const variants: Array<[string, Record<string, ProductRecord>, Record<string, CouponRecord>]> = [
       [
-        'store order reversed',
-        { 'synth-prod-a': syntheticProduct({ stores: ['china_store', 'mara_stores'] }) },
+        'one store price changed (mara)',
+        {
+          'synth-prod-a': syntheticProduct({
+            prices_by_store: { mara_stores: 9, china_store: 2 },
+          }),
+        },
         baseCoupons,
       ],
       [
-        'price changed',
-        { 'synth-prod-a': syntheticProduct({ price_brl: 2 }) },
+        'one store price changed (china) only',
+        {
+          'synth-prod-a': syntheticProduct({
+            prices_by_store: { mara_stores: 1, china_store: 9 },
+          }),
+        },
+        baseCoupons,
+      ],
+      [
+        'store price entry dropped',
+        {
+          'synth-prod-a': syntheticProduct({
+            prices_by_store: { mara_stores: 1 },
+          }),
+        },
         baseCoupons,
       ],
       [
@@ -479,16 +542,21 @@ describe('seedBundleSha256', () => {
       assert.notEqual(seedBundleSha256(products, coupons), base, label);
     }
 
-    // Duplicate-store sensitivity (a dedup mutant in the hash path would
-    // make these two bundles collide).
-    const withDuplicate = seedBundleSha256(
-      { 'synth-prod-a': syntheticProduct({ stores: ['china_store', 'china_store'] }) },
+    // Per-store price sensitivity: swapping the two store prices must not
+    // collide with the base bundle (a mutant reading only one store's
+    // price into a scalar would make these collide).
+    const swapped = seedBundleSha256(
+      {
+        'synth-prod-a': syntheticProduct({
+          prices_by_store: { mara_stores: 2, china_store: 1 },
+        }),
+      },
       {},
     );
-    const withoutDuplicate = seedBundleSha256(
-      { 'synth-prod-a': syntheticProduct({ stores: ['china_store'] }) },
+    const unswapped = seedBundleSha256(
+      { 'synth-prod-a': syntheticProduct() },
       {},
     );
-    assert.notEqual(withDuplicate, withoutDuplicate);
+    assert.notEqual(swapped, unswapped);
   });
 });

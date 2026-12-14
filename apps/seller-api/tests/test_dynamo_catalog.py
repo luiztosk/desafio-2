@@ -81,10 +81,12 @@ def _product_item(product_id: str, record: dict) -> dict:
         "product_id": product_id,
         "name": record["name"],
         "brand": record["brand"],
-        "price_brl": Decimal(str(record["price_brl"])),
+        "prices_by_store": {
+            store: Decimal(str(price))
+            for store, price in record["prices_by_store"].items()
+        },
         "weight_kg": Decimal(str(record["weight_kg"])),
         "category": record["category"],
-        "stores": list(record["stores"]),
     }
 
 
@@ -265,7 +267,7 @@ def test_backend_param_simdata_overrides_env_dynamo(monkeypatch):
     assert _codes(aggregator) == INSERTION_CODES
     assert applicable.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": ["first_purchase"],
     }
 
@@ -544,7 +546,7 @@ def test_applicable_dynamo_acc029_cart_diverges_to_eletro10():
     assert response.status_code == 200
     assert response.json() == {
         "best_coupon": "ELETRO10",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": [],
     }
     assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
@@ -559,7 +561,7 @@ def test_applicable_dynamo_no_first_purchase_eletro10():
 
     assert response.json() == {
         "best_coupon": "ELETRO10",
-        "subtotal_after_discount": 180.00,
+        "subtotal_after_discount": 163.81,
         "rules_applied": [],
     }
 
@@ -573,7 +575,7 @@ def test_applicable_dynamo_hardware_only_without_first_purchase_is_null():
 
     assert response.json() == {
         "best_coupon": None,
-        "subtotal_after_discount": 1000.00,
+        "subtotal_after_discount": 806.89,
         "rules_applied": [],
     }
 
@@ -592,7 +594,7 @@ def test_applicable_dynamo_hardware_with_first_purchase_category_free_wins():
     # None category makes it eligible for the hardware cart.
     assert response.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 900.00,
+        "subtotal_after_discount": 726.20,
         "rules_applied": ["first_purchase"],
     }
 
@@ -624,12 +626,12 @@ def test_applicable_dynamo_mixed_category_blocks_category_coupon():
 
     assert no_first.json() == {
         "best_coupon": None,
-        "subtotal_after_discount": 1200.00,
+        "subtotal_after_discount": 988.90,
         "rules_applied": [],
     }
     assert first.json() == {
         "best_coupon": "PRIMEIRA30",
-        "subtotal_after_discount": 1080.00,
+        "subtotal_after_discount": 890.01,
         "rules_applied": ["first_purchase"],
     }
 
@@ -681,14 +683,15 @@ def test_applicable_dynamo_unknown_product_422_pre_settle_no_scan(cart):
                 {"method": "express", "cost": 5.15, "eta_days": 3},
             ],
         ),
-        # mara exactly at the 150.00 threshold: free.
+        # mara below the 150.00 threshold at its per-store price
+        # (fone-abc mara 125.04 < 150): flat 20.00.
         (
             "mara_stores",
             "01310-000",
             [{"product_id": "fone-abc", "qty": 1}],
             [
-                {"method": "standard", "cost": 0.00, "eta_days": 5},
-                {"method": "express", "cost": 0.00, "eta_days": 2},
+                {"method": "standard", "cost": 20.00, "eta_days": 5},
+                {"method": "express", "cost": 20.00, "eta_days": 2},
             ],
         ),
         # mara below threshold: flat 20.00.
@@ -841,20 +844,27 @@ def test_dynamo_get_product_normalization_types_and_shape():
     assert set(product) == {
         "name",
         "brand",
-        "price_brl",
+        "prices_by_store",
         "weight_kg",
         "category",
-        "stores",
     }
     assert "product_id" not in product
-    assert product["name"] == "Fone XYZ"
-    assert product["brand"] == "XYZ"
-    assert type(product["price_brl"]) is float
-    assert product["price_brl"] == 200.00
+    # Dynamo parity: exactly the sim-data-shaped record, key order included.
+    assert product == CATALOG["fone-xyz"]
+    assert list(product) == list(CATALOG["fone-xyz"])
+    assert list(product["prices_by_store"]) == [
+        "china_store",
+        "libre_store",
+        "mara_stores",
+    ]
+    assert all(type(v) is float for v in product["prices_by_store"].values())
+    assert product["prices_by_store"] == {
+        "china_store": 175.14,
+        "libre_store": 182.01,
+        "mara_stores": 216.53,
+    }
     assert type(product["weight_kg"]) is float
     assert product["weight_kg"] == 0.3
-    assert product["category"] == "electronics"
-    assert product["stores"] == ["china_store", "libre_store", "mara_stores"]
 
 
 def test_dynamo_get_product_missing_returns_none():
@@ -927,7 +937,7 @@ def test_lazy_boto3_resource_constructed_once_on_first_read(monkeypatch):
     )
 
     assert constructions == []
-    assert source.get_product("fone-xyz")["price_brl"] == 200.00
+    assert source.get_product("fone-xyz")["prices_by_store"]["libre_store"] == 182.01
     assert constructions == [(("dynamodb",), {"region_name": None, "endpoint_url": None})]
     assert list(source.list_coupons()) == SORTED_CODES
     assert constructions == [(("dynamodb",), {"region_name": None, "endpoint_url": None})]
@@ -950,7 +960,7 @@ def test_lazy_boto3_resource_passes_env_region_and_endpoint(monkeypatch):
     )
 
     assert constructions == []
-    assert source.get_product("fone-xyz")["price_brl"] == 200.00
+    assert source.get_product("fone-xyz")["prices_by_store"]["libre_store"] == 182.01
     assert constructions == [
         (
             ("dynamodb",),
@@ -975,7 +985,7 @@ def test_lazy_boto3_resource_empty_env_falls_back_to_none(monkeypatch):
         None, product_catalog_table="product-catalog", coupons_table="coupons"
     )
 
-    assert source.get_product("fone-xyz")["price_brl"] == 200.00
+    assert source.get_product("fone-xyz")["prices_by_store"]["libre_store"] == 182.01
     assert constructions == [(("dynamodb",), {"region_name": None, "endpoint_url": None})]
 
 
@@ -1002,11 +1012,13 @@ def test_default_simdata_reads_globals_per_call_after_construction(monkeypatch):
 
     assert response.json() == {
         "best_coupon": "TESTHIGH50",
-        "subtotal_after_discount": 100.00,
+        "subtotal_after_discount": 91.0,
         "rules_applied": [],
     }
 
-    monkeypatch.setitem(main_module.CATALOG["fone-xyz"], "price_brl", 33.337)
+    monkeypatch.setitem(
+        main_module.CATALOG["fone-xyz"]["prices_by_store"], "libre_store", 33.337
+    )
     discounted = _post_applicable(
         client, "libre_store", [{"product_id": "fone-xyz", "qty": 1}], []
     )
@@ -1036,7 +1048,7 @@ def test_default_simdata_applicable_keeps_legacy_four_arg_select_call(monkeypatc
     assert response.json()["best_coupon"] == "ELETRO10"
     assert seen["args"] == (
         "libre_store",
-        200.00,
+        182.01,
         [{"product_id": "fone-xyz", "qty": 1}],
         [],
     )
@@ -1185,10 +1197,14 @@ def test_stubber_factory_table_get_item_normalizes_product(monkeypatch):
                     "product_id": {"S": "fone-xyz"},
                     "name": {"S": "Fone XYZ"},
                     "brand": {"S": "XYZ"},
-                    "price_brl": {"N": "200.00"},
+                    "prices_by_store": {
+                        "M": {
+                            "china_store": {"N": "175.14"},
+                            "libre_store": {"N": "182.01"},
+                        }
+                    },
                     "weight_kg": {"N": "0.3"},
                     "category": {"S": "electronics"},
-                    "stores": {"L": [{"S": "china_store"}, {"S": "libre_store"}]},
                 }
             },
             expected_params={
@@ -1202,11 +1218,16 @@ def test_stubber_factory_table_get_item_normalizes_product(monkeypatch):
     finally:
         stubber.deactivate()
     assert product is not None
-    assert product["price_brl"] == 200.0
-    assert type(product["price_brl"]) is float
+    assert "price_brl" not in product
+    assert "stores" not in product
+    assert product["prices_by_store"] == {
+        "china_store": 175.14,
+        "libre_store": 182.01,
+    }
+    assert list(product["prices_by_store"]) == ["china_store", "libre_store"]
+    assert all(type(v) is float for v in product["prices_by_store"].values())
     assert product["weight_kg"] == 0.3
     assert product["category"] == "electronics"
-    assert product["stores"] == ["china_store", "libre_store"]
 
 
 def test_stubber_factory_table_scan_two_pages_sorted_coupons(monkeypatch):
@@ -1252,3 +1273,26 @@ def test_stubber_factory_table_scan_two_pages_sorted_coupons(monkeypatch):
     assert coupons["ALPHA10"]["first_purchase_only"] is True
     assert type(coupons["GAMMA50"]["discount_pct"]) is float
     assert coupons["GAMMA50"]["discount_pct"] == 50.0
+
+
+def test_free_catalog_endpoint_dynamo_backed_same_body():
+    client, fake, _dynamo = build_dynamo_client()
+
+    response = client.get("/catalog/products/fone-xyz")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "product_id": "fone-xyz",
+        "name": "Fone XYZ",
+        "brand": "XYZ",
+        "prices_by_store": {
+            "china_store": 175.14,
+            "libre_store": 182.01,
+            "mara_stores": 216.53,
+        },
+        "weight_kg": 0.3,
+        "category": "electronics",
+    }
+    assert fake.verify_calls == [] and fake.settle_calls == []
+    assert client.get("/catalog/products/no-such-product").status_code == 404
+
