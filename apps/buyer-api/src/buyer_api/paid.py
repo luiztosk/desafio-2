@@ -38,6 +38,7 @@ from .signer import PriceMismatchError, Signer
 PAYMENT_SIGNATURE_HEADER = "PAYMENT-SIGNATURE"
 X_PAYMENT_HEADER = "X-PAYMENT"
 PAYMENT_REQUIRED_HEADER = "PAYMENT-REQUIRED"
+_ZERO_PAYER_ADDRESS = "0x" + "00" * 20
 
 
 # ---------------------------------------------------------------------------
@@ -326,8 +327,18 @@ class PaidCallExecutor:
         signer: Signer,
         transport: SellerTransport,
         recorder: MismatchRecorder,
-        payer: str = "0x" + "00" * 20,
+        payer: str = _ZERO_PAYER_ADDRESS,
     ) -> None:
+        # KMS-backed guard (Plan 45 §4.4): a signer declaring a non-empty
+        # KMS key id must never sign with the zero/empty placeholder payer.
+        # Duck signers without a ``key_id`` attribute are not KMS-backed.
+        if hasattr(signer, "key_id") and bool(signer.key_id):
+            normalized = str(payer or "").strip().lower()
+            if normalized in ("", _ZERO_PAYER_ADDRESS):
+                raise ValueError(
+                    "KMS-backed signer requires an explicit non-zero payer "
+                    "address derived from the KMS public key"
+                )
         self.guard_core = guard_core
         self.signer = signer
         self.transport = transport

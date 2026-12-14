@@ -632,6 +632,33 @@ describe('kms stack (D6.6)', () => {
     }
   });
 
+  it('grants kms:GetPublicKey to exactly the buyer-payment role and no other principal', () => {
+    const [roleId, role] = onlyResource(template, 'AWS::IAM::Role');
+    assert.equal(role.Properties?.RoleName, 'buyer-payment');
+    const [, key] = onlyResource(template, 'AWS::KMS::Key');
+    const statements = asArray(
+      key.Properties?.KeyPolicy?.Statement,
+    ) as Array<Record<string, any>>;
+    // Payer derivation (Plan 45 §4.4 deferral): exactly one statement
+    // grants the literal action kms:GetPublicKey, to the buyer-payment
+    // role only — never :root, never '*'.
+    const getPublicKeyStatements = statements.filter((s) =>
+      asArray(s.Action).includes('kms:GetPublicKey'),
+    );
+    assert.equal(
+      getPublicKeyStatements.length,
+      1,
+      `expected exactly one kms:GetPublicKey statement, got ${JSON.stringify(getPublicKeyStatements)}`,
+    );
+    const principalJson = JSON.stringify(getPublicKeyStatements[0].Principal ?? {});
+    assert.ok(
+      principalJson.includes(roleId),
+      'kms:GetPublicKey principal must be the buyer-payment role logical id',
+    );
+    assert.equal(principalJson.includes(':root'), false);
+    assert.equal(principalJson.includes('*'), false);
+  });
+
   it('exposes KeyId, KeyArn and BuyerPaymentRoleArn outputs', () => {
     assert.ok(template.Outputs?.KeyId);
     assert.ok(template.Outputs?.KeyArn);
