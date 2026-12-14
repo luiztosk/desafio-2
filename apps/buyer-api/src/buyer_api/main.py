@@ -41,6 +41,7 @@ from shared_python.in_memory_ledger import InMemoryLedger
 
 from .agent import invocation_state_for
 from .auth import CognitoAuthorizer
+from .enqueue import FailClosedTaskEnqueuer, SqsTaskEnqueuer, TaskEnqueuer
 from .hooks import BudgetGuardCore
 from .invites import (
     ADMIN_GROUP,
@@ -327,6 +328,100 @@ def _chat_response(task_id: str, session_id: str, outcome: Any) -> dict[str, Any
     }
 
 
+def _finalize_turn(
+    ledger: Any,
+    trace_store: Any,
+    *,
+    task_id: str,
+    user_id: str,
+    cap_usdc: float,
+    outcome: Any,
+    commits_payload: list[dict[str, Any]] | None = None,
+    blocked_payload: list[Any] | None = None,
+) -> float | None:
+    """Shared turn finalize (Plan 63 §6.3 step 5).
+
+    Used by the sync ``POST /chat`` now and by the S3 worker finalize
+    later. Order is normative: release every reported unsettled
+    reservation first, then the metadata-only trace attempt (any fault
+    swallowed with one generic log, never breaking the caller).
+    Returns the settled spend; ``None`` when the remaining/trace
+    computation faulted before spend could be computed.
+
+    ``commits_payload``/``blocked_payload`` are optional precomputed
+    payloads (Plan 69 §D-C): when given, the trace uses them verbatim;
+    when ``None`` (default), they are computed here from ``outcome``.
+    """
+    _release_unsettled(ledger, task_id, outcome.unsettled)
+    spend: float | None = None
+    try:
+        spend = cap_usdc - float(ledger.remaining(task_id))
+        trace = {
+            "task_id": task_id,
+            "user_id": user_id,
+            "created_at": datetime.now(UTC).isoformat(),
+            "status": outcome.status,
+            "cap_usdc": cap_usdc,
+            "spend_total_usdc": spend,
+            "commits": commits_payload
+            if commits_payload is not None
+            else [_commit_payload(c) for c in outcome.commits],
+            "blocked": blocked_payload
+            if blocked_payload is not None
+            else list(outcome.blocked),
+        }
+        trace_store.record(trace)
+    except Exception:  # noqa: BLE001  (swallow; generic log only)
+        log_trace_record_failure()
+    return spend
+
+
+def _poll_outcome(stored_outcome: Any) -> dict[str, Any]:
+    """The exact four-key poll outcome subdict from a stored outcome."""
+    outcome = stored_outcome if isinstance(stored_outcome, dict) else {}
+    return {
+        "text": outcome.get("text"),
+        "clarification": outcome.get("clarification"),
+        "commits": outcome.get("commits") or [],
+        "blocked": outcome.get("blocked") or [],
+    }
+
+
+def _poll_spend(record: dict) -> float:
+    """Stored terminal spend as float; absent/unusable reads as ``0.0``."""
+    try:
+        return float(record.get("spend_total_usdc"))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _poll_body(record: dict) -> dict[str, Any]:
+    """Owner poll body for one stored task record (Plan 63 §6.2 shapes)."""
+    task_status = record.get("status")
+    base = {"task_id": record["task_id"], "session_id": record["session_id"]}
+    if task_status == "completed":
+        stored_outcome = record.get("outcome")
+        stored = stored_outcome if isinstance(stored_outcome, dict) else {}
+        outcome_status = stored.get("status")
+        if not isinstance(outcome_status, str):
+            outcome_status = "completed"
+        return {
+            **base,
+            "status": outcome_status,
+            "outcome": _poll_outcome(stored),
+            "task_status": "completed",
+        }
+    if task_status == "failed":
+        return {
+            **base,
+            "status": "failed",
+            "task_status": "failed",
+            "outcome": _poll_outcome(record.get("outcome")),
+            "spend_total_usdc": _poll_spend(record),
+        }
+    return {**base, "task_status": task_status}
+
+
 def _dynamo_client_for(env, dynamo_client, table_name):
     """Injected Table when given, else the lazy production resource factory."""
     if dynamo_client is not None:
@@ -487,6 +582,40 @@ def _resolve_task_store(
     return DynamoTaskStore(_task_ledger_table(env, dynamo_client))
 
 
+def _resolve_task_enqueuer(task_enqueuer: TaskEnqueuer | None = None, *, environ=None):
+    """Resolve the async enqueue seam (Plan 63 S1 §6.2).
+
+    An injected enqueuer wins. Otherwise ``CHAT_TASK_QUEUE_URL`` (the
+    pinned literal S2 sets per stack) selects the lazy SQS enqueuer —
+    no client is constructed at resolve time. Unset/empty fails closed
+    (see ``enqueue`` module docstring: a silent no-op would orphan).
+    """
+    if task_enqueuer is not None:
+        return task_enqueuer
+    env = os.environ if environ is None else environ
+    queue_url = env.get("CHAT_TASK_QUEUE_URL") or ""
+    if queue_url:
+        return SqsTaskEnqueuer(
+            queue_url,
+            region_name=env.get("AWS_REGION") or None,
+            endpoint_url=env.get("SQS_ENDPOINT_URL") or None,
+        )
+    return FailClosedTaskEnqueuer()
+
+
+def _log_task_unavailable() -> None:
+    """One generic line for a swallowed/mapped task-store or queue fault."""
+    logger.warning("task service unavailable")
+
+
+def _task_unavailable() -> HTTPException:
+    _log_task_unavailable()
+    return HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Task service unavailable",
+    )
+
+
 def _log_session_unavailable() -> None:
     """One generic line for a swallowed/mapped session-store fault."""
     logger.warning("session unavailable")
@@ -547,6 +676,7 @@ def create_app(
     dynamo_client: Any = None,
     trace_store: TraceStore | None = None,
     task_store: TaskStore | None = None,
+    task_enqueuer: TaskEnqueuer | None = None,
     settings_table: Any = None,
     turn_runner: TurnRunner,
     remaining_credits: int = 1000,
@@ -576,14 +706,16 @@ def create_app(
         ledger=ledger,
         table=resolved_table,
     )
+    resolved_enqueuer = _resolve_task_enqueuer(task_enqueuer)
     authorizer = CognitoAuthorizer("", "", "", verify_fn=verify_fn)
     # Factory-local dependency singleton (ruff B008), never module-level.
     auth_dependency = Depends(authorizer)
 
     app = FastAPI(title="desafio-2 buyer-api")
-    # S0b: resolved for S1 consumption; intentionally unused by any
-    # handler in this slice (no routes/worker/chat-path use yet).
+    # S0b: resolved for S1 consumption; S1 wires the async task routes
+    # below to the same held instances (no second resolution).
     app.state.task_store = resolved_tasks
+    app.state.task_enqueuer = resolved_enqueuer
 
     @app.post("/chat")
     def chat(
@@ -630,29 +762,21 @@ def create_app(
                 except Exception:  # noqa: BLE001  (swallow; generic log only)
                     _log_session_unavailable()
                 raise
-            _release_unsettled(resolved_ledger, task_id, outcome.unsettled)
             # Plan 69 §D-C: compute the outcome payloads once; the TRACE
-            # record and the assistant history entry share them verbatim.
+            # record (via _finalize_turn) and the assistant history entry
+            # share them verbatim.
             commits_payload = [_commit_payload(c) for c in outcome.commits]
             blocked_payload = list(outcome.blocked)
-            # Plan 59 §D-B: metadata-only trace at finalize. Recording
-            # failure must never break /chat (off the critical path).
-            try:
-                cap_usdc = float(snapshot.per_turn_spending_usdc)
-                trace = {
-                    "task_id": task_id,
-                    "user_id": sub,
-                    "created_at": datetime.now(UTC).isoformat(),
-                    "status": outcome.status,
-                    "cap_usdc": cap_usdc,
-                    "spend_total_usdc": cap_usdc
-                    - float(resolved_ledger.remaining(task_id)),
-                    "commits": commits_payload,
-                    "blocked": blocked_payload,
-                }
-                resolved_traces.record(trace)
-            except Exception:  # noqa: BLE001  (swallow; generic log only)
-                log_trace_record_failure()
+            _finalize_turn(
+                resolved_ledger,
+                resolved_traces,
+                task_id=task_id,
+                user_id=sub,
+                cap_usdc=float(snapshot.per_turn_spending_usdc),
+                outcome=outcome,
+                commits_payload=commits_payload,
+                blocked_payload=blocked_payload,
+            )
             assistant_entry = {
                 "role": "assistant",
                 "content": outcome.text,
@@ -667,6 +791,90 @@ def create_app(
                 resolved_sessions, record, user_entry, assistant_entry
             )
             return _chat_response(task_id, record.session_id, outcome)
+
+    @app.post("/chat/tasks", status_code=status.HTTP_202_ACCEPTED)
+    def create_chat_task(
+        payload: ChatRequest, claims: dict[str, Any] = auth_dependency
+    ) -> dict[str, Any]:
+        # Order (Plan 63 §6.2): auth dep 401 -> sub 401 -> session
+        # resolve (403/404 generic; unsupported schema -> generic 500)
+        # -> settings snapshot -> mint -> TASK create -> ledger cap ->
+        # enqueue -> 202. No session lock is taken (FIFO + session
+        # version carry ordering; the worker never re-reads settings).
+        sub = _require_sub(claims)
+        try:
+            record = _resolve_session(resolved_sessions, payload.session_id, sub)
+        except ValueError:  # unsupported session schema_version (Plan 68 §3.5)
+            raise _session_unavailable() from None
+        snapshot = _settings_snapshot(resolved_settings, sub)
+        task_id = str(uuid4())
+        now = datetime.now(UTC).isoformat()
+        cap_usdc = float(snapshot.per_turn_spending_usdc)
+        task_record = {
+            "task_id": task_id,
+            "user_id": sub,
+            "session_id": record.session_id,
+            "created_at": now,
+            "updated_at": now,
+            "cap_usdc": cap_usdc,
+            "message": payload.message,
+            "invocation_state": invocation_state_for(
+                user_id=sub,
+                task_id=task_id,
+                user_postal_code=snapshot.postal_code,
+                shipping_method=snapshot.shipping_method,
+                customer_profile=copy.deepcopy(dict(snapshot.customer_profile)),
+                remaining_credits=remaining_credits,
+            ),
+            "settings_snapshot": {
+                "postal_code": snapshot.postal_code,
+                "shipping_method": snapshot.shipping_method,
+                "customer_profile": copy.deepcopy(dict(snapshot.customer_profile)),
+                "per_turn_spending_usdc": cap_usdc,
+            },
+            "agent_state": copy.deepcopy(record.agent_state),
+            "session_version": int(record.version),
+        }
+        try:
+            resolved_tasks.create(task_record)
+        except Exception:  # noqa: BLE001  (generic 500; nothing enqueued/capped)
+            raise _task_unavailable() from None
+        try:
+            resolved_ledger.set_cap(task_id, cap_usdc)
+            resolved_enqueuer.enqueue(task_id, session_id=record.session_id)
+        except Exception:  # noqa: BLE001  (fail the task; never leak seam text)
+            try:
+                resolved_tasks.fail(
+                    task_id,
+                    blocked_entry={"blocked": "enqueue_failed"},
+                    spend_total_usdc=0.0,
+                    finished_at=datetime.now(UTC).isoformat(),
+                )
+            except Exception:  # noqa: BLE001  (swallow; generic log only)
+                _log_task_unavailable()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Task service unavailable",
+            ) from None
+        return {"task_id": task_id, "session_id": record.session_id, "status": "queued"}
+
+    @app.get("/chat/tasks/{task_id}")
+    def get_chat_task(
+        task_id: str, claims: dict[str, Any] = auth_dependency
+    ) -> dict[str, Any]:
+        # Owner-only poll (Plan 63 §6.2): unknown and foreign ids share
+        # ONE generic 404 (existence-oracle-free); any store fault
+        # (incl. unsupported task schema) is a generic 500.
+        sub = _require_sub(claims)
+        try:
+            record = resolved_tasks.get(task_id)
+        except Exception:  # noqa: BLE001  (generic 500; never leak store text)
+            raise _task_unavailable() from None
+        if record is None or record.get("user_id") != sub:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Task not found"
+            )
+        return _poll_body(record)
 
     @app.get("/settings")
     def get_settings(
