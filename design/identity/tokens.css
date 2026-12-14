@@ -1,0 +1,146 @@
+/* design/identity/tokens.css — canonical source for visual identity tokens.
+   ONLY file allowed raw hex / oklch() values. Consumers: apps/web
+   (apps/web/src/styles.css @import) and the presentation deck
+   (presentation/slides/assets/deck.css @import, file://-consumable).
+   Contrast pairs (WCAG 2.2, on --surface-ground; Plan 70 §1.1):
+   text-primary 15.96, text-secondary 14.21, text-muted 7.80,
+   accent-text 7.80, proof 10.65, proof-soft 14.20; brand #0052ff
+   3.46:1 graphic-only. Recompute on any value change.
+   Green candidate: logo green #2ea043 is a CANDIDATE only — unused
+   until human confirms; source = logo mark flow color, artwork
+   distinct from tokens. Gold #e8b64c keeps proof semantics unchanged.
+   Print canonical = hex (OKLCH parity is screen-only via @supports). */
+
+/* Tier 1 — primitives (hex canonical) */
+:root {
+  --color-ink-900: #07090d;
+  --color-ink-800: #0d1117;
+  --color-ink-950: #05070a;
+  --color-paper-50: #e8e6df;
+  --color-paper-100: #d6dae1;
+  --color-grey-muted: #9aa3ad;
+  --color-grey-bar: #79828e;
+  --color-blue-text: #6aa2ff;
+  --color-blue-brand: #0052ff;
+  --color-gold-proof: #e8b64c;
+  --color-gold-soft: #f5d78a;
+  --color-white: #ffffff;
+  --color-danger: #ff8a7a;
+  /* CANDIDATE primitive — source = logo mark flow color #2ea043 */
+  --color-verified: #2ea043;
+
+  /* Tier 2 — semantic (web names verbatim from styles.css :root,
+     Plan 58 §D3, bound to primitives where a primitive exists) */
+  --surface-ground: var(--color-ink-900);
+  --surface-ground-2: var(--color-ink-800);
+  --surface-card: rgba(255, 255, 255, 0.045);
+  --text-primary: var(--color-paper-50);
+  --text-secondary: var(--color-paper-100);
+  --text-muted: var(--color-grey-muted);
+  --accent-text: var(--color-blue-text);
+  /* graphic-only — never text (3.46:1 on --surface-ground) */
+  --accent-brand: var(--color-blue-brand);
+  --text-on-brand: var(--color-white);
+  --proof: var(--color-gold-proof);
+  --proof-soft: var(--color-gold-soft);
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --danger: var(--color-danger);
+  --danger-surface: rgba(255, 138, 122, 0.10);
+  --warning-surface: rgba(232, 182, 76, 0.08);
+  --warning-border: rgba(232, 182, 76, 0.45);
+  --clarification-surface: rgba(106, 162, 255, 0.08);
+  --clarification-border: rgba(106, 162, 255, 0.35);
+  --bubble-user-surface: rgba(255, 255, 255, 0.12);
+  --bubble-assistant-surface: rgba(255, 255, 255, 0.06);
+  --avatar-surface: rgba(255, 255, 255, 0.12);
+  /* CANDIDATE — unused until human confirms; source = logo mark flow
+     color (#2ea043 via --color-verified), artwork distinct from tokens.
+     No component may consume --state-verified in this slice. */
+  --state-verified: var(--color-verified);
+  --state-verified-surface: rgba(46, 160, 67, 0.10);
+
+  /* Scale tier — type stacks, spacing, radius, shadow (verbatim) */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --space-xs: 8px;
+  --space-sm: 16px;
+  --space-md: 24px;
+  --space-lg: 32px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-card: 16px;
+  --radius-panel: 16px;
+  --radius-bubble: 16px;
+  --shadow-auth: 0 24px 64px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.35);
+
+  /* Motion tier — today's literals tokenized verbatim (Q10=A) */
+  --motion-chevron: 120ms ease-in-out;
+  --motion-thinking-dot: 1.2s ease-in-out infinite;
+  --motion-thinking-delay-2: 0.2s;
+  --motion-thinking-delay-3: 0.4s;
+  --motion-deck-camera: 1.5s cubic-bezier(0.22, 0.9, 0.24, 1);
+  --motion-deck-fragment: 0.55s ease;
+  --motion-deck-bar: 1.2s cubic-bezier(0.22, 0.9, 0.24, 1);
+  --motion-deck-step: 0.9s ease;
+  --motion-deck-progress: 0.6s ease;
+
+  /* Deck aliases — so deck.css needs no :root of its own.
+     (--proof / --proof-soft / --accent-text names already identical.) */
+  --ground: var(--surface-ground);
+  --ground-2: var(--surface-ground-2);
+  --text: var(--text-primary);
+  --text-2: var(--text-secondary);
+  --muted: var(--text-muted);
+  --brand: var(--accent-brand);
+  --card: var(--surface-card);
+  --line: var(--border-hairline);
+  --serif: var(--font-display);
+  --sans: var(--font-sans);
+  --mono: var(--font-mono);
+
+  /* Tier 3 — component (deck-only bindings, values verbatim) */
+  --cmp-deck-deep-ground: var(--color-ink-950);
+  --cmp-deck-strong-text: var(--color-white);
+  --cmp-deck-bar-base: var(--color-grey-bar);
+  --cmp-deck-glow-brand: rgba(0, 82, 255, 0.16);
+  --cmp-deck-glow-proof: rgba(232, 182, 76, 0.10);
+  --cmp-deck-path-proof: rgba(232, 182, 76, 0.35);
+  --cmp-deck-accent-border: rgba(106, 162, 255, 0.45);
+  --cmp-deck-accent-surface: rgba(106, 162, 255, 0.07);
+  --cmp-deck-notes-surface: rgba(13, 17, 23, 0.92);
+  --cmp-deck-notes-border: rgba(106, 162, 255, 0.4);
+  --cmp-deck-station-fill: linear-gradient(165deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+  --cmp-deck-station-shadow: 0 30px 80px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --cmp-deck-kbd-surface: rgba(255, 255, 255, 0.06);
+  --cmp-deck-progress-track: rgba(255, 255, 255, 0.07);
+  --cmp-deck-station-radius: 22px;
+  --cmp-deck-card-radius: 16px;
+  --cmp-deck-checks-radius: 14px;
+  --cmp-deck-bar-radius: 6px;
+}
+
+/* OKLCH parity (Q16=A): deck values verbatim for the 9 deck colors,
+   bound at primitive level — semantic var() picks it up automatically.
+   New primitives computed sRGB->OKLCH, spot-checked against deck.
+   Print stays hex canonical. */
+@supports (color: oklch(0.715 0.149 260)) {
+  :root {
+    --color-ink-900: oklch(0.139 0.010 262);
+    --color-ink-800: oklch(0.176 0.014 258);
+    --color-ink-950: oklch(0.127 0.009 254);
+    --color-paper-50: oklch(0.925 0.010 94);
+    --color-paper-100: oklch(0.887 0.011 262);
+    --color-grey-muted: oklch(0.711 0.018 251);
+    --color-grey-bar: oklch(0.603 0.021 256);
+    --color-blue-text: oklch(0.715 0.149 260);
+    --color-blue-brand: oklch(0.528 0.263 263);
+    --color-gold-proof: oklch(0.802 0.134 83);
+    --color-gold-soft: oklch(0.887 0.102 89);
+    --color-white: oklch(1.000 0.000 90);
+    --color-danger: oklch(0.758 0.145 29);
+    --color-verified: oklch(0.622 0.166 146);
+  }
+}
