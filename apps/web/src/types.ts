@@ -76,3 +76,29 @@ export interface InviteResponse {
   email: string;
   admin: boolean;
 }
+
+/** One trace record from GET /admin/traces (Plan 64 §D3, Plan 59 §D-C). */
+export interface TraceRecordView {
+  task_id: string;
+  user_id: string;
+  created_at: string;
+  status: string;
+  cap_usdc: number;
+  spend_total_usdc: number;
+  commits: OrderCommitView[];
+  blocked: BlockedEntry[];
+}
+
+/** GET /admin/traces query (Plan 64 §D3). */
+export interface AdminTracesQuery {
+  user_id: string;
+  limit: number;
+}
+
+/** GET /admin/traces response body (Plan 64 §D3). */
+export interface AdminTracesResponse {
+  traces: TraceRecordView[];
+  count: number;
+  limit: number;
+  user_id: string | null;
+}
