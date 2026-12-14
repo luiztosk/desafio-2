@@ -1472,3 +1472,250 @@ pending: §14.7 infra follow-up owned by MAIN coordinator ses_d94ba993 (worker e
 risks: live strands firing/cancel ordering unverified offline (post-deploy smoke, never a gate) · production delivery disabled until §14.7 lands (safe degrade) · blocked-result dicts emit done by the never-inspect rule (poll stays truth) · one Query per frame, no pagination (per-user connection scale) · duplication margin 0.72% vs 0.8 — watch next slices
 ```
 
+## 16. S5b infra wiring freeze: worker WS env + connections grants (2026-12-14, draft)
+
+Status: **draft** for MAIN-coordinator merge sign-off. Coordinator-dispatched
+micro-slice per §14.7 (peer request `amr_2766f54f20019577NfsC948w34`); docs
+only, no code, **no deploy** (the MAIN coordinator redeploys after merge).
+§14/§15 (S5b, PR #115 merged) precede this section; §16 follows them
+without renumbering (sequential append; rebase resolution of the EOF
+append conflict, loop-back 1 — both sides kept intact). Facts below are coordinator-verified
+and cited, not re-derived: the S5b emitter (`apps/buyer-api/src/buyer_api/
+progress.py`, PR #115) reads exactly `WS_API_ENDPOINT` +
+`DYNAMODB_WS_CONNECTIONS_TABLE`, both required else `DisabledProgressEmitter`
+no-op; its `_management_endpoint` strips scheme/padding/trailing `/` and
+forces `https://` + rest; it queries `IndexName="user_id-index"` (user_id eq)
+and `delete_item(Key={"connection_id": ...})` on Gone. Gate restated
+(ADR 0005): frozen acceptance before coding; pinned gates are the only
+truth; author ≠ reviewer (clean invocation, gate output only).
+
+Decisions pinned (summary; rationale in §16.1–§16.2):
+
+| # | Decision | Rejected |
+|---|---|---|
+| D1 | `wsStack: BuyerWsStack` is a **required** prop on `BuyerLambdaStackProps` | optional prop (silent disabled-emitter fallback) |
+| D2 | New minimal public `wsUrl` on `BuyerWsStack`, single-sourcing the `BuyerWsUrl` composition (output consumes it too) | recomposing from `wsApi.apiId` in `buyer-lambda.ts`; `Fn::ImportValue` by guessed export name |
+| D3 | `DYNAMODB_WS_CONNECTIONS_TABLE` on the worker is the literal `ws-connections` | `wsStack.connectionsTable.tableName` intrinsic |
+| D4 | WS grants are explicit statements in `buyer-lambda.ts` via `Table.fromTableName` (task-ledger precedent); `kms.ts` untouched | `kms.ts` literals, unconditional or `allowLambdaSign`-gated |
+| D5 | Synth pins are **additions** to `infra/test/lambda-stacks.test.ts` | new test file (duplicated App harness, split env truth) |
+
+### 16.1 Env wiring: worker Function only (9-key API, 11-key worker)
+
+Today `buyer-lambda.ts:118-129` builds one shared 9-key
+`functionEnvironment` used by both Functions (`:146` API, `:166` worker).
+Pinned split: the API Function keeps exactly those 9 keys; the worker
+Function gets the same 9 **plus** exactly `WS_API_ENDPOINT` and
+`DYNAMODB_WS_CONNECTIONS_TABLE` (11 keys). No other env key changes on
+either function; reserved-key discipline unchanged.
+
+- **D1 (required prop).** `BuyerLambdaStackProps` gains required
+  `wsStack: BuyerWsStack`. Rationale: `BuyerLambdaStack` exists only
+  inside `if (lambdaHosting)` in `main.ts:94-109`, co-gated with
+  `BuyerWsStack` since S5a — there is no supported standalone mode
+  without WS, and an optional prop would let a forgotten wiring compile
+  into a silently disabled emitter (the emitter no-ops when either env
+  is absent). Required matches the existing `cognitoStack`/`kmsStack`
+  required props and forces every instantiation site to wire WS:
+  `main.ts:99`, `infra/test/lambda-stacks.test.ts:37` and `:660`,
+  `infra/test/cognito-invites.test.ts:34` (coder-verified sites, cited).
+  In `main.ts`, `BuyerWsStack` is instantiated **before**
+  `BuyerLambdaStack` (reversing today's `:99`-before-`:105` order) and
+  passed as `wsStack`; both stay inside the `lambdaHosting` gate.
+- **D2 (`wsUrl` single source).** `BuyerWsStack` gains
+  `public readonly wsUrl: string`, assigned the exact existing
+  composition `${wsApi.apiId}.execute-api.${region}.${urlSuffix}/prod`
+  (`buyer-ws.ts:193-195`) — **no scheme**, which matches the emitter
+  exactly (it re-adds `https://`). The `BuyerWsUrl` `CfnOutput` consumes
+  `this.wsUrl` so the composition exists once. `buyer-lambda.ts` sets
+  `WS_API_ENDPOINT: props.wsStack.wsUrl`; cross-stack consumption
+  renders the `Fn::Join` importing the WsApi Ref export, value-identical
+  to the `BuyerWsUrl` output composition (pinned §16.4 pin 3).
+  **Correction (2026-12-14, loop-back 1):** the bare-`BuyerWsUrl`-
+  `Fn::ImportValue` assumption was falsified at gated synth (EXIT 0,
+  10 templates): worker `WS_API_ENDPOINT` renders
+  `{"Fn::Join":["",[{"Fn::ImportValue":"BuyerWsStack:ExportsOutputRefWsApi88D84716259F97EF"},".execute-api.",{"Ref":"AWS::Region"},".",{"Ref":"AWS::URLSuffix"},"/prod"]]}`
+  while the `BuyerWsUrl` output is the same `Fn::Join` with
+  `{"Ref":"WsApi88D84716"}` in place of the ImportValue and **no**
+  `Export.Name` (CDK auto-exported only the WsApi Ref token).
+  Production code is **UNCHANGED** (D1–D4 stand; `wsUrl` single-source
+  still prevents drift because any composition change renders in both
+  templates and pin 3 compares them).
+  Recomposed-in-`buyer-lambda` is rejected (duplicated composition,
+  drift between output and env); importing by guessed export-name string
+  is rejected (brittle, untyped). This is a **necessary-minimal
+  deviation** from the peer touch list: today no public `wsUrl` exists
+  (only `connectionsTable`/`wsApi`/`wsStage` + the output), so without
+  it the only paths are recomposition or name-guessing. `buyer-ws.ts`
+  change is limited to the property + output consuming it.
+- **D3 (literal table name).** Worker's
+  `DYNAMODB_WS_CONNECTIONS_TABLE: 'ws-connections'` is a plain literal,
+  following the `task-ledger`/`user-settings` literal precedent in the
+  same env map (`buyer-lambda.ts:121-122`). The literal is already
+  pinned on both sides (`buyer-ws.ts:42` `tableName`, `buyer-ws.test.ts`
+  table pin), so drift fails a synth test. No intrinsic, no new edge.
+
+### 16.2 Grants on `buyerPaymentRole`: explicit statements in `buyer-lambda.ts`
+
+Pinned: immediately alongside the task-ledger/user-settings grants
+(`buyer-lambda.ts:63-72`), the coder adds
+`dynamodb.Table.fromTableName(this, 'WsConnectionsTable', 'ws-connections')`
+(creates **no** table resource in `BuyerLambdaStack` — the existing
+zero-table pin must keep passing) and two explicit
+`role.addToPolicy(new iam.PolicyStatement(...))` statements:
+
+1. `actions: ['dynamodb:Query']`,
+   `resources: [tableArn, `${tableArn}/index/user_id-index`]` — table
+   ARN plus the **exact** index ARN only: no bare `*`, no
+   `table/ws-connections/*`, no wildcard suffix on the index.
+2. `actions: ['dynamodb:DeleteItem']`, `resources: [tableArn]` — table
+   ARN only, no index resource.
+
+No grant helper (`grantReadWriteData` etc.) for this table; no other new
+DynamoDB action on `ws-connections` (no PutItem/GetItem/Scan/UpdateItem).
+Statements render into the `KmsStack` role policy (shared-role precedent:
+task-ledger grant, `buyer-ws.ts:180-191` ManageConnections) but their
+resources are `fromTableName` literals.
+
+**D4 rationale.** (a) Consumer-owned: only this stack's worker consumes
+the table; the grant sits with its sibling grants in the same file,
+exactly as Plan 59's ledger grant does. (b) Gating is inherent: the
+stack is instantiated only under `LAMBDA_HOSTING==='1'`, so default
+synth gains nothing — no flag logic needed. (c) `kms.ts` literals,
+unconditional (S2/SQS precedent, `kms.ts:103-136`) are rejected: the
+SQS unconditional rationale (`kms.ts:20-24` — the Fargate path needs its
+grant even when Lambda stacks are absent) does **not** transfer; no
+Fargate consumer of WS grants exists in this slice (Fargate buyer gets
+no WS env, emitter stays disabled there — a future slice, not this one),
+and unconditional statements would pollute the default-mode `KmsStack`
+template with grants on a table the default synth does not create,
+breaking the §16.4 default pin. `kms.ts` literals gated on
+`allowLambdaSign` are also rejected: that flag denotes the Lambda
+**trust principal** for key signing (`kms.ts:18,52-58`), not WS
+authorization scope; the `fromTableName` path achieves identical
+gating by stack existence with no `kms.ts` edit and no flag conflation.
+
+### 16.3 Dependency direction (no cycle introduced)
+
+Verified against `buyer-ws.ts`: `BuyerWsStack` props are
+`{cognitoStack, kmsStack}` only; its template references Cognito env
+imports (`:70-72`), its own table (`:85,91`), its own `wsApi` (`:184-188`,
+rendered into the `KmsStack` template — the pre-existing, deployed-live
+`KmsStack → BuyerWsStack` edge pinned at `buyer-ws.test.ts:382-414`), and
+its own output tokens (`:193-195`, now via `wsUrl`). It never imports
+`BuyerLambdaStack` or reads its outputs, and `kmsStack` is used only as
+the role object for `addToPolicy` (rendered in `KmsStack`, not in the WS
+template). New edges from this slice: `BuyerLambdaStack → BuyerWsStack`
+**solely** via the `WS_API_ENDPOINT` (`BuyerWsUrl`) import. The table
+env is a literal and the grants are `fromTableName` literals, so neither
+adds a token edge (`KmsStack` gains no import from these statements).
+Template graph stays acyclic: `BuyerLambda → {Kms, Cognito, Secrets,
+SellerLambda, BuyerWs}`, `BuyerWs → Cognito`, `Kms → BuyerWs`
+(pre-existing). Deploy order remains derivable; no cycle.
+
+### 16.4 Synth acceptance: additions to `infra/test/lambda-stacks.test.ts`
+
+**D5:** no new file. The env truth already lives there (9-key pin
+`:129-141`, API test `:704`, worker test `:771`); a new file would
+duplicate the whole App harness and split that truth. Coder updates:
+
+- Top harness (`:37-42`) and standalone harness (`:660-665`): instantiate
+  `BuyerWsStack` before `BuyerLambdaStack`, pass `wsStack`. The
+  standalone App keeps its isolation property (no `BuyerApiStack` grant
+  can leak in; `BuyerWsStack` contributes only ManageConnections to the
+  role), so ws-connections grant pins there can only come from
+  `buyer-lambda.ts`.
+- `cognito-invites.test.ts:34`: mechanical `wsStack` pass only; no
+  assertion changes (its exact Cognito action-set pin is unaffected).
+- The `EXPECTED_BUYER_LAMBDA_ENV_KEYS` 9-key list and its comment are
+  retained **for the API Function**; add `EXPECTED_BUYER_WORKER_ENV_KEYS`
+  = the 9 + `DYNAMODB_WS_CONNECTIONS_TABLE` + `WS_API_ENDPOINT` (sorted).
+
+Pins (all must kill their mutant):
+
+1. API Function env keys exactly the 9; both WS keys explicitly absent.
+2. Worker Function env keys exactly the 11.
+3. Worker `WS_API_ENDPOINT` is exactly
+   `Fn::Join ["", [Fn::ImportValue containing
+   'BuyerWsStack:ExportsOutputRefWsApi', '.execute-api.',
+   {Ref:'AWS::Region'}, '.', {Ref:'AWS::URLSuffix'}, '/prod']]` —
+   value-identical to the `BuyerWsUrl` output composition in the
+   `BuyerWsStack` template (same literal segments + same refs modulo
+   ImportValue-vs-Ref on WsApi). Rationale: CDK decomposes composite
+   cross-stack strings and exports the WsApi Ref (precedent: deployed
+   ManageConnections grant pins exactly
+   `BuyerWsStack:ExportsOutputRefWsApi...` at `buyer-ws.test.ts:401`);
+   the output stays for coordinator/human reference, the env import is
+   its cross-stack rendering, not a bare ImportValue of the output.
+   The pin must also assert segment-for-segment equality between the
+   env value and the `BuyerWsUrl` output so drift between them fails.
+   Failed pin ≠ test edit: the pin still fails if segments change, a
+   scheme is added, the apiId import disappears, or the stage literal
+   changes.
+4. Worker `DYNAMODB_WS_CONNECTIONS_TABLE === 'ws-connections'` (plain
+   string, not an intrinsic object).
+5. Grants, scoped to resources containing `ws-connections` in the
+   `KmsStack` template (main harness **and** standalone App): exactly 2
+   statements — one `dynamodb:Query` with exactly [table ARN, exact
+   `.../index/user_id-index` ARN], one `dynamodb:DeleteItem` with
+   exactly [table ARN]; action set on `ws-connections` resources exactly
+   `{dynamodb:Query, dynamodb:DeleteItem}`; no bare `*`, no
+   `ws-connections/*`, no wildcard suffix. (Global role actions beyond
+   this scope — ledger/settings grants — are pinned by existing tests
+   and unchanged.)
+6. Existing shared-env pins updated accordingly: worker test renamed
+   from "exact same 9-key set as the API function" to the 11-key pin;
+   the dependency-scan pin (`:1206ff`) allowlists the single new
+   `BuyerWsStack` import while still forbidding `SellerApiStack`/
+   `BuyerApiStack` imports (scan stays non-vacuous).
+7. Default mode where the harness can observe it: the flag-OFF
+   `defaultKms` template (`:49-50`, `:1036ff`) contains no
+   `ws-connections` — no WS statements, no Query/
+   DeleteItem on the WS table (existing no-lambda-principal and
+   unconditional-SQS pins unchanged). Template **count** is a
+   `main.ts` property the stack-module harness cannot observe; it is
+   pinned by the synth commands below instead.
+8. `buyer-ws.test.ts`: no assertion change required — the existing
+   `BuyerWsUrl` output pin (`:433-443`) now covers the composition via
+   `wsUrl`. Coder must not weaken any existing pin in either file.
+
+Synth commands (coder records output; both must exit 0):
+
+```
+npm test --prefix infra
+./scripts/gates/check.sh
+LAMBDA_HOSTING= CDK_OUTDIR=<dir-a> npm --prefix infra run synth   # default: exactly 7 *.template.json
+LAMBDA_HOSTING=1 CDK_OUTDIR=<dir-b> npm --prefix infra run synth  # gated: exactly 10 *.template.json
+```
+
+### 16.5 Scope fence and gates
+
+Touch list (exhaustive): `infra/src/stacks/buyer-lambda.ts`,
+`infra/src/stacks/buyer-ws.ts` (`wsUrl` property + output only),
+`infra/src/main.ts` (instantiation order + `wsStack` pass only),
+`infra/test/lambda-stacks.test.ts`, `infra/test/cognito-invites.test.ts`
+(mechanical pass only), and this Plan 67 §16 append. **Not touched:**
+`infra/src/stacks/kms.ts`, `apps/**`, `features/**`, `packages/**`,
+`infra/runtime/**`, `infra/package.json`, DONT-MODIFY. No deploy, no AWS
+calls by the coder.
+
+Gates: `npm test --prefix infra` green + `./scripts/gates/check.sh`
+exit 0 + both synths above exit 0 with pinned counts (ADR 0005: gate
+output is the truth; author ≠ reviewer). Before/after diff of gated
+synth templates is limited to: worker Function env (+2 keys), the
+`KmsStack` role policy (+2 `ws-connections` statements), the `BuyerWsUrl`
+export the env import necessitates, and asset hash if any. Any other
+diff (API env, routes, queues, trust principals, resource counts) fails
+the slice.
+
+### 16.6 Handoff
+
+```
+goal: S5b infra wiring freeze — worker WS env + connections grants (docs/plans/67-ws-streaming-research.md §16)
+acceptance: synth pins §16.4 (infra/test/lambda-stacks.test.ts additions) + gates §16.5; decisions D1-D5 verbatim
+diff: docs/plans/67-ws-streaming-research.md only (spec slice; no code, no features/**, no DONT-MODIFY)
+gates: N/A (docs slice; coder gates are §16.4-§16.5)
+loops: 1 (pin-3 mechanism falsified at gated synth; production unchanged, pin amended to value-identical rendered form)
+pending: MAIN-coordinator merge sign-off of this §16 draft → coder implements §16 exactly in infra/** (buyer-lambda.ts + buyer-ws.ts wsUrl + main.ts order/pass + lambda-stacks/cognito-invites tests); MAIN redeploys gated stacks after merge — no deploy in this slice
+risks: CDK decomposes the wsUrl composite cross-stack string to the WsApi Ref export Fn::Join (pin 3 as corrected loop-back 1); pin 3 compares env segments segment-for-segment to the BuyerWsUrl output, failed pin ≠ test edit · Fargate buyer keeps emitter Disabled (no WS env/grants there; future slice if wanted) · §16 must land after §15 at merge without renumbering
+verdict: required wsStack prop + single-sourced wsUrl (worker-only 11-key env, literal table name) + fromTableName explicit Query/DeleteItem grants in buyer-lambda.ts (kms.ts untouched, default synth unchanged) — sole new edge BuyerLambda→BuyerWs via the WsApi-Ref Fn::Join value-identical to BuyerWsUrl, no cycle
+```

@@ -34,6 +34,7 @@ export class BuyerWsStack extends Stack {
   public readonly connectionsTable: dynamodb.Table;
   public readonly wsApi: apigwv2.WebSocketApi;
   public readonly wsStage: apigwv2.WebSocketStage;
+  public readonly wsUrl: string;
 
   constructor(scope: Construct, id: string, props: BuyerWsStackProps) {
     super(scope, id, props);
@@ -190,8 +191,10 @@ export class BuyerWsStack extends Stack {
       }),
     );
 
+    this.wsUrl = `${this.wsApi.apiId}.execute-api.${Stack.of(this).region}.${Stack.of(this).urlSuffix}/prod`;
+
     new CfnOutput(this, 'BuyerWsUrl', {
-      value: `${this.wsApi.apiId}.execute-api.${Stack.of(this).region}.${Stack.of(this).urlSuffix}/prod`,
+      value: this.wsUrl,
     });
   }
 }
