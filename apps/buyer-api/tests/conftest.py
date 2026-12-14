@@ -6,7 +6,6 @@ fake facilitator mirroring ``apps/seller-api/tests/conftest.py``. Test code
 may import ``seller_api``; the ``buyer_api`` package may not.
 """
 
-import hashlib
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
@@ -31,15 +30,22 @@ from seller_api.main import (
 from shared_python.in_memory_ledger import InMemoryLedger
 
 TEST_SELLER = "0x" + "11" * 20
-TEST_PAYER = "0x" + "22" * 20
+TEST_PRIVATE_SCALAR = int("11" * 32, 16)
+TEST_PAYER = "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A"
 TASK_ID = "task-1"
 
 
 @dataclass
 class FakeKmsSigner:
-    """``KmsSignerPort`` double: records digests, returns deterministic bytes."""
+    """``KmsSignerPort`` double: records digests, signs real DER offline.
+
+    ``scripted_ders`` (if any) are returned verbatim in order;
+    ``scalar`` selects the signing key (wrong-key tests override it).
+    """
 
     digests: list[bytes] = field(default_factory=list)
+    scripted_ders: list[bytes] = field(default_factory=list)
+    scalar: int = TEST_PRIVATE_SCALAR
 
     @property
     def calls(self) -> int:
@@ -47,7 +53,14 @@ class FakeKmsSigner:
 
     def sign(self, digest: bytes) -> bytes:
         self.digests.append(digest)
-        return hashlib.sha256(b"fake-kms:" + digest).digest()
+        if self.scripted_ders:
+            return self.scripted_ders.pop(0)
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
+
+        priv = ec.derive_private_key(self.scalar, ec.SECP256K1())
+        return priv.sign(digest, ec.ECDSA(Prehashed(hashes.SHA256())))
 
 
 @dataclass

@@ -16,31 +16,34 @@ Canonical ``accepts`` dicts use ``pay_to`` (normalized at the transport
 boundary in ``paid.py``); this core is deliberately strict and does not
 read the camelCase ``payTo`` spelling the seller emits on the wire.
 
-Proof format (probe evidence, Plan 23 §1.3): with base ``x402==2.31.0``
-(no extras), ``encode_payment_signature_header`` round-trips a
-``PaymentPayload`` carrying ``{"signature": <KMS signature hex>}`` and the
-matched requirements — the signer therefore returns that lib-encoded
-header. Honest boundary: the KMS signature is over ``sha256`` of the
-canonical payload dict, NOT an EIP-712 ExactEVM authorization, so live
-facilitator compatibility is explicitly NOT claimed in 4.4a (offline fake
-facilitators accept any non-empty proof; header presence and single-sign
-are the invariants). ``EthAccountSigner``/raw private keys are rejected
-in production by design (ADR 0003 KMS seam); the ``[evm]`` extra is not
-required by any symbol used here. Since Plan 40, the accepted leg now
+Proof format: EIP-3009 ``TransferWithAuthorization`` signed through
+EIP-712. Route decision: use the lib helpers
+(``hash_eip3009_authorization``, ``ExactEIP3009Authorization`` /
+``ExactEIP3009Payload``, ``create_nonce``, ``get_evm_chain_id``) instead
+of hand-rolling an encoder -- the lib is the settling oracle, so one
+less encoder can drift. Those helpers (and ``cryptography`` /
+``eth_keys``) are lazy-imported inside the signing helpers, and no
+``EthAccountSigner`` or raw private key appears in the production
+signer path; the ``[evm]`` extra helpers are allowed lazily here.
+The KMS port returns DER (boto3 ``Signature`` is DER-encoded); the
+signer decodes ``(r, s)``, low-s normalizes, and recovery-searches the
+recid against the payer before emitting the raw 65-byte
+``r || s || v`` signature. Honest boundary: EIP-712 is claimed with
+offline recovery vectors (pinned digest + ``eth_keys`` recovery in
+tests); live CDP facilitator proof is explicitly a coordinator
+post-deploy smoke, not claimed here. Since Plan 40, the accepted leg
 requires the Base Sepolia USDC contract asset plus ``extra``
-``{"name": "USDC", "version": "2"}`` (strict equality, checked last);
-the inner KMS payload above is still NOT EIP-712 despite that accepted
-contract+extra.
+``{"name": "USDC", "version": "2"}`` (strict equality, checked last).
 
 ``boto3`` is imported lazily, only inside the production KMS adapter, so
-importing this module never touches AWS libraries. ``cryptography`` is
-likewise lazy, only inside payer derivation (DER parsing), so module
-import requires neither.
+importing this module never touches AWS libraries. ``cryptography``,
+``eth_keys``, and the x402 EVM helpers are likewise lazy, only inside
+payer derivation and the signing helpers, so module import stays
+AWS/EVM-lib-light.
 """
 
-import hashlib
-import json
 import os
+import time
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -57,6 +60,7 @@ EXPECTED_ASSET_VERSION = "2"
 EXPECTED_EXTRA = {"name": EXPECTED_ASSET_NAME, "version": EXPECTED_ASSET_VERSION}
 EXPECTED_NETWORK = "eip155:84532"  # Base Sepolia CAIP-2 (frozen F1)
 USDC_DECIMALS = 6
+_SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
 
 # ---------------------------------------------------------------------------
 # KMS payer derivation (Plan 45 §4.4 deferral)
@@ -222,7 +226,11 @@ class PriceMismatchError(Exception):
 
 
 class KmsSignerPort(Protocol):
-    """KMS signing seam: sign a 32-byte digest, return raw signature bytes."""
+    """KMS signing seam: sign a 32-byte digest, return DER signature bytes.
+
+    Boto3 KMS ``Signature`` is DER-encoded; production adapters return
+    it unchanged and the signer decodes/normalizes it.
+    """
 
     def sign(self, digest: bytes) -> bytes: ...
 
@@ -269,7 +277,10 @@ def _mismatch_message(
 
 
 class _LegacyKmsClientAdapter:
-    """Adapts a pre-existing boto3-style kms client (``.sign(**kw)``)."""
+    """Adapts a pre-existing boto3-style kms client (``.sign(**kw)``).
+
+    Returns the boto3 ``Signature`` bytes unchanged (DER-encoded).
+    """
 
     def __init__(self, kms_client: Any, key_id: str) -> None:
         self._client = kms_client
@@ -292,6 +303,7 @@ class KmsSignerAdapter:
     ``boto3`` is imported lazily on first sign so module import and offline
     tests never require AWS libraries. Sign semantics match the original
     signer: ``MessageType="DIGEST"``, ``SigningAlgorithm="ECDSA_SHA_256"``.
+    Returns the boto3 ``Signature`` bytes unchanged (DER-encoded).
     """
 
     def __init__(self, key_id: str | None = None, kms_client: Any = None) -> None:
@@ -317,6 +329,63 @@ class KmsSignerAdapter:
             raise RuntimeError(f"KMS sign failed: {exc}") from exc
         signature = resp["Signature"]
         return signature if isinstance(signature, bytes) else bytes(signature)
+
+
+def eip3009_digest(authorization: Any) -> bytes:
+    """EIP-712 digest for an EIP-3009 authorization via lib helpers (lazy)."""
+    from x402.mechanisms.evm.eip712 import hash_eip3009_authorization
+    from x402.mechanisms.evm.utils import get_evm_chain_id
+
+    return hash_eip3009_authorization(
+        authorization,
+        get_evm_chain_id(EXPECTED_NETWORK),
+        EXPECTED_ASSET,
+        EXPECTED_ASSET_NAME,
+        EXPECTED_ASSET_VERSION,
+    )
+
+
+def _recover_payer_candidate(
+    digest: bytes, r: int, s: int, recid: int
+) -> str | None:
+    """Recovered payer address for one recid, or None if recovery fails."""
+    try:
+        from eth_keys import keys
+
+        signature = keys.Signature(vrs=(recid, r, s))
+        return signature.recover_public_key_from_msg_hash(digest).to_address()
+    except Exception:  # noqa: BLE001  (wrong recid may not recover; caller tries next)
+        return None
+
+
+def _signature_from_der(der: bytes, digest: bytes, payer: str) -> str:
+    """Convert DER KMS signature to ``0x`` raw ``r||s||v`` (low-s).
+
+    Fails loud with ``ValueError`` (emitting no signature) on non-DER
+    input, out-of-range r/s, or when neither recid recovers to payer.
+    """
+    from cryptography.hazmat.primitives.asymmetric.utils import (
+        decode_dss_signature,
+    )
+
+    try:
+        r, s = decode_dss_signature(bytes(der))
+    except Exception as exc:
+        raise ValueError(f"invalid KMS signature DER: {exc}") from exc
+    if not (1 <= r < _SECP256K1_N and 1 <= s < _SECP256K1_N):
+        raise ValueError("KMS signature r/s out of range [1, secp256k1 n)")
+    if s > _SECP256K1_N // 2:
+        s = _SECP256K1_N - s
+
+    for recid in (0, 1):
+        recovered = _recover_payer_candidate(digest, r, s, recid)
+        if recovered is not None and recovered.lower() == payer.lower():
+            raw = r.to_bytes(32) + s.to_bytes(32) + bytes([27 + recid])
+            return "0x" + raw.hex()
+    raise ValueError(
+        "KMS signature does not recover to payer address: "
+        "refusing to emit payment header"
+    )
 
 
 class Signer:
@@ -372,12 +441,6 @@ class Signer:
             )
         )
 
-    def sign_payment_payload(self, payload: dict[str, Any]) -> str:
-        """Sign a canonical payload dict with KMS; return the signature hex."""
-        message = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-        digest = hashlib.sha256(message).digest()
-        return self.kms_signer.sign(digest).hex()
-
     def build_x402_header(
         self,
         tool_name: str,
@@ -387,32 +450,43 @@ class Signer:
     ) -> str:
         """Verify (exactly-checked), sign exactly once, return encoded proof.
 
-        The returned value is the lib-encoded ``PaymentPayload`` carrying
-        the KMS signature hex (see module docstring for the live boundary).
+        Emits the EIP-712/EIP-3009 payload ``{authorization, signature}``
+        (see module docstring for the live boundary).
         """
         matched = self.verify_accepts(tool_name, reserved_amount_usdc, accepts)
-        payload: dict[str, Any] = {
-            "x402_version": 2,
-            "scheme": "exact",
-            "network": EXPECTED_NETWORK,
-            "asset": EXPECTED_ASSET,
-            "amount": amount_smallest_unit(_to_decimal(reserved_amount_usdc)),
-            "pay_to": self.seller_address,
-            "payer": payer,
-        }
-        signature = self.sign_payment_payload(payload)
+        max_timeout = int(matched.get("max_timeout_seconds") or 3600)
+        from x402.mechanisms.evm.types import (
+            ExactEIP3009Authorization,
+            ExactEIP3009Payload,
+        )
+        from x402.mechanisms.evm.utils import create_nonce
+
+        authorization = ExactEIP3009Authorization(
+            from_address=payer,
+            to=self.seller_address,
+            value=amount_smallest_unit(_to_decimal(reserved_amount_usdc)),
+            valid_after="0",
+            valid_before=str(int(time.time()) + max_timeout),
+            nonce=create_nonce(),
+        )
+        digest = eip3009_digest(authorization)
+        der = self.kms_signer.sign(digest)
+        signature = _signature_from_der(der, digest, payer)
+        inner = ExactEIP3009Payload(
+            authorization=authorization, signature=signature
+        ).to_dict()
         requirements = PaymentRequirements(
             scheme="exact",
             network=EXPECTED_NETWORK,
             asset=EXPECTED_ASSET,
-            amount=payload["amount"],
+            amount=authorization.value,
             pay_to=self.seller_address,
-            max_timeout_seconds=int(matched.get("max_timeout_seconds") or 3600),
+            max_timeout_seconds=max_timeout,
             extra=dict(EXPECTED_EXTRA),
         )
         proof = PaymentPayload(
             x402_version=2,
             accepted=requirements,
-            payload={"signature": signature},
+            payload=inner,
         )
         return encode_payment_signature_header(proof)

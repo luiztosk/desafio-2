@@ -112,7 +112,8 @@ from shared_python.prompts import SYSTEM_PROMPT
 from shared_python.schemas import OrderCommit
 
 TEST_SELLER = "0x" + "11" * 20
-TEST_PAYER = "0x" + "22" * 20
+TEST_PRIVATE_SCALAR = int("11" * 32, 16)
+TEST_PAYER = "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A"
 OTHER_ADDRESS = "0x" + "99" * 20
 TASK_ID = "task-1"
 
@@ -120,9 +121,20 @@ TASK_ID = "task-1"
 # ---------------------------------------------------------------------------
 # Shared fakes (mirror apps/buyer-api/tests/conftest.py patterns)
 # ---------------------------------------------------------------------------
+def _der_sign_digest(digest: bytes, scalar: int = TEST_PRIVATE_SCALAR) -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
+
+    priv = ec.derive_private_key(scalar, ec.SECP256K1())
+    return priv.sign(digest, ec.ECDSA(Prehashed(hashes.SHA256())))
+
+
 @dataclass
 class FakeKmsSigner:
     digests: list = field(default_factory=list)
+    scripted_ders: list = field(default_factory=list)
+    scalar: int = TEST_PRIVATE_SCALAR
 
     @property
     def calls(self) -> int:
@@ -130,7 +142,9 @@ class FakeKmsSigner:
 
     def sign(self, digest: bytes) -> bytes:
         self.digests.append(digest)
-        return hashlib.sha256(b"fake-kms:" + digest).digest()
+        if self.scripted_ders:
+            return self.scripted_ders.pop(0)
+        return _der_sign_digest(digest, self.scalar)
 
 
 @dataclass
@@ -504,7 +518,8 @@ def test_build_header_decodes_with_exact_accepted_fields():
     assert decoded.accepted.amount == "20000"
     assert decoded.accepted.pay_to == TEST_SELLER
     assert decoded.accepted.max_timeout_seconds == 3600
-    assert len(decoded.payload["signature"]) == 64
+    assert set(decoded.payload) == {"authorization", "signature"}
+    assert len(decoded.payload["signature"]) == 132
 
 
 @pytest.mark.parametrize(
@@ -531,16 +546,217 @@ def test_build_header_refusal_never_signs():
     assert kms.calls == 0
 
 
-def test_sign_payment_payload_canonical_digest_and_hex():
+def _digest_from_wire_authorization(wire: dict) -> bytes:
+    from x402.mechanisms.evm.eip712 import hash_eip3009_authorization
+    from x402.mechanisms.evm.types import ExactEIP3009Authorization
+
+    auth = ExactEIP3009Authorization(
+        from_address=wire["from"],
+        to=wire["to"],
+        value=wire["value"],
+        valid_after=wire["validAfter"],
+        valid_before=wire["validBefore"],
+        nonce=wire["nonce"],
+    )
+    return hash_eip3009_authorization(auth, 84532, EXPECTED_ASSET, "USDC", "2")
+
+
+def test_sha256_payload_path_deleted_and_eip712_digest_recorded():
     signer, kms = make_signer()
-    payload = {"b": 1, "a": [1, 2], "payer": TEST_PAYER}
-    result = signer.sign_payment_payload(payload)
-    expected_digest = hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    ).digest()
-    assert kms.digests == [expected_digest]
-    assert result == hashlib.sha256(b"fake-kms:" + expected_digest).hexdigest()
-    assert len(result) == 64
+    assert not hasattr(Signer, "sign_payment_payload")
+    proof = signer.build_x402_header(
+        "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+    )
+    decoded = decode_payment_signature_header(proof)
+    assert kms.digests == [
+        _digest_from_wire_authorization(decoded.payload["authorization"])
+    ]
+    assert set(decoded.payload) == {"authorization", "signature"}
+    assert len(decoded.payload["signature"]) == 132
+
+
+# ---------------------------------------------------------------------------
+# DER -> raw signature conversion pins (mutation hardening, Signer path):
+# exact fail-loud messages, r/s inclusive bounds, low-s threshold, recid/v
+# recovery. The mutmut runner maps only root tests/ to signer mutants, so
+# these pins live here alongside their apps/buyer-api mirrors.
+# ---------------------------------------------------------------------------
+_SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+_OUT_OF_RANGE_MSG = "KMS signature r/s out of range [1, secp256k1 n)"
+_PAYER_MISMATCH_MSG = (
+    "KMS signature does not recover to payer address: "
+    "refusing to emit payment header"
+)
+
+
+def _scripted_signer(*ders, scalar=TEST_PRIVATE_SCALAR):
+    kms = FakeKmsSigner(scripted_ders=list(ders), scalar=scalar)
+    return Signer(kms_signer=kms, seller_address=TEST_SELLER), kms
+
+
+def test_signature_garbage_der_error_message_and_no_header():
+    signer, kms = _scripted_signer(b"garbage-not-der")
+    with pytest.raises(ValueError) as excinfo:
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+        )
+    assert str(excinfo.value).startswith("invalid KMS signature DER:")
+    assert len(str(excinfo.value)) > len("invalid KMS signature DER:")
+    assert kms.calls == 1
+
+
+@pytest.mark.parametrize(
+    "r_s", [(0, 1), (1, 0), (_SECP256K1_N, 1), (1, _SECP256K1_N)]
+)
+def test_signature_rs_single_bound_out_of_range_exact_message(r_s):
+    from cryptography.hazmat.primitives.asymmetric.utils import (
+        encode_dss_signature,
+    )
+
+    signer, kms = _scripted_signer(encode_dss_signature(*r_s))
+    with pytest.raises(ValueError) as excinfo:
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+        )
+    assert str(excinfo.value) == _OUT_OF_RANGE_MSG
+    assert kms.calls == 1
+
+
+@pytest.mark.parametrize(
+    "r_s",
+    [(1, 1), (1, _SECP256K1_N - 1), (_SECP256K1_N - 1, 1)],
+)
+def test_signature_rs_inclusive_bounds_pass_range_then_payer_mismatch(r_s):
+    from cryptography.hazmat.primitives.asymmetric.utils import (
+        encode_dss_signature,
+    )
+
+    # r=1 / s=1 / r,s=n-1 are inside [1, n): rejection must come from the
+    # payer-recovery check, never the range check.
+    signer, kms = _scripted_signer(encode_dss_signature(*r_s))
+    with pytest.raises(ValueError) as excinfo:
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+        )
+    assert str(excinfo.value) == _PAYER_MISMATCH_MSG
+    assert kms.calls == 1
+
+
+def test_signature_wrong_key_exact_payer_message_and_no_header():
+    signer, kms = _scripted_signer(scalar=int("22" * 32, 16))
+    with pytest.raises(ValueError) as excinfo:
+        signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+        )
+    assert str(excinfo.value) == _PAYER_MISMATCH_MSG
+    assert kms.calls == 1
+
+
+def _rsv_of(signature):
+    raw = bytes.fromhex(signature.removeprefix("0x"))
+    assert len(raw) == 65
+    return (
+        int.from_bytes(raw[:32], "big"),
+        int.from_bytes(raw[32:64], "big"),
+        raw[64],
+    )
+
+
+def test_signature_recovers_to_payer_every_build_low_s_both_v():
+    from eth_keys import keys
+
+    signer, kms = make_signer()
+    seen_v = set()
+    for _ in range(60):
+        proof = signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
+        )
+        payload = decode_payment_signature_header(proof).payload
+        _r, s, v = _rsv_of(payload["signature"])
+        assert v in (27, 28)
+        assert 1 <= s <= _SECP256K1_N // 2
+        seen_v.add(v)
+        recovered = (
+            keys.Signature(vrs=(v - 27, _r, s))
+            .recover_public_key_from_msg_hash(
+                _digest_from_wire_authorization(payload["authorization"])
+            )
+            .to_address()
+        )
+        assert recovered.lower() == TEST_PAYER.lower()
+    assert seen_v == {27, 28}
+    assert kms.calls == 60
+
+
+def test_signature_payer_compare_is_case_insensitive():
+    signer, _kms = make_signer()
+    for payer in (TEST_PAYER.lower(), "0x" + TEST_PAYER[2:].upper()):
+        proof = signer.build_x402_header(
+            "shipping_quotes", Decimal("0.02"), accepts(), payer=payer
+        )
+        decoded = decode_payment_signature_header(proof)
+        assert decoded.payload["authorization"]["from"] == payer
+
+
+def _genuine_der_and_digest_for_s(s_target, k=12345):
+    """Algebraically genuine (DER, digest) for TEST_PRIVATE_SCALAR with s=s_target.
+
+    Choose nonce k, r=(kG).x mod n, then digest z = s*k - r*d (mod n) makes
+    (r, s_target) a valid signature by the payer key over z. This reaches
+    s values (exactly n//2, the float-division gap) that random KMS signing
+    essentially never produces through build_x402_header.
+    """
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import (
+        encode_dss_signature,
+    )
+
+    r = (
+        ec.derive_private_key(k, ec.SECP256K1())
+        .public_key()
+        .public_numbers()
+        .x
+        % _SECP256K1_N
+    )
+    z = (s_target * k - r * TEST_PRIVATE_SCALAR) % _SECP256K1_N
+    return encode_dss_signature(r, s_target), z.to_bytes(32, "big"), r
+
+
+@pytest.mark.parametrize(
+    "s_target,expected_s",
+    [
+        # s == n//2 is low-s (kept); s == n//2 + 1 flips to n - s. The latter
+        # sits below the float threshold n/2 == 2**255, so a `/` mutant
+        # (instead of `//`) would wrongly keep it.
+        (_SECP256K1_N // 2, _SECP256K1_N // 2),
+        (_SECP256K1_N // 2 + 1, _SECP256K1_N - (_SECP256K1_N // 2 + 1)),
+    ],
+)
+def test_signature_low_s_threshold_at_half_n(s_target, expected_s):
+    der, digest, r = _genuine_der_and_digest_for_s(s_target)
+    out = signer_module._signature_from_der(der, digest, TEST_PAYER)
+    out_r, out_s, out_v = _rsv_of(out)
+    assert out_r == r
+    assert out_s == expected_s
+    assert out_v in (27, 28)
+
+
+def test_recover_payer_candidate_genuine_wrong_recid_and_invalid_point():
+    # Genuine signature at s == n//2 has recid 1 (v=28): helper returns payer.
+    _der, digest, r = _genuine_der_and_digest_for_s(_SECP256K1_N // 2)
+    addr = signer_module._recover_payer_candidate(
+        digest, r, _SECP256K1_N // 2, 1
+    )
+    assert addr is not None and addr.lower() == TEST_PAYER.lower()
+    # Wrong recid still recovers (to a different address), never None here.
+    other = signer_module._recover_payer_candidate(
+        digest, r, _SECP256K1_N // 2, 0
+    )
+    assert other is not None and other.lower() != TEST_PAYER.lower()
+    # Invalid curve point x=5: recovery exception is swallowed as None.
+    assert (
+        signer_module._recover_payer_candidate(b"\x00" * 32, 5, 1, 0) is None
+    )
 
 
 def test_signer_port_wins_over_legacy_client():
@@ -550,7 +766,7 @@ def test_signer_port_wins_over_legacy_client():
     class Legacy:
         def sign(self, **kwargs):
             legacy_calls.append(kwargs)
-            return {"Signature": b"\x00" * 32}
+            return {"Signature": _der_sign_digest(kwargs["Message"])}
 
     signer = Signer(kms_signer=port, kms_client=Legacy(), seller_address=TEST_SELLER)
     proof = signer.build_x402_header(
@@ -567,15 +783,19 @@ def test_signer_legacy_client_path_signs_once():
     class Legacy:
         def sign(self, **kwargs):
             calls.append(kwargs)
-            return {"Signature": b"\x01\x02\x03"}
+            return {"Signature": _der_sign_digest(kwargs["Message"])}
 
     signer = Signer(kms_client=Legacy(), key_id="key-legacy", seller_address=TEST_SELLER)
     proof = signer.build_x402_header(
         "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
     )
     assert proof
+    decoded = decode_payment_signature_header(proof)
+    expected_message = _digest_from_wire_authorization(
+        decoded.payload["authorization"]
+    )
     assert calls == [
-        {"KeyId": "key-legacy", "Message": calls[0]["Message"],
+        {"KeyId": "key-legacy", "Message": expected_message,
          "MessageType": "DIGEST", "SigningAlgorithm": "ECDSA_SHA_256"}
     ]
     assert calls[0]["MessageType"] == "DIGEST"
@@ -1920,22 +2140,35 @@ def test_diagnostic_fallback_field_is_amount(monkeypatch):
     assert str(excinfo.value) == "Amount mismatch: expected 20000, got 20000"
 
 
+_HARDENING_FIXED_NOW = 1700000000
+_HARDENING_FIXED_NONCE = "0x" + "00" * 31 + "01"
+
+
+def _pin_fixed_signing(monkeypatch):
+    monkeypatch.setattr("time.time", lambda: _HARDENING_FIXED_NOW)
+    monkeypatch.setattr(
+        "x402.mechanisms.evm.utils.create_nonce",
+        lambda: _HARDENING_FIXED_NONCE,
+    )
+
+
 def _expected_build_digest(payer=TEST_PAYER):
-    payload = {
-        "x402_version": 2,
-        "scheme": "exact",
-        "network": "eip155:84532",
-        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-        "amount": "20000",
-        "pay_to": TEST_SELLER,
-        "payer": payer,
-    }
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    ).digest()
+    from x402.mechanisms.evm.eip712 import hash_eip3009_authorization
+    from x402.mechanisms.evm.types import ExactEIP3009Authorization
+
+    auth = ExactEIP3009Authorization(
+        from_address=payer,
+        to=TEST_SELLER,
+        value="20000",
+        valid_after="0",
+        valid_before=str(_HARDENING_FIXED_NOW + 3600),
+        nonce=_HARDENING_FIXED_NONCE,
+    )
+    return hash_eip3009_authorization(auth, 84532, EXPECTED_ASSET, "USDC", "2")
 
 
-def test_build_header_exact_kms_digest():
+def test_build_header_exact_kms_digest(monkeypatch):
+    _pin_fixed_signing(monkeypatch)
     signer, kms = make_signer()
     signer.build_x402_header(
         "shipping_quotes", Decimal("0.02"), accepts(), payer=TEST_PAYER
@@ -1944,6 +2177,7 @@ def test_build_header_exact_kms_digest():
 
 
 def test_build_header_payment_payload_kwargs_spy(monkeypatch):
+    _pin_fixed_signing(monkeypatch)
     signer, kms = make_signer()
     real_cls = signer_module.PaymentPayload
     seen: dict = {}
@@ -1960,10 +2194,18 @@ def test_build_header_payment_payload_kwargs_spy(monkeypatch):
     assert seen["x402_version"] == 2
     assert seen["accepted"].amount == "20000"
     assert seen["accepted"].scheme == "exact"
-    expected_hex = hashlib.sha256(
-        b"fake-kms:" + _expected_build_digest()
-    ).hexdigest()
-    assert seen["payload"] == {"signature": expected_hex}
+    assert set(seen["payload"]) == {"authorization", "signature"}
+    assert seen["payload"]["authorization"] == {
+        "from": TEST_PAYER,
+        "to": TEST_SELLER,
+        "value": "20000",
+        "validAfter": "0",
+        "validBefore": str(_HARDENING_FIXED_NOW + 3600),
+        "nonce": _HARDENING_FIXED_NONCE,
+    }
+    assert seen["payload"]["signature"].startswith("0x")
+    assert len(seen["payload"]["signature"]) == 132
+    assert kms.digests == [_expected_build_digest()]
     assert kms.calls == 1
 
 
@@ -2143,6 +2385,7 @@ def test_error_result_settles_success_false(monkeypatch):
 
 
 def test_execute_success_settle_args_and_payer_digest(monkeypatch):
+    _pin_fixed_signing(monkeypatch)
     stub = StubTransport([
         TransportResponse(402, correct_402_body(), {}),
         TransportResponse(200, {"ok": True}, {}),
@@ -7943,7 +8186,7 @@ def test_kmsp_guard_kms_backed_bad_payer_refused_exact_message(payer):
 
 
 def test_kmsp_guard_kms_backed_explicit_payer_allowed():
-    payer = "0x" + "22" * 20
+    payer = TEST_PAYER
     executor = _kmsp_executor(_kmsp_kms_signer(), payer)
     assert executor.payer == payer
 

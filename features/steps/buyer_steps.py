@@ -35,7 +35,6 @@ Test code may import ``seller_api``; the ``buyer_api`` package may not.
 """
 
 import copy
-import hashlib
 import importlib.util
 import sys
 from dataclasses import dataclass, field
@@ -78,7 +77,8 @@ from shared_python.in_memory_ledger import InMemoryLedger
 from shared_python.schemas import OrderCommit
 
 TEST_SELLER = "0x" + "11" * 20
-TEST_PAYER = "0x" + "22" * 20
+TEST_PRIVATE_SCALAR = int("11" * 32, 16)
+TEST_PAYER = "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A"
 DIFFERENT_ADDRESS = "0x" + "99" * 20
 TASK_ID = "task-1"
 LIBRE_STORE = "libre_store"
@@ -101,9 +101,11 @@ _driver_spec.loader.exec_module(driver_mod)
 
 @dataclass
 class FakeKmsSigner:
-    """``KmsSignerPort`` double: records digests (call count is the ACC pin)."""
+    """``KmsSignerPort`` double: records digests, signs real DER offline."""
 
     digests: list[bytes] = field(default_factory=list)
+    scripted_ders: list[bytes] = field(default_factory=list)
+    scalar: int = TEST_PRIVATE_SCALAR
 
     @property
     def calls(self) -> int:
@@ -111,7 +113,14 @@ class FakeKmsSigner:
 
     def sign(self, digest: bytes) -> bytes:
         self.digests.append(digest)
-        return hashlib.sha256(b"fake-kms:" + digest).digest()
+        if self.scripted_ders:
+            return self.scripted_ders.pop(0)
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
+
+        priv = ec.derive_private_key(self.scalar, ec.SECP256K1())
+        return priv.sign(digest, ec.ECDSA(Prehashed(hashes.SHA256())))
 
 
 @dataclass

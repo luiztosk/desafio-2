@@ -12,6 +12,7 @@ import types
 from dataclasses import dataclass, field
 
 import pytest
+from conftest import FakeKmsSigner
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
@@ -30,7 +31,7 @@ from buyer_api.signer import (
 from shared_python.in_memory_ledger import InMemoryLedger
 
 TEST_SELLER = "0x" + "11" * 20
-TEST_PAYER = "0x" + "22" * 20
+TEST_PAYER = "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A"
 ZERO_ADDRESS = "0x" + "00" * 20
 
 PRIV1_ADDRESS = "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf"
@@ -69,19 +70,6 @@ class FakeKmsGetPublicKeyClient:
         if self.exc is not None:
             raise self.exc
         return self.response
-
-
-@dataclass
-class FakeKmsSigner:
-    digests: list = field(default_factory=list)
-
-    @property
-    def calls(self) -> int:
-        return len(self.digests)
-
-    def sign(self, digest: bytes) -> bytes:
-        self.digests.append(digest)
-        return b"\x00" * 32
 
 
 class StubTransport:
