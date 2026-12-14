@@ -90,10 +90,16 @@ async function enterDevToken(token: string) {
 
 async function expectTracePanelAbsent() {
   await waitFor(() => {
-    expect(screen.getByRole("button", { name: "Conta" })).toBeTruthy();
+    // Plan 71 §D2 removes the "Conta" collapsible toggle (AccountPanel
+    // renders directly inside the side panel); the always-present
+    // Configurações toggle proves the authenticated shell mounted.
+    // The side panel starts hidden, so role queries need hidden:true.
+    expect(
+      screen.getByRole("button", { name: "Configurações", hidden: true }),
+    ).toBeTruthy();
   });
   expect(
-    screen.queryByRole("button", { name: "Traces (admin)" }),
+    screen.queryByRole("button", { name: "Traces (admin)", hidden: true }),
   ).toBeNull();
   expect(screen.queryByLabelText("ID do usuário (sub)")).toBeNull();
 }
@@ -109,6 +115,7 @@ describe("App trace panel visibility by claims (Plan 64 §D1/§D6)", () => {
     );
     const toggle = await screen.findByRole("button", {
       name: "Traces (admin)",
+      hidden: true,
     });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.getAttribute("aria-controls")).toBe("panel-traces-body");
@@ -136,5 +143,45 @@ describe("App trace panel visibility by claims (Plan 64 §D1/§D6)", () => {
     await enterDevToken("opaque-dev-token-value");
     await expectTracePanelAbsent();
     expect(document.getElementById("panel-traces-body")).toBeNull();
+  });
+});
+
+// Plan 71 §D2/§D6: the sole Sair button lives inside #side-panel
+// (mounted while hidden, never duplicated), no Conta collapsible panel
+// remains, and the header widget toggles the panel open/closed.
+describe("App side panel and sign-out placement (Plan 71 §D2)", () => {
+  it("renders the single Sair inside #side-panel and toggles visibility", async () => {
+    await enterDevToken(
+      makeToken({ sub: "user-sub", email: "root@example.com" }),
+    );
+
+    const panel = document.getElementById("side-panel");
+    expect(panel).not.toBeNull();
+    // Default closed, but children stay mounted (hidden only).
+    expect(panel?.hasAttribute("hidden")).toBe(true);
+
+    const sairButtons = screen.getAllByRole("button", {
+      name: "Sair",
+      hidden: true,
+    });
+    expect(sairButtons).toHaveLength(1);
+    expect(panel?.contains(sairButtons[0])).toBe(true);
+    expect(document.querySelector('[aria-label="Conta"]')).toBeNull();
+
+    const toggle = document.getElementById("user-widget-toggle");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle?.getAttribute("aria-controls")).toBe("side-panel");
+
+    fireEvent.click(toggle as HTMLElement);
+    expect(panel?.hasAttribute("hidden")).toBe(false);
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Fechar painel" }));
+    expect(panel?.hasAttribute("hidden")).toBe(true);
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    // Still mounted after closing again (no conditional unmount).
+    expect(
+      screen.getAllByRole("button", { name: "Sair", hidden: true }),
+    ).toHaveLength(1);
   });
 });

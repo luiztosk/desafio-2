@@ -13,6 +13,7 @@ import AdminInvitePanel from "./components/AdminInvitePanel";
 import TracePanel from "./components/TracePanel";
 import CollapsiblePanel from "./components/CollapsiblePanel";
 import AccountPanel from "./components/AccountPanel";
+import UserWidget from "./components/UserWidget";
 import { ApiError, sendChatMessage } from "./apiClient";
 import type { ChatRequest } from "./types";
 import { appConfig } from "./lib/app-config";
@@ -117,6 +118,7 @@ export default function App() {
   const [activeId, setActiveId] = useState(initialConversation.id);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<UiError | null>(null);
+  const [sidePanelOpen, setSidePanelOpen] = useState(false);
 
   const activeConversation =
     conversations.find((c) => c.id === activeId) ?? conversations[0];
@@ -386,6 +388,12 @@ export default function App() {
     <div className="app-shell">
       <header className="app-header">
         <h1 className="app-title">desafio-2 — Agente x402</h1>
+        <UserWidget
+          email={accountEmail}
+          isAdmin={isAdmin}
+          open={sidePanelOpen}
+          onToggle={() => setSidePanelOpen((prev) => !prev)}
+        />
       </header>
 
       {error !== null ? (
@@ -397,7 +405,7 @@ export default function App() {
               className="btn-secondary"
               onClick={handleNewConversation}
             >
-              Nova conversa
+              Começar outra conversa
             </button>
           ) : null}{" "}
           <button
@@ -420,14 +428,28 @@ export default function App() {
           onSend={handleSend}
           onRetry={handleRetry}
         />
-        <div className="app-sidebar">
-          <CollapsiblePanel panelId="panel-account" title="Conta">
-            <AccountPanel
-              email={accountEmail}
-              isAdmin={isAdmin}
-              onSignOut={handleSignOut}
-            />
-          </CollapsiblePanel>
+        <aside
+          className="side-panel"
+          id="side-panel"
+          aria-label="Painel do usuário"
+          hidden={!sidePanelOpen}
+        >
+          <div className="side-panel-header">
+            <h2 className="side-panel-title">Painel</h2>
+            <button
+              type="button"
+              className="btn-secondary side-panel-close"
+              aria-label="Fechar painel"
+              onClick={() => setSidePanelOpen(false)}
+            >
+              Fechar
+            </button>
+          </div>
+          <AccountPanel
+            email={accountEmail}
+            isAdmin={isAdmin}
+            onSignOut={handleSignOut}
+          />
           <CollapsiblePanel panelId="panel-settings" title="Configurações">
             <SettingsPanel
               token={idToken ?? ""}
@@ -453,7 +475,7 @@ export default function App() {
               />
             </CollapsiblePanel>
           ) : null}
-        </div>
+        </aside>
       </main>
     </div>
   );
