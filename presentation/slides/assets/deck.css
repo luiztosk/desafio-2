@@ -108,7 +108,8 @@ h1 em, h2 em { font-style: italic; color: var(--proof-soft); }
    to plain --text (italic kept). Carrier choice per station is in the PR. */
 .carrier-pill h2 em,
 .carrier-proof h2 em,
-.carrier-checks h2 em { color: var(--text); }
+.carrier-checks h2 em,
+.carrier-code h2 em { color: var(--text); }
 .carrier-proof .kicker .phase { background: var(--muted); }
 h2 {
   font-family: var(--serif);
@@ -222,6 +223,13 @@ kbd {
 .frag { opacity: 0.12; transform: translateY(14px); transition: opacity var(--motion-deck-fragment), transform var(--motion-deck-fragment); }
 .frag.shown { opacity: 1; transform: none; }
 body.no-motion .frag { transition: none; }
+
+/* code excerpt (mutation station): header path + language-tagged block;
+   the single .hit line is the deck-wide accent for changed/mutated lines */
+.excerpt { margin-top: 24px; background: var(--card); border: 1px solid var(--line); border-radius: var(--cmp-deck-card-radius); padding: 24px; }
+.excerpt .path { font-family: var(--mono); font-size: 16px; color: var(--muted); margin-bottom: 12px; }
+.excerpt pre { font-family: var(--mono); font-size: 16px; line-height: 1.5; white-space: pre; color: var(--text-2); }
+.excerpt .hit { display: block; background: var(--cmp-deck-accent-surface); border-left: 4px solid var(--proof); padding-left: 12px; }
 
 /* overview */
 .overview { text-align: center; }

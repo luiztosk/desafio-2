@@ -43,9 +43,17 @@ Reserve 90s para demo, 90s para números:
 - Margem por chamada paga: 90–97% a preços atuais.
 - Fonte completa: `docs/plans/53-unit-economics.md`.
 
+## Mutação (reserva · perguntas de confiança)
+
+- Tendência: o ledger começou com 110 mutantes que nenhum teste coletado alcançava; 75 testes depois, 0/0 — e os 5 equivalentes viraram decisão humana + refactor, não afrouxamento. Repo: 764 → 3.944 mutantes mortos, sobreviventes 0.
+- Frase para dizer: "Esta comparação é a única coisa entre a assinatura de uma chave errada e um cabeçalho de pagamento que afirma ser nosso — e, por uma fatia, o teste de mutação provou que nenhum teste que o gate realmente executa estava olhando para esta linha."
+- Limite honesto: o facilitador do seller reverifica o ecrecover contra o `from`, rejeita a prova forjada; fundos não se movem nesse caminho. O que quebra é o contrato de integridade exatamente na fronteira que cria a autorização, silenciosamente, numa "limpeza" de um caractere.
+- Gatilho: reserva/perguntas — não desloca demo (90s) nem KPI (90s); entra com "como confiam no código dos agentes?" ou tempo sobrando. Detalhe: `docs/plans/74-mutation-metrics.md` §3.2, `presentation/gauntlet.md`.
+
 ## Perguntas prováveis (1 min + sobra)
 
 - "O agente pode gastar mais que o teto?" → Não: verificação pré-assinatura no servidor; demonstrar teto 0,05 → 0,03 bloqueado.
+- "Como confiam em código escrito por agentes?" → remeter à seção Mutação acima (reserva).
 - "E sem login?" → buyer responde 401 e nenhuma tarefa é criada (teste do enunciado).
 - "Por que Lambda e não ECS?" → SCP da conta educacional nega ELB/CloudFront; stacks Fargate seguem no repo para contas sem restrição (Plan 52).
 - "Isso é lucro?" → Aos preços atuais, sim acima de ~39 jornadas/mês; detalhe no Plan 53.
