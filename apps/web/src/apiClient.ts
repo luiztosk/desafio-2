@@ -1,8 +1,8 @@
-// Buyer API client (Plan 30 §4, Plan 55 §D5.1): browser fetch only, the
-// §1 endpoints (POST /chat, PUT /settings) plus POST /admin/invites,
-// typed ApiError mapping per §1.4. Components never see raw Response
-// objects. The bearer token is the Cognito ID token from the auth layer
-// (lib/auth.ts), held in memory by App.
+// Buyer API client (Plan 30 §4, Plan 55 §D5.1, Plan 62 §6.5): browser
+// fetch only, the §1 endpoints (POST /chat, GET/PUT /settings) plus
+// POST /admin/invites, typed ApiError mapping per §1.4. Components
+// never see raw Response objects. The bearer token is the Cognito ID
+// token from the auth layer (lib/auth.ts), held in memory by App.
 
 import { appConfig } from "./lib/app-config";
 import type {
@@ -126,6 +126,11 @@ export function sendChatMessage(
     { method: "POST", body: JSON.stringify(request) },
     token,
   );
+}
+
+/** GET /settings — stored settings for the token owner (Plan 62 §6.5). */
+export function loadSettings(token: string): Promise<SettingsPayload> {
+  return requestJson<SettingsPayload>("/settings", { method: "GET" }, token);
 }
 
 /** PUT /settings — dirty-fields-only body; server partial-merges (§1.3). */

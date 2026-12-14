@@ -345,3 +345,219 @@ coverage verdict: HIGH added value, low duplication — no existing ACC can see 
 pending: human gate to freeze fix acceptance ids (after ACC-078) + store-durability decision (§1.6); fix slice (backend GET + both gateway stacks + frontend load) and e2e slice sequenced after freeze (ADR 0005)
 risks: R1 load/edit race, R2 process-local prod store, R3 first-run default-display change, R4 e2e harness weight (§5)
 ```
+
+## 6. Fix slice spec (issue #73) — durability decision + acceptance proposal
+
+> Written by gauntlet_specifier investigation (2026-12-14, transcribed
+> by gauntlet_main after the specifier hit its step cap before writing);
+> human authorization for this slice is the overnight coordinator relay
+> (issue → fix flow; PR delivery, no merge/deploy). `features/*.feature`
+> is **not** edited by this slice: the ACC ids below are a proposal for
+> the coordinator/human freeze gate (ADR 0005). Note: ACC-079…086 are
+> already taken by `features/009-per-store-pricing.feature`, so the next
+> free working ids are **ACC-087…**.
+
+### 6.1 Durability DECISION: DynamoSettingsStore over `user-settings`
+
+**Decision: implement `DynamoSettingsStore`** against the existing
+RETAIN `user-settings` table (PK `user_id` (S) = token `sub`,
+`infra/src/main.ts:33-39`), and inject it in production via the
+env-driven composition (§6.3). Rationale: today's production
+composition (`infra/runtime/buyer-api/app.py:165-169`) injects no
+`settings_store`, so `create_app` falls back to process-local
+`InMemorySettingsStore` — settings die on Lambda freeze/thaw, Fargate
+replacement, and multi-instance balancing, making any GET-only fix
+pass a warm-instance smoke by luck (R2). The table is already
+provisioned; the `LEDGER_BACKEND`/`_dynamo_client_for` lazy-boto3
+precedent (`main.py:287-366`, `traces.py` Decimal helpers) gives the
+exact shape to mirror. **Rejected:** in-memory-only GET (papers over
+process-local storage; the coordinator-deployed BuyerLambda makes
+in-memory durability meaningless).
+
+### 6.2 Backend contract
+
+- `GET /settings` in `create_app`, adjacent to `PUT /settings`: same
+  `auth_dependency` (`CognitoAuthorizer`: gateway JWT + backend verify,
+  `token_use == "id"` at `auth.py:69`) + `_require_sub` (401 before any
+  store read). No `sub`/query parameter is ever accepted.
+- Returns `_settings_payload(_settings_snapshot(resolved_settings, sub))`:
+  stored values when present; `AccountSettings` defaults when unset
+  (`postal_code=None`, `shipping_method=None`, `customer_profile={}`,
+  `per_turn_spending_usdc=0.05`). A stored/explicit `0.0` round-trips
+  as `0.0` — never coerced to blank or to `0.05` (L46, ACC-020).
+- `DynamoSettingsStore` lives in `stores.py` beside
+  `InMemorySettingsStore`; no boto3 import at module level. Table is
+  structural: `get_item(Key={"user_id": sub}, ConsistentRead=True)`,
+  `put_item(Item=...)` full replace. Item fields: `user_id`,
+  `postal_code`, `shipping_method`, `customer_profile` (deep-copied,
+  numbers recursively `Decimal(str(...))`, bool preserved),
+  `per_turn_spending_usdc` as `Decimal(str(float))`. `get`: missing
+  item → `None`; partial item → defaults for absent fields; explicit
+  null postal/shipping preserved; Decimal read-back → `float`.
+  `save` returns the saved settings (callers already partial-merge via
+  `_merged_settings` — exact `InMemorySettingsStore` semantics).
+
+### 6.3 Composition (pinned precedence)
+
+New `_resolve_settings_store(settings_store, *, ledger=None,
+settings_table=None, environ=None)` + keyword-only
+`create_app(..., settings_table=None)` (mirrors the trace-store seam):
+
+1. injected `settings_store` wins;
+2. injected `settings_table` → `DynamoSettingsStore(settings_table)`;
+3. injected `ledger` → `InMemorySettingsStore` (test precedent);
+4. `LEDGER_BACKEND` memory/unset → `InMemorySettingsStore`;
+5. `LEDGER_BACKEND=dynamo` → `DynamoSettingsStore` over its **own**
+   `user-settings` Table via `_dynamo_client_for(env, None, ...)` with
+   `DYNAMODB_USER_SETTINGS_TABLE` (default `"user-settings"`).
+
+The ledger `dynamo_client` is **never** reused for settings: it is a
+`task-ledger` (`pk`/`sk`) fake in existing composition tests
+(`FakeDynamoTable.get_item` expects `Key={pk, sk}`, no `put_item`) and
+writing `user_id` items into that schema would be wrong in production.
+`create_app` resolves the ledger **before** settings so unknown-backend
+`ValueError` and factory-boom behavior are unchanged. Allowed named
+test adjustments (inject `settings_store=InMemorySettingsStore()` in
+the test body only, assertions unchanged):
+`test_c_dynamo_end_to_end_via_fake` and `test_g_factory_via_create_app`
+(`apps/buyer-api/tests/test_ledger_composition.py`),
+`test_ledger_composition_dynamo_via_create_app_and_fake` and
+`test_tracemirror_create_app_dynamo_single_table_factory_call`
+(`tests/test_buyer_hardening.py`). `infra/runtime/buyer-api/app.py` is
+untouched: stacks already set `LEDGER_BACKEND=dynamo`, so the env path
+(5) wires production. `.env.example` already carries
+`DYNAMODB_USER_SETTINGS_TABLE` (line 20) — no new env names.
+
+### 6.4 Gateway + infra grants
+
+- `GET /settings` `HttpRoute` (construct id `SettingsGetRoute`) in
+  **both** `buyer-api.ts` and `buyer-lambda.ts` under the same
+  `HttpJwtAuthorizer`, mirroring PUT `SettingsRoute`. CORS already
+  allows GET — unchanged.
+- Both stacks: env `DYNAMODB_USER_SETTINGS_TABLE: 'user-settings'`;
+  least-privilege grant
+  `dynamodb.Table.fromTableName(this, 'UserSettingsTable', 'user-settings').grantReadWriteData(<buyer role>)`
+  (Fargate: `taskDefinition.taskRole`; Lambda: shared `role`),
+  mirroring the existing `task-ledger` grant.
+
+### 6.5 Frontend contract (R1-safe)
+
+- `loadSettings(token)` in `apiClient.ts`: GET via the existing
+  `requestJson`/`ApiError` taxonomy, no body.
+- `SettingsPanel` gains `loadState: "loading" | "loaded" | "failed"`.
+  One effect on `[resetEpoch]`: blank all fields (existing behavior),
+  set `loading`, clear messages, load with the token resolved exactly
+  like the save path (`resolveToken()` when present/non-empty, catch →
+  prop token), with a cleanup-cancelled flag discarding stale
+  responses.
+- **While `loadState !== "loaded"`, every input/select/checkbox,
+  Limpar button, and Salvar is `disabled`**, and `handleSave`
+  early-returns unless `loaded`. This closes R1 by construction: no
+  blank form can be submitted or edited over stored values.
+- Success → existing `adoptEcho(payload)` + `loaded` (zero renders
+  `"0"` via the existing `String(...)`). `401` → `failed` +
+  `onError(ApiError)` (App expires the session, existing path).
+  Non-401 failure → `failed` + panel-local honest copy only (no
+  `onError`): `Não foi possível carregar suas configurações. Saia e
+  entre novamente para tentar outra vez.` No retry button; recovery
+  is the next `resetEpoch` (re-login). Dirty-only PUT semantics are
+  byte-unchanged; the first-purchase checkbox now operates on the
+  loaded list, so the §1.4 clobber cannot recur.
+- Test harness: `SettingsPanel.test.tsx` mock gains
+  `loadSettings: vi.fn()` with resolved defaults in `beforeEach`;
+  existing copy/save tests await load settlement before interacting
+  (their save-call assertions are unchanged).
+
+### 6.6 Proposed frozen acceptance (ACC-087…, pending human freeze)
+
+Own-user GET returns stored values; unset-account GET returns
+defaults (null/null/`{}`/0.05); no-token and bad-`token_use` GET → 401
+with **no store read** (spy store); cross-account GET never returns
+another account's settings; zero-cap round-trip (backend) and renders
+`0` (frontend); store parity memory vs dynamo-fake (missing → `None`,
+save/get incl. nulls/profile/zero, overwrite, partial item);
+frontend load-on-login populates all four fields;
+checkbox-toggle-after-load preserves previously stored stores
+(§1.4 regression); load failure shows the honest error and blocks
+save (inputs disabled); 401-on-load expires the session; gateway GET
+route registered in both stacks + env/grant pins (infra jest).
+
+### 6.7 Scope + TDD order
+
+Touch only: `apps/buyer-api/**`, `apps/web/**`,
+`infra/src/stacks/buyer-*.ts`, `infra/test/**`, root `tests/` mirrors,
+this Plan 62 append, `.env.example` names only (none new). Never
+seller/packages/benchmarks/`features/` text (flag ACC needs instead).
+Coder order: (1) failing backend test — authenticated GET → 405 today
+(§1.4) + red dynamo-fake store tests; (2) failing frontend tests —
+load populates, checkbox-after-load preserves, inputs disabled
+pre-load; record repro-before evidence; (3) backend GET +
+`DynamoSettingsStore` + composition + infra; (4) `loadSettings` +
+panel load; (5) the four named test injections (§6.3); (6) full gates.
+
+```
+goal: FIX slice issue #73 — GET /settings + DynamoSettingsStore + frontend load-on-login (Plan 62 §6 spec)
+acceptance: proposed ACC-087… (human freeze gate; features/ untouched this slice)
+diff: pending coder
+gates: pending coder
+loops: 0
+pending: human/coordinator freeze of ACC-087… + the four named composition-test injections (§6.3)
+risks: R1 closed by disabled-until-loaded (§6.5); R2 closed by Dynamo decision (§6.1); R3 first-run shows 0.05 default (intended, Plan 59)
+```
+
+## 7. Fix slice outcome (issue #73, gauntlet complete)
+
+> Executed 2026-12-14 on branch `slice/settings-load` under the
+> overnight coordinator relay (issue → fix flow; PR delivery, no
+> merge, no deploy — coordinator deploys BuyerLambda + publishes web).
+> Sequence: specifier → gauntlet_main transcription (§6) → coder
+> (repro-first TDD, resumed twice at its step cap) → cleaner →
+> architect → hardender → QA. Downstream roles received diff + raw
+> gate output only.
+
+**Repro-before (recorded by coder, pre-implementation):** backend
+authenticated `GET /settings` → `405 Method Not Allowed`
+(§1.4 inverted proof target), 22 new tests red; frontend 6 new load
+legs red (load populates / checkbox clobber / disabled / failure /
+401). **Repro-after (QA independent public-HTTP run):** unset GET →
+200 defaults (`null/null/{}/0.05`); PUT-seeded GET returns stored
+values exactly; cross-user GET → defaults only; zero-cap `0.0`
+round-trips and reaches the chat snapshot; no-token / access-token /
+missing-sub GET → 401 with zero spy-store reads; dynamo-fake parity
+(missing → `None`, `Decimal("0.0")` preserved, partial item →
+defaults) confirmed.
+
+**Durability decision (§6.1):** `DynamoSettingsStore` over the
+existing RETAIN `user-settings` table, injected in production by the
+env-driven composition (`LEDGER_BACKEND=dynamo` + own
+`DYNAMODB_USER_SETTINGS_TABLE` table; ledger client never reused).
+In-memory remains for local/tests. Both buyer stacks gained the
+`GET /settings` route, the env var, and a least-privilege
+`grantReadWriteData` on `user-settings` for the buyer role.
+
+**Gates (principal re-run, `scripts/gates/check.sh`, exit 0):**
+`PASS test / PASS lint / PASS complexity / PASS deps / PASS
+duplication / mutation survived=0 unchecked=0 PASS`. TS suites:
+web 66/66 + typecheck, infra 81/81. Frozen suite (QA):
+`uv run pytest features -q` → 76 passed, 20 skipped (pre-existing).
+First gate run failed duplication (0.84% > 0.8%, new stores/traces
+clone — cleaner deduped by importing the traces helpers, PASS
+0.74%) and mutation (16 survived / 12 unchecked, all in new code —
+hardender killed all; root-mirror pins in `tests/` are load-bearing
+under mutmut). Architect PASS (deps 4/4 kept; private-helper debt
+flagged non-blocking). QA verdict: **PASS**, 0 loop-backs to coder.
+
+**Loops:** duplication 1 (cleaner, first pass); mutation 1
+(hardender apps-only pins → mirrored to root `tests/`); coder
+test-side fixes 3 (sentinel helper, save-regression value pin after
+load adoption, ruff literal). No cause reached the 2-loop cap.
+
+```
+goal: FIX slice issue #73 — GET /settings + DynamoSettingsStore + frontend load-on-login (Plan 62 §6 spec)
+acceptance: proposed ACC-087… (§6.6) verified by QA through public interfaces; frozen ACC-001…086 green (76 passed/20 skipped); features/ untouched — human freeze of ACC-087… still pending
+diff: apps/buyer-api (main/stores + test_settings_load.py + composition injections), apps/web (apiClient/SettingsPanel+tests), infra buyer stacks+tests, tests/test_buyer_hardening.py mirrors, this plan — PR on slice/settings-load, no merge, no deploy
+gates: check.sh exit 0 — PASS test/lint/complexity/deps/duplication/mutation (survived=0 unchecked=0); web 66/66+typecheck; infra 81/81
+loops: duplication 1 (cleaner), mutation 1 (hardender mirror), coder test-side 3; QA bounce 0
+pending: human/coordinator freeze ACC-087… into features/ (separate gate); coordinator deploys BuyerLambda + publishes web + deployed smoke (§3 of §3-variant-ii, incl. re-login persistence leg now meaningful on Dynamo)
+risks: Dynamo parity proven vs fake table, not live AWS; web load legs mock apiClient (mitigated by QA backend HTTP run); duplication margin 0.74% vs 0.8% ceiling — watch next slices; stores->traces private-helper import flagged by architect as debt (extract to neutral module when next touched)
+```

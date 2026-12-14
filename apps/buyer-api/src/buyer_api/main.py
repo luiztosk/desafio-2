@@ -1,7 +1,10 @@
 """Buyer chat front door (Plan 24 §2, sub-slice 4.4c-a).
 
-App factory + ``POST /chat`` + ``PUT /settings`` + ``POST /admin/invites``
-+ ``GET /admin/traces`` (admin-only turn traces, Plan 59).
+App factory + ``POST /chat`` + ``GET /settings`` + ``PUT /settings``
++ ``POST /admin/invites`` + ``GET /admin/traces`` (admin-only turn
+traces, Plan 59). Settings load on login reads via ``GET /settings``
+(Plan 62 §6); settings persistence is the injected ``SettingsStore``
+(in production the DynamoDB-backed store over ``user-settings``).
 The auth dependency is
 built inside the factory from the injected ``verify_fn`` (never the
 module-level dummy ``require_auth``); production default ``verify_fn=None``
@@ -46,6 +49,7 @@ from .invites import (
 )
 from .stores import (
     AccountSettings,
+    DynamoSettingsStore,
     InMemorySessionStore,
     InMemorySettingsStore,
     SessionRecord,
@@ -366,6 +370,40 @@ def _resolve_trace_store(
     return DynamoTraceStore(_task_ledger_table(env, dynamo_client))
 
 
+def _user_settings_table(env):
+    """Own ``user-settings`` Table via the lazy dynamo client factory.
+
+    The ledger client is never reused here: settings resolution passes
+    ``None`` so the factory builds the settings table under its own
+    ``DYNAMODB_USER_SETTINGS_TABLE`` name (Plan 62 §6.3).
+    """
+    table_name = env.get("DYNAMODB_USER_SETTINGS_TABLE") or "user-settings"
+    return _dynamo_client_for(env, None, table_name)
+
+
+def _resolve_settings_store(
+    settings_store=None, *, ledger=None, settings_table=None, environ=None
+):
+    """Resolve the settings store (Plan 62 §6.3 pinned precedence).
+
+    1. An injected store wins. 2. An injected ``settings_table`` yields
+    a ``DynamoSettingsStore`` over it. 3. An injected ledger (test
+    precedent) keeps settings in-memory. 4. The memory backend keeps
+    settings in-memory. 5. The dynamo backend yields a
+    ``DynamoSettingsStore`` over its **own** ``user-settings`` Table.
+    """
+    if settings_store is not None:
+        return settings_store
+    if settings_table is not None:
+        return DynamoSettingsStore(settings_table)
+    if ledger is not None:
+        return InMemorySettingsStore()
+    env, backend = _ledger_backend(environ)
+    if backend == "memory":
+        return InMemorySettingsStore()
+    return DynamoSettingsStore(_user_settings_table(env))
+
+
 def create_app(
     *,
     verify_fn: Callable[[str], dict[str, Any]] | None = None,
@@ -374,19 +412,22 @@ def create_app(
     ledger: Any = None,
     dynamo_client: Any = None,
     trace_store: TraceStore | None = None,
+    settings_table: Any = None,
     turn_runner: TurnRunner,
     remaining_credits: int = 1000,
     cognito_admin: CognitoAdmin | None = None,
 ) -> FastAPI:
     """Build the buyer chat app around injected seams (no implicit LLM)."""
-    resolved_settings: SettingsStore = (
-        settings_store if settings_store is not None else InMemorySettingsStore()
+    # Ledger resolves BEFORE settings (Plan 62 §6.3): unknown-backend
+    # ValueError and lazy-factory boom surface exactly as before.
+    resolved_ledger, resolved_table = _resolve_ledger_and_table(
+        ledger, dynamo_client=dynamo_client
+    )
+    resolved_settings: SettingsStore = _resolve_settings_store(
+        settings_store, ledger=ledger, settings_table=settings_table
     )
     resolved_sessions: SessionStore = (
         session_store if session_store is not None else InMemorySessionStore()
-    )
-    resolved_ledger, resolved_table = _resolve_ledger_and_table(
-        ledger, dynamo_client=dynamo_client
     )
     # Table already resolved above; the dynamo_client fallback in
     # _resolve_trace_store is unreachable from here.
@@ -459,6 +500,16 @@ def create_app(
                 }
             )
             return _chat_response(task_id, record.session_id, outcome)
+
+    @app.get("/settings")
+    def get_settings(
+        claims: dict[str, Any] = auth_dependency,
+    ) -> dict[str, Any]:
+        # Plan 62 §6.2: same auth dep + sub as PUT (401 before any store
+        # read); own-user only — the sub comes from validated claims,
+        # never from the request. Stored values, else D5 defaults.
+        sub = _require_sub(claims)
+        return _settings_payload(_settings_snapshot(resolved_settings, sub))
 
     @app.put("/settings")
     def put_settings(
