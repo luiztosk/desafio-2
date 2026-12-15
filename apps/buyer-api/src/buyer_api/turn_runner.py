@@ -1,8 +1,10 @@
 """Turn-runner seam for the buyer chat front door (Plan 24 §2.3/§2.4).
 
 ``TurnRunner`` is the injected gate seam: production composition supplies
-``StrandsTurnRunner`` (below, construction-conformance only), while tests
-inject a scripted or test-double runner. The backend (``main``) owns
+``StrandsTurnRunner`` (below), while tests inject a scripted or
+test-double runner; the runner itself is tested both through fake
+``agent_factory`` doubles and, since Plan 77 section 13, through a real
+``Agent`` driven by a scripted fake model. The backend (``main``) owns
 cap/identity — it sets the ledger cap and builds the invocation state
 before the runner runs — and the runner owns tool choice. Finalization
 releases every reservation the runner reports in ``unsettled``; reporting
@@ -21,7 +23,7 @@ from typing import Any, Literal, Protocol
 from shared_python.schemas import OrderCommit
 
 from .agent import build_agent
-from .stores import AccountSettings
+from .stores import AGENT_STATE_SYNC_KEYS, AccountSettings
 from .tools import PaidTools
 
 
@@ -121,12 +123,73 @@ def _commits_from_agent_state(agent_state: MutableMapping) -> list[OrderCommit]:
     return []
 
 
-class StrandsTurnRunner:
-    """Production strands runner — construction conformance only offline.
+_MISSING = object()
+_NO_SNAPSHOT = object()
 
-    Construction conformance only: gates exercise this runner solely
-    with a fake ``agent_factory``; they never call it with a real agent.
-    Live strands invocation-state injection is unverified offline
+
+def _state_snapshot(getter: Any) -> Any:
+    """Public no-arg snapshot for a real AgentState; fallback marker else."""
+    try:
+        snapshot = getter()
+    except Exception:  # noqa: BLE001  (sync-back never fails the turn)
+        return _NO_SNAPSHOT
+    return snapshot if isinstance(snapshot, dict) else _NO_SNAPSHOT
+
+
+def _apply_snapshot(target: MutableMapping, snapshot: dict) -> None:
+    for key in AGENT_STATE_SYNC_KEYS:
+        if key in snapshot:
+            target[key] = snapshot[key]
+        else:
+            target.pop(key, None)
+
+
+def _apply_per_key(target: MutableMapping, getter: Any) -> None:
+    for key in AGENT_STATE_SYNC_KEYS:
+        try:
+            value = getter(key, _MISSING)
+        except Exception:  # noqa: BLE001  (sync-back never fails the turn)
+            return
+        if value is _MISSING:
+            target.pop(key, None)
+        else:
+            target[key] = value
+
+
+def _sync_agent_state_back(agent_state: MutableMapping, agent: Any) -> None:
+    """Copy schema keys from the agent's internal state back, in place.
+
+    Strands deep-copies the dict handed to ``Agent(state=...)``, so tool
+    writes land in the agent's own state copy; without this step the
+    request dict stays pristine (Plan 77 section 13). Real AgentState
+    exposes presence only through the public no-arg ``get`` snapshot
+    (per-key ``get`` conflates missing with present-None and rejects a
+    sentinel); dict-like fakes fall back to a sentinel per-key read.
+    Agents with no state or no callable ``get`` (fake factories) are a
+    silent no-op. Non-schema keys are untouched on both sides.
+    """
+    state = getattr(agent, "state", None)
+    if state is None:
+        return
+    getter = getattr(state, "get", None)
+    if not callable(getter):
+        return
+    snapshot = _state_snapshot(getter)
+    if snapshot is _NO_SNAPSHOT:
+        _apply_per_key(agent_state, getter)
+    else:
+        _apply_snapshot(agent_state, snapshot)
+
+
+class StrandsTurnRunner:
+    """Production strands runner.
+
+    Offline, gates exercise this runner through fake ``agent_factory``
+    doubles (construction conformance) and, since Plan 77 section 13,
+    through a real ``Agent`` from the default ``build_agent`` driven by
+    a scripted fake model (``test_state_syncback.py``). Live strands
+    invocation-state injection with a real LLM is still unverified
+    offline
     (Plan 23 risk 5; Plan 24 §7 risk 1) — ``run`` mirrors the
     ``benchmarks/run.py`` call shape, but equivalence of live LLM
     behavior is not claimed. Composition is injected by the composition
@@ -186,6 +249,9 @@ class StrandsTurnRunner:
         agent = self._agent_factory(**kwargs)
         # benchmarks/run.py:90 — agent(message, invocation_state=...).
         result = agent(request.message, invocation_state=request.invocation_state)
+        # Sync back before building the outcome: tool writes landed in
+        # the agent's deep-copied state, so reads below must see them.
+        _sync_agent_state_back(request.agent_state, agent)
         # status/clarification/blocked/unsettled rely on the TurnOutcome
         # dataclass defaults ("completed"/None/fresh lists) — explicit
         # kwargs equal to the defaults were equivalent mutants.

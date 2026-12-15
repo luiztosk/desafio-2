@@ -904,3 +904,261 @@ remains prompt-only until that rerun evidences it (§12.11).
   hard guard until a live `chat_sequences.py` rerun evidences
   them; seq. 4 may now search instead of clarifying (watch live).
 
+## 13. Working spec — state sync-back: Strands `AgentState` deepcopy isolation (2026-12-15, branch `slice/state-syncback`)
+
+> **Status: WORKING SPEC — substance frozen by the principal under the
+> coordinator-relayed human authorization for this slice** (brief:
+> fix bounds, tests, gates, commit+push+PR, never merge — same relay
+> pattern as §10/§12). Coordinator-verified root cause (human goal,
+> treated as given). This §13 is the frozen-substance half:
+> acceptance ids SS-01…SS-12. Gherkin-shaped deltas live ONLY in this
+> section — `features/**` zero-diff, proposal-only in this section;
+> no delta is presented as already approved. English throughout.
+
+### 13.1 Root cause and live evidence
+
+- Strands 1.69 `AgentState` deep-copies the dict passed to
+  `Agent(state=...)` (`strands/types/json_dict.py`:
+  `self._data = copy.deepcopy(initial_state)`); public API is
+  `get`/`set`/`delete` only — no `to_dict`.
+- `StrandsTurnRunner.run` passes `request.agent_state` into
+  `build_agent` → `Agent(state=...)` (turn_runner.py:178,
+  agent.py:176-182), calls `agent(...)` (turn_runner.py:188), then
+  reads the still-pristine `request.agent_state` for commits
+  (turn_runner.py:192-194). Tool `state.set` writes land only in the
+  agent's internal copy.
+- Consequences (sync and worker paths alike): the §12.2 draft lock
+  is lost, the commit trio is never persisted (`outcome.commits`
+  always `[]` in production), and `save()` title promotion
+  (stores.py:308-312) never fires from a live draft.
+- Why A2 tests missed it: `test_turn_runner.py` fakes mutate
+  `request.agent_state` directly (e.g. :201-208); tool tests use a
+  fake `_State`/`SimpleNamespace` and read it back
+  (`tests/test_context_lock_hardening.py:57-65`). Neither exercises
+  the real deepcopy boundary.
+- Live evidence: seq. 7 session `agent_state` = trio defaults only;
+  title derived, never promoted (coordinator-verified).
+
+### 13.2 Design bounds (pinned semantics; coder chooses mechanics)
+
+- **Single-sourced schema list.** One module-level constant, defined
+  in exactly one place in production code (coder's choice of module,
+  e.g. `turn_runner.py` or `stores.py`), importable from tests. It
+  lists every key sync-back propagates — today exactly six:
+  trio `product_id`, `locked_store`, `coupon_code`
+  (`stores._TRIO_DEFAULTS`, stores.py:142) + draft
+  `draft_product_id`, `draft_store`, `draft_product_name`
+  (§12.2). No second literal copy of the list in production code.
+- **Sync-back rule, per schema key:** read via public
+  `AgentState.get` only (see verification duty below). Key
+  **present** in `agent.state` (including present-`None`) → set
+  `request.agent_state[key] = value`. Key **absent/deleted** in
+  `agent.state` → remove `key` from `request.agent_state` if present
+  (absent on both sides stays absent — no spurious `None` keys).
+  Non-schema keys in `request.agent_state` are untouched; non-schema
+  keys in `agent.state` are ignored.
+- **Clear semantics pinned:** `clear_product_lock` and
+  `commit_order`'s draft clearing write *present-`None`* via
+  `state.set` (tools.py:62-64, 92-95), so after sync-back those keys
+  are **present with `None`** in `request.agent_state`, not removed.
+  Removal happens only on true absence/deletion (SS-04). This
+  preserves ACC-011 (no commit; `.get` yields `None`) and the
+  `save()` title guard (never overwritten with `None`).
+- **In place, in order:** sync-back mutates the
+  `request.agent_state` *object* (never rebinds it — the worker
+  holds the same object, worker.py:343-351, and deep-copies it after
+  the run, worker.py:427), after `agent(...)` returns and **before**
+  `TurnOutcome`/`_commits_from_agent_state` construction
+  (turn_runner.py:192-195). Caller `save()` then persists synced
+  state with no `worker.py` change (zero-diff expected; any
+  `worker.py` change requires recorded evidence that in-place
+  runner mutation is insufficient).
+- **Public API only.** Sync-back reads exclusively through
+  `AgentState.get`. No `_data` (or any private attribute) access, no
+  `vars()`/`__dict__` scraping, no deepcopy of the state object.
+- **No-state no-op.** If `agent` carries no `state`, or `state` has
+  no callable `get` (existing fake-`agent_factory` tests), sync-back
+  skips silently and leaves `request.agent_state` exactly as the
+  (fake) call left it — construction-conformance tests stay green.
+- **Initial read unchanged.** `build_agent`'s
+  `_system_prompt_for(state)` (agent.py:49-56, 174) still reads the
+  pre-turn request dict: previous turn's persisted draft drives the
+  context line; sync-back must not move or alter that read.
+- **`get` verification duty — RESOLVED by principal probe
+  (strands-agents 1.69.0, installed):** `AgentState.get(key)` takes
+  exactly one argument (a sentinel default raises `TypeError`) and
+  returns `None` for BOTH a missing key and a present-`None` key —
+  per-key `get` alone cannot distinguish them. The public no-arg
+  `AgentState.get()` returns a deepcopy of the entire state dict
+  (documented "or entire data dict"; strands' own `Agent` serializes
+  state exactly this way), so presence-vs-absence IS publicly
+  observable without `_data`. Sync-back therefore reads presence and
+  values via public `get` (snapshot membership test for real
+  `AgentState`; dict-like fake states in existing tests may use a
+  sentinel-default per-key read — coder mechanics, but the real-
+  `AgentState` path must never conflate missing with `None`;
+  SS-03/SS-04). Propagation stays schema-bounded: only schema keys
+  are ever written into or removed from `request.agent_state`.
+
+### 13.3 Acceptance — SS-01…SS-12 (draft Gherkin deltas, §13 only)
+
+| id | Given / When / Then (one line) |
+|---|---|
+| SS-01 | Given a real Agent whose scripted model calls `product_catalog` detail successfully, When `StrandsTurnRunner.run` returns, Then the draft trio is the locked values in `request.agent_state`, the commit trio is untouched, and `outcome.commits == []`. |
+| SS-02 | Given a real Agent whose scripted model calls `commit_order`, When `run` returns, Then the trio equals the commit in `request.agent_state`, draft keys are present-`None`, and `outcome.commits == [OrderCommit(...)]` from the synced state. |
+| SS-03 | Given trio+draft populated, When the model calls `clear_product_lock`, Then all six schema keys are present-`None` in `request.agent_state`, `outcome.commits == []` (ACC-011 intact). |
+| SS-04 | Given a schema key deleted/absent in `agent.state` (real `AgentState`), When sync-back runs, Then the key is removed from `request.agent_state`; Given a present-`None` key, Then it is set to `None`, not removed. |
+| SS-05 | Given the single schema constant, Then it equals `set(stores._TRIO_DEFAULTS)` ∪ `{draft_product_id, draft_store, draft_product_name}` exactly (six keys today), and every key written by `commit_order`/`clear_product_lock`/`_clear_draft`/`_maybe_lock_draft` (grep/AST-enumerated in tools.py) is in it — a future writer key fails the pin until the constant is deliberately extended. |
+| SS-06 | Given the slice diff, Then sync-back reads only via `AgentState.get`: no `_data`/private-state access, no `vars()`/`__dict__` scrape anywhere in added code (grep pin over the diff). |
+| SS-07 | Given `agent(...)` returns, When the runner builds `TurnOutcome`, Then sync-back has already run, `request.agent_state` identity is preserved (in-place), and `worker.py` is zero-diff. |
+| SS-08 | Given a persisted draft from a previous turn, When `build_agent` builds the prompt, Then `_system_prompt_for` reads the pre-turn dict unchanged (context line present; no-draft prompt byte-identical to `SYSTEM_PROMPT`). |
+| SS-09 | Given a turn ending in a draft lock, When the caller saves (sync persist and worker `_apply_to_session`→`save()`), Then stored `agent_state` carries the synced draft keys and `save()` title promotion fires from `draft_product_name` (A2-13/A2-14 paths actually fed). |
+| SS-10 | Given SS-01…SS-03, Then their evidence is real-Agent runner tests (§13.4) — dict-mutating fakes alone never satisfy SS-01…SS-03. |
+| SS-11 | Given the full suite, Then ACC-001…066 and all existing suites stay green (incl. A2 pins and fake-factory `test_turn_runner.py`); `features/**` zero-diff. |
+| SS-12 | Given the slice diff, Then touches are only `apps/buyer-api/**`, `tests/**`, `docs/plans/77-chat-sequences.md`; no `features/**`, `infra/**`, `pyproject.toml`/`uv.lock`, seller-api, or new-dependency changes. |
+
+### 13.4 Real-Agent test layer (normative)
+
+- SS-01…SS-03 tests run at **runner level**: a **real** Strands
+  `Agent` (via the default `build_agent`, or a factory that calls
+  it) driven through `StrandsTurnRunner.run`, with real tool
+  dispatch (`commit_order` / `product_catalog` /
+  `clear_product_lock` receiving the genuine `tool_context`).
+  Precedent for construction: the `_FakeModel(Model)` in
+  `apps/buyer-api/tests/test_agent.py:571-657` — extend that idea
+  from construction to *execution*.
+- **Fake model, generically:** a scripted fake model acceptable to
+  strands 1.69 (e.g. a `Model` subclass whose `stream` yields a
+  scripted `toolUse` message block for the target tool, then a final
+  text/`end_turn` block after the tool result; or an equivalent
+  callable-model seam the coder/QA verify against the installed
+  1.69 API). No network, no real LLM, no KMS. For SS-01 the
+  `product_catalog` tool must be the real bound `PaidTools` wrapper
+  over a fake transport returning a detail-success body (precedent:
+  `_Transport` in `tests/test_context_lock_hardening.py:68-99`).
+- Assertions read **`request.agent_state` after `run` returns**
+  (and `outcome.commits` for SS-02) — never only `agent.state`, and
+  never a dict the test itself mutated mid-call.
+- SS-04 evidence must use a **real** `AgentState` (from a real
+  `Agent`, or the strands class directly if importable): delete a
+  schema key (public `delete` or test-only tool doing so), run
+  sync-back, assert removal; plus the present-`None` contrast.
+- **Forbidden as sole SS-01…SS-03 evidence:** `agent_factory`
+  fakes that mutate `request.agent_state` directly (the existing
+  `test_turn_runner.py` pattern) and tool tests reading a fake
+  state's `.data`. Those tests may remain for construction
+  conformance; they do not count toward SS-01…SS-03.
+- Per-key parametrization: SS-01/SS-02/SS-05 tests must fail if
+  *any one* of the six schema keys is dropped from the constant or
+  the loop (not only a whole-loop mutant).
+
+### 13.5 Mutation-sensitive branches (for the hardender)
+
+- Absent→set-`None` instead of remove; present-`None`→remove
+  instead of set (sentinel-conflation mutants, SS-03/SS-04).
+- Each single schema key omitted from the constant/loop (SS-05).
+- Sync-back placed after `TurnOutcome` construction (commits read
+  stale state → always `[]`, SS-02/SS-07).
+- `request.agent_state = <new dict>` rebinding instead of in-place
+  mutation (worker keeps the stale object, SS-07).
+- Sync-back raising when `agent.state`/`get` is absent (fake-factory
+  suites break, SS-11).
+- `_commits_from_agent_state` repointed at `agent.state` instead of
+  the synced request dict (passes naive real-Agent tests, breaks
+  the save/deepcopy contract, SS-07/SS-09).
+- `_TRIO_DEFAULTS`/draft-key pin drift (SS-05); `_data` access
+  slipping in (grep pin, SS-06 — QA-owned, not a mutation).
+
+### 13.6 Risks and open points
+
+- **Scripted-model feasibility** against the 1.69 stream protocol is
+  unproven in-repo (existing `_FakeModel` only constructs, never
+  emits `toolUse`). Coder/QA verify; if no offline fake-model seam
+  can drive a real `toolUse` dispatch, escalate before falling back
+  to fakes (SS-10 forbids fake-only evidence).
+- Schema values are `str | None` today; sync-back sets values as
+  read. A future mutable-valued key would alias agent/request state
+  — extending the schema (SS-05) must revisit copy semantics then.
+- No live runs in this slice (consistent with §10–§12): the
+  coordinator re-runs `benchmarks/chat_sequences.py` live
+  post-deploy; seq. 7 session state is the acceptance witness.
+
+### 13.7 Outcome (2026-12-15, branch `slice/state-syncback`, base main `7c8cfb8`)
+
+Gauntlet run specifier → coder → cleaner → architect → hardender →
+QA (author ≠ reviewer; downstream reviewers fed diff + raw gates +
+SS ids only). Loops: coder-step-cap ×1 (investigation complete,
+code on resume), mutation ×1 (4 survivors in `_state_snapshot`/
+`_apply_per_key` killed tests-only + 12 manual probes pinned),
+duplication ×1 (cleaner dedupe of an intra-file test clone; mirrors
+kept byte-identical except docstring), qa-step-cap ×1 (verdict
+complete before the cap). Architect: PASS (deps 4/4 KEPT, no new
+import edge). QA verdict: **PASS (SS-01…SS-12)** — independent
+own-probe with unseen values through a real `Agent` + scripted
+model (catalog detail lock `qa-prod-888`, commit `qa-prod-777`/
+`qa_store_x`/`QA10` with populated `outcome.commits`, clear →
+six present-`None`, per-key delete-vs-`None`, title promotion,
+byte-identical no-draft prompt); frozen suite `80 passed,
+29 skipped`.
+
+Root cause (coordinator-verified live + source, §13.1): Strands
+1.69 `AgentState` deep-copies the dict passed to `Agent(state=…)`;
+tool `state.set` writes landed in the internal copy while the
+runner read the pristine request dict — draft lock lost, commit
+trio never persisted (`commits` always `[]`), title promotion
+never fired. Live witness: seq. 7 session `agent_state` = trio
+defaults only, title derived.
+
+Implementation (touches only `apps/buyer-api/**`, `tests/**`, this
+§13; `features/**`, `worker.py`, `infra/**`, `pyproject.toml`
+zero-diff):
+
+- Schema single source: `AGENT_STATE_SYNC_KEYS` in `stores.py`
+  (adjacent to `_TRIO_DEFAULTS`, built from it plus the draft
+  trio — one production definition; SS-05 pin enumerates every
+  `tools.py` writer key by AST and fails on any future key).
+- Sync-back: `_sync_agent_state_back` in `turn_runner.py` runs
+  after `agent(...)` returns and before `TurnOutcome`
+  construction, mutating `request.agent_state` in place (worker
+  deepcopy/save flow picks it up unchanged). Verified against
+  strands-agents 1.69.0: per-key `AgentState.get(key)` is 1-arg
+  only and conflates missing with present-`None`, so presence is
+  read via the public no-arg `AgentState.get()` snapshot
+  (strands' own state-serialization seam); dict-like fakes fall
+  back to a sentinel-default per-key read; no-state/no-`get`
+  agents are a silent no-op. Present (incl. `None`) → set;
+  absent → remove; non-schema keys untouched. No `_data`/private
+  access anywhere (SS-06).
+- Real-Agent test layer (the layer A2 lacked):
+  `apps/buyer-api/tests/test_state_syncback.py` (88 tests) +
+  root mirror `tests/test_state_syncback_hardening.py` — real
+  `Agent` driven by a scripted fake `Model` emitting real
+  `toolUse`, real tool dispatch (`product_catalog` bound wrapper
+  over fake transport, `commit_order`, `clear_product_lock`),
+  assertions on `request.agent_state` after `run`. RED first:
+  33 failed / 6 passed against pre-fix code.
+
+Residuals recorded, not hidden: the dict-fake per-key fallback
+applies incrementally (a mid-loop getter exception leaves
+earlier keys applied — fake-path only; real `AgentState` goes
+through the atomic snapshot; pinned as implemented, P9);
+duplication margin is thin (0.77% vs 0.8% ceiling — thresholds
+locked, no renegotiation); mutable-valued future schema keys
+would alias state (§13.6).
+
+Gates (principal-run `./scripts/gates/check.sh`, **exit 0**):
+
+```
+PASS test       (3814 passed, 29 skipped)
+PASS lint
+PASS complexity (747 functions, 0 at/over CRAP 10)
+PASS deps       (4 contracts kept)
+PASS duplication (27 clones, 0.77%)
+PASS mutation   (survived=0, unchecked=0)
+```
+
+ACC-001…066 green. **No live runs in this slice** — the
+coordinator deploys BuyerLambda post-merge and verifies live:
+seq. 7 async two-turn flips, session `agent_state` shows the
+draft, title becomes the product name.
+
