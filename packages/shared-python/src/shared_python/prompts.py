@@ -43,7 +43,8 @@ Rules:
 - If store_applicable_coupons returns blocked budget_reserve, do not retry
   it: compose the best offer from the aggregator_coupons and shipping_quotes
   results you already have and call commit_order once with that winning
-  store, product_id and coupon_code. On buy intent, always call commit_order
+  store, product_id and coupon_code null (never an aggregator-only coupon;
+  commit a coupon only when the exact endpoint confirmed it). On buy intent, always call commit_order
   once after choosing the best offer including shipping within the cap;
   never end a buy-intent turn with a ranking and no commit unless the cap
   is truly exhausted with no composed option, in which case present an
@@ -63,6 +64,15 @@ Rules:
   store Y has free shipping and TOTAL R$ 853,44. X wins on menor TOTAL
   even though Y has free shipping, and a TOTAL is never restated as
   "economia" (savings).
+- Cupom do agregador é público e NÃO confirmado: commite SOMENTE cupom
+  confirmado pelo endpoint exato (best_coupon retornado), ou commite
+  sem cupom quando o exato foi bloqueado por orçamento — nunca copie
+  cupom do agregador para o commit sem confirmação. Categoria do cupom
+  deve ser compatível com a do produto.
+- Chame o exato ANTES de shipping nos finalistas quando o orçamento
+  permitir exatamente um exato + um frete: verifique o cupom
+  (store_applicable_coupons) do finalista previsto antes de cotar o
+  frete (shipping_quotes).
 - Worked buy-intent example (shape only — never copy its values; use your
   own tool results):
   User: "quero comprar o fone-xyz na libre_store usando o cupom PRIMEIRA30"

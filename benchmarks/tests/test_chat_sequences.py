@@ -1540,11 +1540,46 @@ def _seq11_assert_step_shape(step):
     assert step.contains == (re.escape("mara_stores"),)
     assert "fone-abc" in step.message and "01310-000" in step.message
     assert step.expected_trajectory == (
-        "aggregator_coupons",
         "store_applicable_coupons",
         "shipping_quotes",
         "commit_order",
     )
+    assert "aggregator_coupons" not in step.expected_trajectory
+
+
+def _seq11_trajectory_cost(step):
+    from buyer_api.hooks import TOOL_PRICES_USDC
+
+    paid = [tool for tool in step.expected_trajectory if tool in TOOL_PRICES_USDC]
+    return paid, sum(float(TOOL_PRICES_USDC[tool]) for tool in paid)
+
+
+def _seq11_assert_predicted_and_audio_gate(product, min_total_store):
+    # B-path (Plan 77 §20): free catalog prices predict the winner and
+    # the verified (exact-eligible) min-total agrees with it, so ONE
+    # exact call on the predicted winner confirms the commit.
+    prices = product["prices_by_store"]
+    assert min(prices, key=prices.get) == "mara_stores"
+    assert chat_sequences._predicted_winner_store(product) == "mara_stores"
+    assert chat_sequences._predicted_winner_store(product) == min_total_store
+
+
+def _seq11_assert_audio40_gate_rejected():
+    # AUDIO40 is audio-category: the seller exact filter rejects it for
+    # this electronics product, however attractive the public listing.
+    assert sim_data.COUPON_DB["AUDIO40"]["category"] == "audio"
+    assert not chat_sequences._coupon_gate_ok(
+        sim_data.COUPON_DB["AUDIO40"], "china_store", "electronics"
+    )
+
+
+def _seq11_assert_feasible_cost(step):
+    # Feasible at the default 0.05 cap: exact + shipping, no aggregator.
+    # Verified mara coupon is none (0% row): commit carries no coupon.
+    paid, cost = _seq11_trajectory_cost(step)
+    assert paid == ["store_applicable_coupons", "shipping_quotes"]
+    assert cost <= 0.05
+    assert cost == 0.05
 
 
 def test_seq11_recomputed_totals_commit_min_total_not_max_discount():
@@ -1564,13 +1599,19 @@ def test_seq11_recomputed_totals_commit_min_total_not_max_discount():
     ).steps[0]
     _seq11_assert_step_commit(step, min_total_store, max_discount_store)
     _seq11_assert_step_shape(step)
+    _seq11_assert_predicted_and_audio_gate(product, min_total_store)
+    _seq11_assert_audio40_gate_rejected()
+    _seq11_assert_feasible_cost(step)
 
 
 def test_ranking_trap_mara_below_threshold_pays_shipping():
-    # Mara 180 (<199) + 20.00 = 200.00; if shipping were free mara (180)
-    # would be min-total. China 185 + 10.35 = 195.35 is the real minimum.
+    # Predicted (min catalog price) china 185; mara 190 (<199) pays
+    # 20.00 shipping => 210.00. China 185 + 10.35 = 195.35 is both the
+    # min-price prediction and the verified min-total; libre 10% off
+    # (195.55) is the max-discount loser. Free mara shipping would make
+    # mara the min-total and break the prediction match.
     catalog = {"p-below": _trap_product({
-        "china_store": 185.0, "libre_store": 200.0, "mara_stores": 180.0,
+        "china_store": 185.0, "libre_store": 200.0, "mara_stores": 190.0,
     })}
     coupons = {"L10": _coupon("libre_store", 10.0)}
     assert chat_sequences._ranking_trap_case(catalog, coupons) == (
@@ -1649,6 +1690,32 @@ def test_ranking_trap_same_store_for_both_skipped():
         "china_store": 200.0, "libre_store": 200.0, "mara_stores": 250.0,
     })}
     coupons = {"L50": _coupon("libre_store", 50.0, min_total=0.0)}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) is None
+
+
+def test_ranking_trap_predicted_winner_mismatch_skipped():
+    # Extremes are unique (mara min-total 156.00 via verified 15%,
+    # libre max-discount 25% at 240.55), but the free catalog
+    # prediction is china (min price 150, total 160.35), not mara:
+    # one exact on the predicted winner cannot confirm mara, so the
+    # B-path derivation must skip this product.
+    catalog = {"p-pred": _trap_product({
+        "china_store": 150.0, "libre_store": 300.0, "mara_stores": 160.0,
+    })}
+    coupons = {
+        "L25": _coupon("libre_store", 25.0, min_total=0.0),
+        "M15": _coupon("mara_stores", 15.0, min_total=0.0),
+    }
+    assert chat_sequences._ranking_trap_case(catalog, coupons) is None
+
+
+def test_ranking_trap_tied_min_price_skipped():
+    # China and mara tie at the min catalog price (150): no unique
+    # prediction, even though china is the unique verified min-total.
+    catalog = {"p-tieprice": _trap_product({
+        "china_store": 150.0, "libre_store": 200.0, "mara_stores": 150.0,
+    })}
+    coupons = {"L10": _coupon("libre_store", 10.0)}
     assert chat_sequences._ranking_trap_case(catalog, coupons) is None
 
 
@@ -1916,10 +1983,11 @@ def test_unique_extremes_tied_max_pct_direct():
 
 
 def test_ranking_trap_mara_exactly_at_threshold_free_shipping():
-    # Mara 199.0 (>= 199 free) = 199.00 is the minimum; charging 20.00
-    # at the boundary would flip the minimum to china (200.35).
+    # Mara 199.0 is the min catalog price and (>= 199 free) = 199.00 is
+    # the verified min-total; charging 20.00 at the boundary would flip
+    # the min-total to china (215.35) and break the prediction match.
     catalog = {"p-199": _trap_product({
-        "china_store": 190.0, "libre_store": 300.0, "mara_stores": 199.0,
+        "china_store": 205.0, "libre_store": 300.0, "mara_stores": 199.0,
     })}
     coupons = {"L10": _coupon("libre_store", 10.0)}
     assert chat_sequences._ranking_trap_case(catalog, coupons) == (
@@ -1940,11 +2008,13 @@ def test_ranking_trap_price_equal_min_total_coupon_eligible():
 
 
 def test_ranking_trap_category_missing_coupon_eligible():
-    # Coupon without a "category" key at all: libre pct 10 makes libre
-    # the unique max-discount store (195.55) while china (195.35) is
-    # the unique min-total; excluding the coupon yields no trap.
+    # Coupon without a "category" key at all: libre pct 10 (195.55) is
+    # the unique max-discount store while china (195.35) is both the
+    # predicted min-price winner and the unique min-total; mara 190
+    # pays 20.00 below threshold (210.00). Excluding the coupon yields
+    # no trap.
     catalog = {"p-nocat": _trap_product({
-        "china_store": 185.0, "libre_store": 200.0, "mara_stores": 180.0,
+        "china_store": 185.0, "libre_store": 200.0, "mara_stores": 190.0,
     })}
     info = {
         "store": "libre_store",
@@ -1961,7 +2031,7 @@ def test_ranking_trap_first_sorted_product_wins():
     # derivation scans sorted product ids, so p-alpha must win.
     catalog = {
         "p-zeta": _trap_product({
-            "china_store": 185.0, "libre_store": 200.0, "mara_stores": 180.0,
+            "china_store": 185.0, "libre_store": 200.0, "mara_stores": 190.0,
         }),
         "p-alpha": _trap_product({
             "china_store": 255.0, "libre_store": 300.0, "mara_stores": 250.0,
@@ -1971,3 +2041,33 @@ def test_ranking_trap_first_sorted_product_wins():
     assert chat_sequences._ranking_trap_case(catalog, coupons) == (
         "p-alpha", "mara_stores", "libre_store",
     )
+
+
+def test_predicted_winner_unique_min_price_any_order():
+    assert chat_sequences._predicted_winner_store(
+        _trap_product({"b_store": 200.0, "a_store": 100.0, "c_store": 150.0})
+    ) == "a_store"
+    assert chat_sequences._predicted_winner_store(
+        _trap_product({"a_store": 100, "b_store": 200})
+    ) == "a_store"
+
+
+def test_predicted_winner_tied_min_price_is_none():
+    assert chat_sequences._predicted_winner_store(
+        _trap_product({"a_store": 100.0, "b_store": 100.0, "c_store": 200.0})
+    ) is None
+
+
+@pytest.mark.parametrize(
+    "product",
+    [None, "product", [], {}, {"prices_by_store": [("a", 1.0)]},
+     {"prices_by_store": {}}, {"prices_by_store": {"a_store": None}}],
+)
+def test_predicted_winner_malformed_product_is_none(product):
+    assert chat_sequences._predicted_winner_store(product) is None
+
+
+@pytest.mark.parametrize("bad_low", [True, False, "50.0", None])
+def test_predicted_winner_ignores_non_numeric_low_price(bad_low):
+    product = _trap_product({"a_store": bad_low, "b_store": 100.0})
+    assert chat_sequences._predicted_winner_store(product) == "b_store"
