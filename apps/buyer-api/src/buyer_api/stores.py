@@ -141,6 +141,15 @@ SESSION_LIST_MAX_SCAN_ITEMS = 10_000
 
 _TRIO_DEFAULTS = {"product_id": None, "locked_store": None, "coupon_code": None}
 
+# Single-sourced schema for runner sync-back (Plan 77 section 13): the
+# commit trio plus the draft-lock trio, nothing else.
+AGENT_STATE_SYNC_KEYS = (
+    *_TRIO_DEFAULTS,
+    "draft_product_id",
+    "draft_store",
+    "draft_product_name",
+)
+
 
 class SessionVersionConflict(Exception):
     """A save whose version is no longer current (incl. missing item)."""
