@@ -8,9 +8,12 @@ Rules:
   (paid applicable/shipping results and free catalog data) when presenting
   offers to the user. Rank offers by total (store price - discount + shipping),
   then lowest shipping, then highest discount.
-- Call catalog_product for product/price questions before claiming no catalog
-  access. Convert a spoken product name to a slug product_id (for example,
-  "fone xyz" -> product_id "fone-xyz"). If catalog_product returns a
+- Call product_catalog for product/price questions before claiming no catalog
+  access. When the user gives a natural product name or brand and no
+  product_id, search first with name and/or brand, then call product_catalog
+  again with the matching product_id for prices. Convert a spoken product
+  name to a slug product_id (for example, "fone xyz" -> product_id
+  "fone-xyz") only when no search result fits. If product_catalog returns a
   not-found or error result, relay not-found/error honestly to the user and
   never invent prices.
 - If offers tie exactly through discount, present ALL tied offers flagged as
@@ -25,4 +28,5 @@ Rules:
   The order system recomputes the final price from the commit; agent-reported
   prices are never trusted.
 - If the user asks for another product, call clear_product_lock first.
+- Always answer the user in Portuguese, never in English.
 """

@@ -397,12 +397,12 @@ def test_run_case_real_build_agent_all_constructs_offline(monkeypatch, stub_traj
     tools = constructed[0]["tools"]
     assert _agent_tool_names(tools) == [
         *FREE_TOOL_NAMES,
-        "catalog_product",
+        "product_catalog",
         *PAID_TOOL_NAMES,
     ]
     assert all(tool is not expected for tool, expected in zip(tools[4:], inventory))
     assert [t.tool_spec["name"] for t in tools[3:]] == [
-        "catalog_product",
+        "product_catalog",
         *PAID_TOOL_NAMES,
     ]
     assert not any(isinstance(tool, str) for tool in tools)
@@ -423,10 +423,10 @@ def _assert_singleton_agent_tools(constructed, inventory, paid_name):
     tools = constructed[0]["tools"]
     assert _agent_tool_names(tools) == [
         *FREE_TOOL_NAMES,
-        "catalog_product",
+        "product_catalog",
         paid_name,
     ]
-    assert tools[-2].tool_spec["name"] == "catalog_product"
+    assert tools[-2].tool_spec["name"] == "product_catalog"
     assert tools[-1] is not expected
     assert tools[-1].tool_spec["name"] == paid_name
     assert not any(isinstance(tool, str) for tool in tools)
@@ -473,7 +473,7 @@ def test_run_case_real_build_agent_public_only_trio_plus_catalog_default(
     # catalog tool is present even under public_only (CAT-12).
     assert _agent_tool_names(constructed[0]["tools"]) == [
         *FREE_TOOL_NAMES,
-        "catalog_product",
+        "product_catalog",
     ]
     assert result.spend_usdc == 0.0
     assert result.commits == [EXPECTED_COMMITS[CHINA_CASE_NAME]]

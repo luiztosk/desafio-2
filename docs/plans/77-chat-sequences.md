@@ -420,3 +420,94 @@ once E2E settings are also configured, per §8's second root cause).
 Live LLM behavior remains unproven offline by design (§9): even with
 the tool registered, the model may still deflect to CEP setup until
 the E2E user's settings are configured.
+
+## 11. Outcome record — A1: `product_catalog` rename + free fuzzy search + PT-only prompt law (2026-12-15, branch `slice/product-catalog-search`, base main `ffebd48`)
+
+Human spec (coordinator brief, frozen substance): (1a) rename the
+model tool `catalog_product` → `product_catalog`; (1b) add free fuzzy
+name/brand search to it, with a minimal free seller search endpoint;
+(3) PT-only prompt law as the LAST `SYSTEM_PROMPT` instruction.
+**CAT-19 is reversed by this slice** (supersedes §10's detail-only
+verdict). A2 seams noted, not implemented: context lock-on-read
+(seq. 7 T2 store carry-over still relies on model memory) and session
+naming. Gauntlet run specifier -> coder -> cleaner -> architect ->
+hardender -> QA (author != reviewer; reviewers fed diff + raw gates +
+ids only). **QA verdict: PASS** — independent probes (registry pin:
+`product_catalog` exactly once, `catalog_product` absent from
+registry/specs; seller TestClient matrix incl. accent fixture,
+bound 10, exact 422; buyer scripted-transport probes incl. detail
+precedence, whitelist count recompute, zero spend; PT last-line pin;
+rename-sweep allowlist; frozen suite run verbatim `155 passed,
+29 skipped` for `features/` + chat-sequences offline tests).
+Loops: coder-step-cap (resumed twice; verification gaps closed by
+principal gate runs), focused-test x1 (docstring substring assert
+whitespace-normalized; strands omits empty `required`, asserted via
+`.get("required", [])`), complexity x1 (cleaner helper extraction:
+cc 14->2, 10->7, 10->7), mutation x1 (262 no-tests mutants traced to
+the mutmut root-sandbox mapping — search had no root `tests/`
+mirror; fixed tests-only with `tests/test_catalog_search_hardening.py`
++ root buyer-mirror extensions), qa-step-cap x1 (resumed, batched
+probes). Unverifiable from repo evidence alone: CAT-02/16/20-23
+(definitions live in the coordinator brief, flagged for coordinator
+confirmation; every repo-verifiable CAT claim passed QA probes).
+
+Implementation (touches only `apps/seller-api/**`, `apps/buyer-api/**`,
+`packages/shared-python/src/shared_python/prompts.py`,
+`benchmarks/chat_sequences.py` + tests, `tests/**`, this §11;
+`features/**`, `infra/`, `packages/sim-data/**`, `benchmarks/run.py`,
+`pyproject.toml` zero-diff):
+
+- Rename: model wrapper/dict key/tool strings, prompt, blocked
+  `"tool"` payloads, registry/spec pins, benchmarks trajectory
+  declarations (seqs. 1/5/7 now declare `("product_catalog",)`,
+  still trajectory-expected-unobservable). Internal
+  `PaidTools.catalog_product` keeps its name (frozen
+  `features/steps/buyer_steps.py:3157` calls it; documented
+  allowlist residual with the seller `get_catalog_product` handler,
+  test fn names, and historical plan text).
+- Seller `GET /catalog/products/search?name=&brand=` (free,
+  registered before `/{product_id}`): NFKD + combining-mark strip +
+  casefold + whitespace-collapse substring, AND over name/brand
+  fields only, order `(normalized_name, product_id)`, bound 10 after
+  sort, lean `{product_id, name, brand, stores: sorted}` + `count`
+  (returned); both-absent/blank -> 422 `{"detail": "name or brand
+  is required"}`; no-match -> 200 empty. `CatalogSource` gains
+  `search_products` (SimData live-global; Dynamo paginated scan,
+  Decimal->float single site via factored `_product_record_from_item`).
+- Buyer `product_catalog(tool_context, product_id=None, name=None,
+  brand=None, store=None)`: product_id given -> detail (unchanged
+  semantics incl. 404 mapping, store filter, `store_not_found`);
+  else name/brand -> `PaidTools.search_products` over the transport
+  params slot (provided-only, verbatim), whitelist mapping
+  `{product_id, name, brand, stores}` with buyer-recomputed
+  `count`, error dicts verbatim; neither -> `{"error":
+  "validation_error", "field": "product_id"}` zero transport.
+  Branch-scoped validation order pinned (detail: product_id, store;
+  search: name, brand, store — store validated then ignored). Free:
+  absent from `TOOL_PRICES_USDC`, never `executor.execute`.
+- Prompt: CAT bullet now search-first ("search first with name
+  and/or brand, then call product_catalog again with the matching
+  product_id for prices"; slug conversion only when no search fits;
+  honest relay + never invent retained); last bullet exactly
+  `- Always answer the user in Portuguese, never in English.`
+  All CAT-18 substrings byte-intact except the tool-name sentence.
+- Progress: `PROGRESS_COPY` has no catalog entry (generic fallback,
+  unchanged); only example tool strings in progress tests renamed.
+
+Gates (principal-run `./scripts/gates/check.sh` on the final tree,
+**exit 0**):
+```
+PASS test       (3437 passed, 29 skipped)
+PASS lint
+PASS complexity (674 functions, 0 at/over CRAP 10)
+PASS deps       (4 contracts kept)
+PASS duplication (25 clones)
+PASS mutation   (survived=0, unchecked=0)
+```
+ACC-001..066 green. **No live runs in this slice** — the coordinator
+merges, deploys SellerLambda + BuyerLambda, and re-runs
+`benchmarks/chat_sequences.py` live within the spend cap (seqs.
+1/5/7 trajectories now declared; live LLM behavior unproven offline
+by design, §9 — the model may still deflect until E2E settings are
+configured, and seq. 4 "quero um fone" may now trigger a name search
+instead of clarifying: watch it in the live rerun).

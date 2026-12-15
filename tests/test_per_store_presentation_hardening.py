@@ -143,7 +143,7 @@ def test_catalog_product_timeout_is_honest_blocked():
 
     assert result == {
         "blocked": "timeout",
-        "tool": "catalog_product",
+        "tool": "product_catalog",
         "product_id": "fone-xyz",
     }
     assert "prices_by_store" not in result
@@ -254,9 +254,9 @@ def test_catalog_product_is_a_model_tool():
         "aggregator_coupons",
         "store_applicable_coupons",
         "shipping_quotes",
-        "catalog_product",
+        "product_catalog",
     }
-    assert tools["catalog_product"].tool_spec["name"] == "catalog_product"
+    assert tools["product_catalog"].tool_spec["name"] == "product_catalog"
 
 
 # ---------------------------------------------------------------------------
@@ -306,10 +306,18 @@ def test_prompt_commit_firewall_forbids_prices():
 def test_prompt_catalog_guidance_call_first_slug_and_honest_relay():
     text = _prompt_text()
     assert (
-        "Call catalog_product for product/price questions "
+        "Call product_catalog for product/price questions "
         "before claiming no catalog access." in text
     )
+    assert "search first with name and/or brand" in text
     assert "slug product_id" in text
     assert '"fone xyz" -> product_id "fone-xyz"' in text
     assert "relay not-found/error honestly" in text
     assert "never invent prices" in text
+
+
+def test_prompt_portuguese_only_is_last_line():
+    line = "- Always answer the user in Portuguese, never in English."
+    assert line in SYSTEM_PROMPT
+    non_empty = [entry for entry in SYSTEM_PROMPT.splitlines() if entry.strip()]
+    assert non_empty[-1] == line

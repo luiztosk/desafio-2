@@ -808,7 +808,7 @@ def test_real_sequences_derive_prices_and_coupons():
 @pytest.mark.parametrize(
     "seq_id,step_index,trajectory,tools,observable",
     [
-        ("price-lookup-fone-xyz-china-store", 0, (), (), False),
+        ("price-lookup-fone-xyz-china-store", 0, ("product_catalog",), ("product_catalog",), False),
         (
             "coupon-listing-control",
             0,
@@ -833,10 +833,10 @@ def test_real_sequences_derive_prices_and_coupons():
             None,
         ),
         ("ambiguous-fone", 0, (), None, None),
-        ("fictional-product", 0, (), None, None),
+        ("fictional-product", 0, ("product_catalog",), ("product_catalog",), False),
         ("greeting-sanity", 0, (), None, None),
-        ("two-turn-context", 0, (), None, None),
-        ("two-turn-context", 1, (), None, None),
+        ("two-turn-context", 0, ("product_catalog",), ("product_catalog",), False),
+        ("two-turn-context", 1, ("product_catalog",), ("product_catalog",), False),
     ],
 )
 def test_declared_trajectories_match_spec(
