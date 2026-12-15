@@ -659,6 +659,51 @@ order into Sheet is Radix-native.
   `session_id` absent, Plan 69 §1 — so this would also be a
   BE-1 field decision).
 
+### Freeze record — 2026-12-15 (human, via coordinator gate)
+
+Frozen 2026-12-15. The §B.5 ACC-115 amendment and the §C.2
+ACC-117…121 proposals are frozen as amended below: ACC-115 is
+rewritten in `features/011-shadcn-chat-surface.feature` to
+direct-open/widget-as-header semantics, and ACC-117…121 are
+appended there in the same freeze act. Verbatim frozen labels:
+
+- **D1 — 57/43.** Split ratio `4fr 3fr`: chat 57% / traces 43%
+  of the main pane (traces = 0.75 × chat width).
+- **D2 — traces-leaves-sheet.** The `Traces` section leaves the
+  Sheet; traces live only in the split view (no mirror section).
+- **D3 — AMENDED.** Grouped per-turn chip green/yellow by type
+  showing per-tool spend AND turn total = sum of the done paid
+  per-tool spends; turn-head label `Gasto do turno: X USDC`
+  (no rounding; no `Teto:` line, no cross-turn total). This
+  amendment supersedes the §B.3 per-chip-only display.
+- **D4 — bounds.** `MAX_TOOL_CALLS = 64` entries per turn,
+  per-call `result` ≤ 500 chars, serialized `params` ≤ 250
+  chars, `TRACE_TOOL_CALLS_MAX_CHARS = 60_000` tail truncation;
+  own-traces limit stays **20**.
+- **D5 — AMENDED.** Sole `Sair` HIGH under widget header, NOT
+  sheet bottom — user must not miss it: exactly one `Sair`
+  control, directly under the widget identity header at the
+  top of the panel. This amendment supersedes the §B.4 /
+  §C.3 sheet-bottom placement.
+- **D6 — stacked mobile.** At ≤767px the open split stacks
+  vertically (chat pane first at 45dvh above the traces pane,
+  both visible and independently scrollable).
+- **D7 — unloaded copy.** `Mensagem não carregada nesta
+  conversa.` when the trace turn is not in the loaded
+  conversation; no cross-session fetch in this slice.
+- **D8 — admin inherits tool_calls.** Bounded params+result
+  (§A.1.1 allowlist, `customer_profile` dropped whole,
+  `get_checkout_context` result `null`) including
+  `postal_code` + search `name`/`brand`; `GET /admin/traces`
+  carries the same per-record `tool_calls` as the own-scope
+  read.
+
+Effect: the human freeze gate for BE-1/FE-1/FE-2 (§A.5) is
+satisfied, subject to the §A.5 sequencing (BE-1 after the
+state-syncback slice merges its shared `turn_runner`/`worker`/
+`progress` seams). ACC-001…114 + ACC-116 remain zero-delta
+(§C.1).
+
 ## E. Slide-ready lines (pt-BR — presentation exception, do not translate)
 
 Slide caption (deck use in a later presentation slice;
