@@ -14,7 +14,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import TracePanel from "./TracePanel";
+import TracePanel, { useTracesState } from "./TracePanel";
 import type { AdminTracesResponse, TraceRecordView } from "../types";
 
 vi.mock("../apiClient", async (importOriginal) => {
@@ -66,6 +66,22 @@ beforeEach(() => {
   loadOwnTracesMock.mockResolvedValue(SAMPLE_RESPONSE);
 });
 
+// Plan 78 P2-3: the hook owns fetched traces above the Sheet; this
+// harness composes hook + presentational panel exactly as
+// AccountSheet does. All assertions below are unchanged.
+function TraceHarness(props: {
+  token: string;
+  resolveToken?: () => Promise<string>;
+  onError: (error: ApiError) => void;
+}) {
+  const state = useTracesState({
+    token: props.token,
+    resolveToken: props.resolveToken,
+    onError: props.onError,
+  });
+  return <TracePanel state={state} />;
+}
+
 function renderPanel(
   overrides: Partial<{
     token: string;
@@ -74,7 +90,7 @@ function renderPanel(
 ) {
   const onError = vi.fn();
   const utils = render(
-    <TracePanel token="held-token" onError={onError} {...overrides} />,
+    <TraceHarness token="held-token" onError={onError} {...overrides} />,
   );
   return { ...utils, onError };
 }
@@ -107,6 +123,25 @@ describe("TracePanel mount auto-load (Plan 69 §D-F)", () => {
       expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
     });
     expect(refreshButton().disabled).toBe(false);
+  });
+
+  it("does not refetch when re-rendered with a new token/resolveToken (mount-only dep)", async () => {
+    const { rerender, onError } = renderPanel();
+    await screen.findByText("task-1");
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+
+    // The lifted hook survives Sheet-driven re-renders in AccountSheet;
+    // identity changes in its args must not retrigger the auto-load.
+    rerender(
+      <TraceHarness
+        token="other-token"
+        resolveToken={vi.fn().mockResolvedValue("fresh-token")}
+        onError={onError}
+      />,
+    );
+    await act(async () => {});
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("task-1")).toBeTruthy();
   });
 });
 

@@ -14,6 +14,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -51,6 +52,7 @@ vi.mock("./lib/auth", () => ({
 installMessageScrollerTestStubs();
 
 import App from "./App";
+import { signOutUser } from "./lib/auth";
 import {
   ApiError,
   createChatTask,
@@ -67,6 +69,7 @@ const loadSessionMock = vi.mocked(loadSession);
 const loadOwnTracesMock = vi.mocked(loadOwnTraces);
 const createChatTaskMock = vi.mocked(createChatTask);
 const getChatTaskMock = vi.mocked(getChatTask);
+const signOutUserMock = vi.mocked(signOutUser);
 
 const ECHO: SettingsPayload = {
   postal_code: null,
@@ -103,6 +106,7 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  signOutUserMock.mockResolvedValue(undefined);
   loadSettingsMock.mockResolvedValue(ECHO);
   loadSessionsMock.mockResolvedValue({ sessions: [], count: 0, limit: 100 });
   loadSessionMock.mockResolvedValue(EMPTY_DETAIL);
@@ -152,6 +156,30 @@ async function enterDevToken(token: string) {
   await submitDevToken(token);
 }
 
+// Plan 78 P2-3 (ACC-115): the avatar menu is the only way into the Sheet.
+// jsdom-verified driving: ArrowDown opens the Radix menu (pointerdown is
+// unreliable under jsdom — see ui-primitives probe), a plain click on the
+// menuitem selects it, and Escape on the dialog closes the Sheet.
+async function openAvatarMenu(): Promise<HTMLElement> {
+  const trigger = screen.getByRole("button", { name: /Sessão ativa|@/ });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  return trigger;
+}
+
+async function openSectionViaMenu(itemName: string): Promise<HTMLElement> {
+  await openAvatarMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: itemName }));
+  return screen.findByRole("dialog");
+}
+
+async function closeSheetWithEscape() {
+  fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+}
+
 describe("App traces panel visibility (Plan 69 §D-F)", () => {
   it.each([
     ["admins claims", makeToken({ sub: "admin-sub", "cognito:groups": ["Admins"] })],
@@ -160,12 +188,11 @@ describe("App traces panel visibility (Plan 69 §D-F)", () => {
     ["opaque token", "opaque-dev-token-value"],
   ])("shows the collapsed Traces toggle for %s", async (_label, token) => {
     await enterDevToken(token);
-    // Plan 71 §D2: the side panel starts hidden behind the user
-    // widget, so role queries need hidden:true.
-    const toggle = await screen.findByRole("button", {
-      name: "Traces",
-      hidden: true,
-    });
+    // Plan 78 P2-3: Sheet content unmounts while closed, so the toggle
+    // is reached through the avatar menu (preserved Plan 69 law: Traces
+    // shows for EVERY authenticated user, admin and non-admin alike).
+    await openSectionViaMenu("Traces");
+    const toggle = await screen.findByRole("button", { name: "Traces" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.getAttribute("aria-controls")).toBe("panel-traces-body");
     expect(document.getElementById("panel-traces-body")).not.toBeNull();
@@ -314,10 +341,10 @@ describe("App session restore (Plan 69 §D-E)", () => {
       await screen.findByRole("button", { name: /conversa da conta A/ }),
     ).toBeTruthy();
 
-    // Plan 71 §D2: AccountPanel renders inline in the side panel
-    // (no "Conta" collapsible); open it via the user widget toggle.
-    fireEvent.click(document.getElementById("user-widget-toggle") as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Sair" }));
+    // Plan 78 P2-3: sign-out lives in the avatar menu (sole Sair);
+    // open the menu and pick it.
+    await openAvatarMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Sair" }));
     await screen.findByLabelText("Token de desenvolvimento (somente local)");
 
     loadSessionsMock.mockResolvedValue({
@@ -364,43 +391,261 @@ describe("App session restore (Plan 69 §D-E)", () => {
   });
 });
 
-// Plan 71 §D2/§D6: the sole Sair button lives inside #side-panel
-// (mounted while hidden, never duplicated), no Conta collapsible panel
-// remains, and the header widget toggles the panel open/closed.
-describe("App side panel and sign-out placement (Plan 71 §D2)", () => {
-  it("renders the single Sair inside #side-panel and toggles visibility", async () => {
-    await enterDevToken(
-      makeToken({ sub: "user-sub", email: "root@example.com" }),
-    );
-
-    const panel = document.getElementById("side-panel");
-    expect(panel).not.toBeNull();
-    // Default closed, but children stay mounted (hidden only).
-    expect(panel?.hasAttribute("hidden")).toBe(true);
-
-    const sairButtons = screen.getAllByRole("button", {
-      name: "Sair",
-      hidden: true,
+// Plan 78 P2-3 (§5.2 pin-breaks executed): the Plan 71 §D2 pins —
+// sole Sair mounted inside #side-panel, aria-controls="side-panel"
+// toggle sequence — retire to Radix trigger/menu semantics + the
+// Sheet sequence. Sole-sign-out law relocated, never duplicated:
+// 0 "Sair" in the DOM while menu+sheet are closed, exactly one
+// menuitem while the menu is open. AccountPanel assertions (email /
+// badge / sign-out handler) migrated here (label + menu item).
+describe("App avatar menu + Sheet (Plan 78 P2-3, ACC-115)", () => {
+  const ADMIN_TOKEN = () =>
+    makeToken({
+      sub: "admin-sub",
+      email: "root@example.com",
+      "cognito:groups": ["Admins"],
     });
-    expect(sairButtons).toHaveLength(1);
-    expect(panel?.contains(sairButtons[0])).toBe(true);
-    expect(document.querySelector('[aria-label="Conta"]')).toBeNull();
 
-    const toggle = document.getElementById("user-widget-toggle");
-    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle?.getAttribute("aria-controls")).toBe("side-panel");
+  it("holds the sole Sair in the avatar menu only and signs out once", async () => {
+    await enterDevToken(ADMIN_TOKEN());
 
-    fireEvent.click(toggle as HTMLElement);
-    expect(panel?.hasAttribute("hidden")).toBe(false);
-    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    // Closed: no Sair anywhere in the DOM, no inline panel residue.
+    expect(screen.queryByText("Sair")).toBeNull();
+    expect(document.getElementById("side-panel")).toBeNull();
+    const trigger = screen.getByRole("button", { name: /root@example\.com/ });
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
-    fireEvent.click(screen.getByRole("button", { name: "Fechar painel" }));
-    expect(panel?.hasAttribute("hidden")).toBe(true);
-    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-    // Still mounted after closing again (no conditional unmount).
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByRole("menu");
+    // Migrated AccountPanel pins: identity line + admin badge in label.
+    expect(within(menu).getByText("root@example.com")).toBeTruthy();
+    expect(within(menu).getByText("Administrador")).toBeTruthy();
+    expect(screen.getAllByText("Sair")).toHaveLength(1);
+    const sairItem = within(menu).getByRole("menuitem", { name: "Sair" });
+
+    // Escape closes the menu; Sair leaves the DOM with it.
+    fireEvent.keyDown(document.activeElement as HTMLElement, {
+      key: "Escape",
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Sair")).toBeNull();
+
+    await openAvatarMenu();
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Sair" }),
+    );
+    expect(sairItem).toBeTruthy();
+    await screen.findByLabelText("Token de desenvolvimento (somente local)");
+    expect(signOutUserMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the Sessão ativa fallback, no badge, and no invite item for claimless non-admins", async () => {
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+    await openAvatarMenu();
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByText("Sessão ativa")).toBeTruthy();
+    expect(screen.queryByText("Administrador")).toBeNull();
+    // Invites stay admin-only (Traces does not — see visibility suite).
     expect(
-      screen.getAllByRole("button", { name: "Sair", hidden: true }),
-    ).toHaveLength(1);
+      screen.queryByRole("menuitem", { name: "Convidar usuário" }),
+    ).toBeNull();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Configurações" }),
+    ).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Traces" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Sair" })).toBeTruthy();
+  });
+
+  it("ACC-115: unsaved settings draft survives Sheet close/reopen without refetch", async () => {
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+
+    const dialog = await openSectionViaMenu("Configurações");
+    // Overlay presentation: modal dialog (role=dialog) over the vendored
+    // sheet overlay, carrying the "Painel" title. (jsdom Radix does not
+    // surface aria-modal; the overlay slot is the honest DOM pin.)
+    expect(document.querySelector('[data-slot="sheet-overlay"]')).not.toBeNull();
+    expect(within(dialog).getByText("Painel")).toBeTruthy();
+    // Non-admin: no invite section exists in the Sheet.
+    expect(document.getElementById("panel-invites-toggle")).toBeNull();
+
+    const settingsToggle = document.getElementById(
+      "panel-settings-toggle",
+    ) as HTMLElement;
+    // Focus-after-open (rAF): lands on the section toggle, not the
+    // Dialog's own autofocus target.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(settingsToggle);
+    });
+
+    fireEvent.click(settingsToggle);
+    expect(settingsToggle.getAttribute("aria-expanded")).toBe("true");
+    const spend = screen.getByLabelText(
+      "Gasto por tarefa (USDC)",
+    ) as HTMLInputElement;
+    await waitFor(() => {
+      expect(spend.disabled).toBe(false);
+    });
+    fireEvent.change(spend, { target: { value: "9.99" } });
+    const loadsBefore = loadSettingsMock.mock.calls.length;
+
+    await closeSheetWithEscape();
+
+    const reopened = await openSectionViaMenu("Configurações");
+    expect(reopened).toBeTruthy();
+    const toggleAfter = document.getElementById(
+      "panel-settings-toggle",
+    ) as HTMLElement;
+    // Accepted cosmetic delta (§7.1): CollapsiblePanel section state
+    // resets across Sheet close — but the lifted draft value survives.
+    expect(toggleAfter.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggleAfter);
+    const spendAfter = screen.getByLabelText(
+      "Gasto por tarefa (USDC)",
+    ) as HTMLInputElement;
+    expect(spendAfter.value).toBe("9.99");
+    expect(loadSettingsMock.mock.calls.length).toBe(loadsBefore);
+  });
+
+  it("ACC-115: Traces menuitem lands focus on the traces toggle (mapping pin)", async () => {
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+    const dialog = await openSectionViaMenu("Traces");
+    // Selecting a menuitem also closes the controlled menu.
+    expect(screen.queryByRole("menu")).toBeNull();
+    // SheetDescription wires the dialog's accessible description.
+    const describedBy = dialog.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(
+      document.getElementById(describedBy ?? "")?.textContent,
+    ).toBe("Painel do usuário");
+    const tracesToggle = document.getElementById(
+      "panel-traces-toggle",
+    ) as HTMLElement;
+    await waitFor(() => {
+      expect(document.activeElement).toBe(tracesToggle);
+    });
+  });
+
+  it("ACC-115: Convidar menuitem lands focus on the invites toggle (admin mapping pin)", async () => {
+    await enterDevToken(ADMIN_TOKEN());
+    await openSectionViaMenu("Convidar usuário");
+    expect(screen.queryByRole("menu")).toBeNull();
+    const invitesToggle = document.getElementById(
+      "panel-invites-toggle",
+    ) as HTMLElement;
+    await waitFor(() => {
+      expect(document.activeElement).toBe(invitesToggle);
+    });
+  });
+
+  it("ACC-115: menuitem picked while the Sheet is already open refocuses its toggle", async () => {
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+    // Retain the trigger node: while the modal Sheet is open Radix
+    // marks the background aria-hidden, so role queries no longer
+    // surface it (fireEvent on the retained node still drives it).
+    const trigger = screen.getByRole("button", { name: /Sessão ativa|@/ });
+    await openSectionViaMenu("Configurações");
+    const settingsToggle = document.getElementById(
+      "panel-settings-toggle",
+    ) as HTMLElement;
+    await waitFor(() => {
+      expect(document.activeElement).toBe(settingsToggle);
+    });
+
+    // Sheet already open (sheetOpen=true branch): picking Traces from
+    // the avatar menu must move focus to the traces toggle without
+    // closing/reopening the Sheet.
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Traces" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    const tracesToggle = document.getElementById(
+      "panel-traces-toggle",
+    ) as HTMLElement;
+    await waitFor(() => {
+      expect(document.activeElement).toBe(tracesToggle);
+    });
+  });
+
+  it("ACC-115: invite draft survives Sheet close/reopen (admin)", async () => {
+    await enterDevToken(ADMIN_TOKEN());
+
+    await openSectionViaMenu("Convidar usuário");
+    fireEvent.click(
+      document.getElementById("panel-invites-toggle") as HTMLElement,
+    );
+    const emailInput = screen.getByLabelText("E-mail") as HTMLInputElement;
+    fireEvent.change(emailInput, {
+      target: { value: "convidado@example.com" },
+    });
+    const adminCheckbox = screen.getByLabelText(
+      "Tornar administrador",
+    ) as HTMLInputElement;
+    fireEvent.click(adminCheckbox);
+    expect(adminCheckbox.checked).toBe(true);
+
+    // Close via the vendored Sheet close control (sr-only "Close").
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    await openSectionViaMenu("Convidar usuário");
+    fireEvent.click(
+      document.getElementById("panel-invites-toggle") as HTMLElement,
+    );
+    expect(
+      (screen.getByLabelText("E-mail") as HTMLInputElement).value,
+    ).toBe("convidado@example.com");
+    expect(
+      (screen.getByLabelText("Tornar administrador") as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+  });
+
+  it("ACC-115: traces persist across Sheet close/reopen without refetch", async () => {
+    loadOwnTracesMock.mockResolvedValue({
+      traces: [
+        {
+          task_id: "task-trace-1",
+          user_id: "user-sub",
+          created_at: "2026-12-13T10:00:00+00:00",
+          status: "completed",
+          cap_usdc: 0.05,
+          spend_total_usdc: 0.01,
+          commits: [],
+          blocked: [],
+        },
+      ],
+      count: 1,
+      limit: 20,
+      user_id: "user-sub",
+    });
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+    // Fetch-on-login once: the lifted hook auto-loads at mount, before
+    // the Sheet is ever opened.
+    await waitFor(() => {
+      expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    });
+
+    await openSectionViaMenu("Traces");
+    fireEvent.click(
+      document.getElementById("panel-traces-toggle") as HTMLElement,
+    );
+    expect(await screen.findByText("task-trace-1")).toBeTruthy();
+
+    await closeSheetWithEscape();
+
+    await openSectionViaMenu("Traces");
+    fireEvent.click(
+      document.getElementById("panel-traces-toggle") as HTMLElement,
+    );
+    expect(await screen.findByText("task-trace-1")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -4,12 +4,17 @@
 // A fresh non-empty resolveToken() result wins (Plan 64 §D1 pattern);
 // on rejection/empty the held token prop is used. Rows render verbatim;
 // the per-row user_id is deliberately not rendered.
+//
+// Plan 78 P2-3 (ACC-115, state-persistence law §7.1): fetched traces
+// live in useTracesState, owned ABOVE the Sheet by AccountSheet, so
+// closing/reopening the Sheet never refetches. TracePanel itself is a
+// controlled presentational component.
 
 import { useEffect, useRef, useState } from "react";
 import { ApiError, loadOwnTraces } from "../apiClient";
 import type { TraceRecordView } from "../types";
 
-interface TracePanelProps {
+interface UseTracesStateArgs {
   token: string;
   resolveToken?: () => Promise<string>;
   onError: (error: ApiError) => void;
@@ -55,7 +60,7 @@ function TraceRow({ trace }: { trace: TraceRecordView }) {
   );
 }
 
-export default function TracePanel({ token, resolveToken, onError }: TracePanelProps) {
+export function useTracesState({ token, resolveToken, onError }: UseTracesStateArgs) {
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [traces, setTraces] = useState<TraceRecordView[] | null>(null);
@@ -113,6 +118,18 @@ export default function TracePanel({ token, resolveToken, onError }: TracePanelP
     // Mount-only auto-load (Plan 69 §D-F); refresh is manual.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  return { submitting, traces, panelError, loadTraces };
+}
+
+type TracePanelState = ReturnType<typeof useTracesState>;
+
+interface TracePanelProps {
+  state: TracePanelState;
+}
+
+export default function TracePanel({ state }: TracePanelProps) {
+  const { submitting, traces, panelError, loadTraces } = state;
 
   return (
     <div>

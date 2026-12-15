@@ -9,6 +9,7 @@
 // saving, and a 401 routes through onError (session expired).
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -16,7 +17,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import SettingsPanel from "./SettingsPanel";
+import SettingsPanel, { useSettingsState } from "./SettingsPanel";
 import type { SettingsPayload } from "../types";
 
 vi.mock("../apiClient", async (importOriginal) => {
@@ -49,10 +50,28 @@ beforeEach(() => {
   loadSettingsMock.mockResolvedValue(ECHO);
 });
 
+// Plan 78 P2-3: the hook owns the state above the Sheet; this harness
+// composes hook + presentational panel exactly as AccountSheet does.
+// All behavioral assertions below are unchanged from the pre-lift suite.
+function SettingsHarness(props: {
+  token: string;
+  resolveToken?: () => Promise<string>;
+  resetEpoch: number;
+  onError: (error: ApiError) => void;
+}) {
+  const state = useSettingsState({
+    token: props.token,
+    resolveToken: props.resolveToken,
+    resetEpoch: props.resetEpoch,
+    onError: props.onError,
+  });
+  return <SettingsPanel state={state} />;
+}
+
 function renderSettings() {
   const onError = vi.fn();
   const utils = render(
-    <SettingsPanel token="test-token" resetEpoch={0} onError={onError} />,
+    <SettingsHarness token="test-token" resetEpoch={0} onError={onError} />,
   );
   return { ...utils, onError };
 }
@@ -244,5 +263,248 @@ describe("SettingsPanel load-on-login (Plan 62 §6.5)", () => {
     expect(error.status).toBe(401);
     expect(saveButton().disabled).toBe(true);
     expect(saveSettingsMock).not.toHaveBeenCalled();
+  });
+});
+
+// --- Plan 78 P2-3 extraction pins: presentational wiring through the
+// lifted hook state (dirty setters, clears, adoptEcho resets), the
+// [resetEpoch]-only load dep, and the saving/loadState derivations. ---
+
+describe("SettingsPanel lifted-state wiring (Plan 78 P2-3)", () => {
+  it("clearing CEP then typing a new one sends the typed value, not null", async () => {
+    loadSettingsMock.mockResolvedValue(STORED);
+    renderSettings();
+    await awaitLoaded();
+
+    fireEvent.click(screen.getByRole("button", { name: "Limpar CEP" }));
+    expect(
+      screen.getByLabelText("CEP"),
+    ).toHaveProperty("value", "");
+    expect(screen.getByText("Será removido ao salvar.")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("CEP"), {
+      target: { value: "20040002" },
+    });
+    // Typing cancels the cleared flag: help disappears.
+    expect(screen.queryByText("Será removido ao salvar.")).toBeNull();
+
+    fireEvent.click(saveButton());
+    expect(await screen.findByText("Configurações salvas")).toBeTruthy();
+    expect(saveSettingsMock).toHaveBeenCalledWith("test-token", {
+      postal_code: "20040002",
+    });
+  });
+
+  it("editing the shipping method sends only the shipping patch (clear-then-select cancels the clear)", async () => {
+    loadSettingsMock.mockResolvedValue(STORED);
+    renderSettings();
+    await awaitLoaded();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Limpar forma de entrega" }),
+    );
+    expect(screen.getByLabelText("Forma de entrega")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.getByText("Será removido ao salvar.")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Forma de entrega"), {
+      target: { value: "pickup" },
+    });
+    // Selecting a method cancels the cleared flag: help disappears
+    // and the patch carries the typed value, not null.
+    expect(screen.queryByText("Será removido ao salvar.")).toBeNull();
+
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByText("Configurações salvas")).toBeTruthy();
+    expect(saveSettingsMock).toHaveBeenCalledTimes(1);
+    expect(saveSettingsMock).toHaveBeenCalledWith("test-token", {
+      shipping_method: "pickup",
+    });
+  });
+
+  it("adoptEcho resets every dirty/cleared flag: an immediate re-save is a no-op", async () => {
+    loadSettingsMock.mockResolvedValue(STORED);
+    renderSettings();
+    await awaitLoaded();
+
+    // Dirty all four fields (clears dirty postal+shipping as null).
+    fireEvent.change(screen.getByLabelText("Gasto por tarefa (USDC)"), {
+      target: { value: "1.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Limpar CEP" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Limpar forma de entrega" }),
+    );
+    fireEvent.click(checkbox("ChinaStore"));
+    expect(screen.getAllByText("Será removido ao salvar.")).toHaveLength(2);
+
+    fireEvent.click(saveButton());
+    expect(await screen.findByText("Configurações salvas")).toBeTruthy();
+    expect(saveSettingsMock).toHaveBeenCalledWith("test-token", {
+      per_turn_spending_usdc: 1,
+      postal_code: null,
+      shipping_method: null,
+      customer_profile: {
+        first_purchase: ["libre_store", "mara_stores", "china_store"],
+      },
+    });
+    // Cleared flags reset by the adopted echo.
+    expect(screen.queryByText("Será removido ao salvar.")).toBeNull();
+
+    // Any dirty flag the echo failed to reset would re-send a patch.
+    fireEvent.click(saveButton());
+    expect(
+      await screen.findByText("Nenhuma alteração para salvar."),
+    ).toBeTruthy();
+    expect(saveSettingsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("every edit path clears the saved message", async () => {
+    renderSettings();
+    await awaitLoaded();
+
+    const saveAndShowMessage = async () => {
+      fireEvent.click(saveButton());
+      expect(await screen.findByText("Configurações salvas")).toBeTruthy();
+    };
+    const expectMessageCleared = () => {
+      expect(screen.queryByText("Configurações salvas")).toBeNull();
+    };
+
+    fireEvent.change(screen.getByLabelText("Gasto por tarefa (USDC)"), {
+      target: { value: "0.75" },
+    });
+    await saveAndShowMessage();
+
+    fireEvent.change(screen.getByLabelText("CEP"), {
+      target: { value: "20040002" },
+    });
+    expectMessageCleared();
+    await saveAndShowMessage();
+
+    fireEvent.change(screen.getByLabelText("Forma de entrega"), {
+      target: { value: "express" },
+    });
+    expectMessageCleared();
+    await saveAndShowMessage();
+
+    fireEvent.change(screen.getByLabelText("Gasto por tarefa (USDC)"), {
+      target: { value: "0.5" },
+    });
+    expectMessageCleared();
+    await saveAndShowMessage();
+
+    fireEvent.click(checkbox("ChinaStore"));
+    expectMessageCleared();
+    await saveAndShowMessage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Limpar CEP" }));
+    expectMessageCleared();
+    await saveAndShowMessage();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Limpar forma de entrega" }),
+    );
+    expectMessageCleared();
+  });
+
+  it("load effect keys on resetEpoch only: token change does not refetch, epoch bump reloads and adopts", async () => {
+    const onError = vi.fn();
+    const resolveToken = vi.fn().mockResolvedValue("fresh-token");
+    loadSettingsMock.mockResolvedValue(STORED);
+    const { rerender } = render(
+      <SettingsHarness token="test-token" resetEpoch={0} onError={onError} />,
+    );
+    await awaitLoaded();
+    expect(loadSettingsMock).toHaveBeenCalledTimes(1);
+    expect(loadSettingsMock).toHaveBeenCalledWith("test-token");
+
+    fireEvent.change(screen.getByLabelText("Gasto por tarefa (USDC)"), {
+      target: { value: "9.99" },
+    });
+
+    // Same epoch, new token + resolveToken identity: no refetch, and
+    // the dirty draft survives (deliberately [resetEpoch]-only deps).
+    rerender(
+      <SettingsHarness
+        token="other-token"
+        resolveToken={resolveToken}
+        resetEpoch={0}
+        onError={onError}
+      />,
+    );
+    await act(async () => {});
+    expect(loadSettingsMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Gasto por tarefa (USDC)")).toHaveProperty(
+      "value",
+      "9.99",
+    );
+
+    // Epoch bump: reload through resolveToken and adopt the new echo.
+    loadSettingsMock.mockResolvedValue({
+      ...STORED,
+      per_turn_spending_usdc: 2.5,
+      postal_code: "99999000",
+    });
+    rerender(
+      <SettingsHarness
+        token="other-token"
+        resolveToken={resolveToken}
+        resetEpoch={1}
+        onError={onError}
+      />,
+    );
+    await waitFor(() => {
+      expect(loadSettingsMock).toHaveBeenCalledTimes(2);
+    });
+    expect(loadSettingsMock).toHaveBeenLastCalledWith("fresh-token");
+    await awaitLoaded();
+    expect(screen.getByLabelText("Gasto por tarefa (USDC)")).toHaveProperty(
+      "value",
+      "2.5",
+    );
+    expect(screen.getByLabelText("CEP")).toHaveProperty("value", "99999000");
+  });
+
+  it("disables Salvar while a save is in flight (saving derivation)", async () => {
+    renderSettings();
+    await awaitLoaded();
+
+    let resolveSave: (value: SettingsPayload) => void = () => {};
+    saveSettingsMock.mockReturnValue(
+      new Promise<SettingsPayload>((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("Gasto por tarefa (USDC)"), {
+      target: { value: "0.75" },
+    });
+    fireEvent.click(saveButton());
+
+    await waitFor(() => {
+      expect(saveButton().disabled).toBe(true);
+    });
+    await act(async () => {
+      resolveSave(ECHO);
+    });
+    expect(await screen.findByText("Configurações salvas")).toBeTruthy();
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  it("handleSave guard: a bypassed submit while loading saves nothing and shows no no-change error", async () => {
+    loadSettingsMock.mockReturnValue(new Promise<SettingsPayload>(() => {}));
+    const { container } = renderSettings();
+
+    const form = container.querySelector("form");
+    expect(form).not.toBeNull();
+    fireEvent.submit(form as HTMLFormElement);
+
+    expect(saveSettingsMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText("Nenhuma alteração para salvar."),
+    ).toBeNull();
   });
 });

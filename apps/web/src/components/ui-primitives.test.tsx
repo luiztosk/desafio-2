@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 // Vendored shadcn/ui mount probes (Plan 72 P1): sheet and
-// dropdown-menu are vendored but NOT wired into App surfaces — Sheet
-// (Radix Dialog) unmounts/portal-overlays its content, which would
-// break the side panel's mounted-while-hidden dirty-state law and
-// desktop inline layout; DropdownMenu menu semantics conflict with
-// UserWidget's pinned aria-controls="side-panel" contract. These
-// tests prove the vendored primitives compile and mount (open /
-// Escape-close / item render) in jsdom so the deferral is evidence,
-// not dead code. See Plan 72 P0+P1 outcome.
+// dropdown-menu primitives proven to compile and mount (open /
+// Escape-close / item render) in jsdom. Since Plan 78 P2-3 both are
+// wired into the authenticated shell via AccountSheet (avatar menu
+// launcher + side Sheet with lifted state, ACC-115) — these probes
+// remain the standalone primitive evidence beneath that integration,
+// which App.test.tsx exercises end to end.
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
