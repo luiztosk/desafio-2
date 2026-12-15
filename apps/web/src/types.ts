@@ -125,6 +125,17 @@ export interface InviteResponse {
   admin: boolean;
 }
 
+/** One bounded per-call tool entry on a TRACE record (Plan 80 BE-1). */
+export interface ToolCallView {
+  seq: number;
+  tool: string;
+  kind: string;
+  outcome: string;
+  spend_usdc: number;
+  params?: Record<string, unknown>;
+  result?: string | null;
+}
+
 /** One trace record from GET /admin/traces (Plan 64 §D3, Plan 59 §D-C). */
 export interface TraceRecordView {
   task_id: string;
@@ -135,6 +146,8 @@ export interface TraceRecordView {
   spend_total_usdc: number;
   commits: OrderCommitView[];
   blocked: BlockedEntry[];
+  /** Absent on pre-enrichment records (Plan 80 ACC-121 tolerance). */
+  tool_calls?: ToolCallView[];
 }
 
 /** GET /admin/traces query (Plan 64 §D3). */

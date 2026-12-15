@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-// Own-traces panel contract (Plan 69 §D-F): auto-load on mount via
-// loadOwnTraces (no user/limit inputs), "Atualizar" refresh with an
-// in-flight guard keeping stale rows, fresh-token resolution with
-// held-token fallback, verbatim row rendering, empty copy, and the
-// 401/403/422/generic error taxonomy.
+// Own-traces split-pane contract (Plan 80 FE-2, ACC-118/119/120/121):
+// the App-owned hook never auto-loads on mount — opening the split
+// loads fresh, a closed split fetches nothing, and the circular
+// "Atualizar traces" button forces a reload with an in-flight guard
+// keeping stale rows. Error taxonomy (401/403/422/generic), token
+// resolution, and verbatim row rendering are preserved from Plan 69.
 
+import { useEffect, useState } from "react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   act,
   cleanup,
@@ -15,6 +19,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TracePanel, { useTracesState } from "./TracePanel";
+import type { LocalTurn } from "./ChatPanel";
 import type { AdminTracesResponse, TraceRecordView } from "../types";
 
 vi.mock("../apiClient", async (importOriginal) => {
@@ -48,6 +53,51 @@ const SAMPLE_TRACE: TraceRecordView = {
   ],
 };
 
+const ENRICHED_TRACE: TraceRecordView = {
+  ...SAMPLE_TRACE,
+  task_id: "task-enriched",
+  spend_total_usdc: 999,
+  tool_calls: [
+    {
+      seq: 1,
+      tool: "product_catalog",
+      kind: "free",
+      outcome: "done",
+      spend_usdc: 0,
+    },
+    {
+      seq: 2,
+      tool: "aggregator_coupons",
+      kind: "paid",
+      outcome: "done",
+      spend_usdc: 0.25,
+      params: { store: "LojaX" },
+      result: "seller-answer",
+    },
+    {
+      seq: 3,
+      tool: "store_applicable_coupons",
+      kind: "paid",
+      outcome: "done",
+      spend_usdc: 0.5,
+    },
+    {
+      seq: 4,
+      tool: "shipping_quotes",
+      kind: "paid",
+      outcome: "blocked",
+      spend_usdc: 0,
+    },
+    {
+      seq: 5,
+      tool: "clear_product_lock",
+      kind: "free",
+      outcome: "blocked",
+      spend_usdc: 0,
+    },
+  ],
+};
+
 const SAMPLE_RESPONSE: AdminTracesResponse = {
   traces: [SAMPLE_TRACE],
   count: 1,
@@ -66,42 +116,80 @@ beforeEach(() => {
   loadOwnTracesMock.mockResolvedValue(SAMPLE_RESPONSE);
 });
 
-// Plan 78 P2-3: the hook owns fetched traces above the Sheet; this
-// harness composes hook + presentational panel exactly as
-// AccountSheet does. All assertions below are unchanged.
+// Plan 80 FE-2 harness: composes hook + presentational pane exactly
+// as App does. With autoOpen the harness simulates the split opening
+// (fresh load); without it, the split stays closed until the harness
+// open control is activated (ACC-120 closed = no fetch).
 function TraceHarness(props: {
   token: string;
   resolveToken?: () => Promise<string>;
   onError: (error: ApiError) => void;
+  turns?: readonly LocalTurn[];
+  autoOpen?: boolean;
 }) {
   const state = useTracesState({
     token: props.token,
     resolveToken: props.resolveToken,
     onError: props.onError,
   });
-  return <TracePanel state={state} />;
+  const [open, setOpen] = useState(props.autoOpen ?? false);
+  const loadTraces = state.loadTraces;
+  // Simulate App's open-driven fresh load (mount of the open split).
+  useEffect(() => {
+    if (props.autoOpen) {
+      void loadTraces();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(true);
+          void loadTraces();
+        }}
+      >
+        Abrir traces
+      </button>
+    );
+  }
+  return <TracePanel state={state} turns={props.turns ?? []} />;
 }
 
 function renderPanel(
   overrides: Partial<{
     token: string;
     resolveToken: () => Promise<string>;
+    turns: readonly LocalTurn[];
+    autoOpen: boolean;
   }> = {},
 ) {
   const onError = vi.fn();
   const utils = render(
-    <TraceHarness token="held-token" onError={onError} {...overrides} />,
+    <TraceHarness token="held-token" onError={onError} autoOpen {...overrides} />,
   );
   return { ...utils, onError };
 }
 
 function refreshButton(): HTMLButtonElement {
-  return screen.getByRole("button", { name: "Atualizar" }) as HTMLButtonElement;
+  return screen.getByRole("button", {
+    name: "Atualizar traces",
+  }) as HTMLButtonElement;
 }
 
-describe("TracePanel mount auto-load (Plan 69 §D-F)", () => {
-  it("auto-loads own traces once on mount with the held token", async () => {
-    renderPanel();
+function disclosureButton(taskId: string): HTMLButtonElement {
+  return screen.getByRole("button", {
+    name: new RegExp(taskId),
+  }) as HTMLButtonElement;
+}
+
+describe("TracePanel open-driven load (Plan 80 FE-2, ACC-120)", () => {
+  it("fetches nothing while the split is closed, loads fresh on open", async () => {
+    renderPanel({ autoOpen: false });
+    await act(async () => {});
+    expect(loadOwnTracesMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir traces" }));
     expect(await screen.findByText("task-1")).toBeTruthy();
     expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
     expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token");
@@ -115,7 +203,7 @@ describe("TracePanel mount auto-load (Plan 69 §D-F)", () => {
     expect(screen.queryByRole("button", { name: "Buscar" })).toBeNull();
   });
 
-  it("refreshes once per Atualizar click after mount", async () => {
+  it("refreshes once per Atualizar traces click after open", async () => {
     renderPanel();
     await screen.findByText("task-1");
     fireEvent.click(refreshButton());
@@ -125,18 +213,17 @@ describe("TracePanel mount auto-load (Plan 69 §D-F)", () => {
     expect(refreshButton().disabled).toBe(false);
   });
 
-  it("does not refetch when re-rendered with a new token/resolveToken (mount-only dep)", async () => {
+  it("does not refetch when re-rendered with a new token/resolveToken", async () => {
     const { rerender, onError } = renderPanel();
     await screen.findByText("task-1");
     expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
 
-    // The lifted hook survives Sheet-driven re-renders in AccountSheet;
-    // identity changes in its args must not retrigger the auto-load.
     rerender(
       <TraceHarness
         token="other-token"
         resolveToken={vi.fn().mockResolvedValue("fresh-token")}
         onError={onError}
+        autoOpen
       />,
     );
     await act(async () => {});
@@ -167,8 +254,8 @@ describe("TracePanel token resolution (Plan 64 §D1 pattern)", () => {
   });
 });
 
-describe("TracePanel rendering (Plan 64 §D4 rows carried over)", () => {
-  it("renders a trace row verbatim without the per-row user_id", async () => {
+describe("TracePanel rendering (ACC-121 pre-enrichment + ACC-118)", () => {
+  it("renders a pre-enrichment row verbatim with the Gasto fallback and no chips", async () => {
     const { container } = renderPanel();
     expect(await screen.findByText("task-1")).toBeTruthy();
 
@@ -176,29 +263,40 @@ describe("TracePanel rendering (Plan 64 §D4 rows carried over)", () => {
     expect(container.querySelector(".status-badge")?.textContent).toBe(
       "completed",
     );
-    expect(container.textContent).toContain("Teto: 0.05 USDC");
-    expect(container.textContent).toContain("Gasto: 0.01 USDC");
+    // ACC-121 principal resolution: tool_calls absent -> String(spend_total).
+    expect(container.textContent).toContain("Gasto do turno: 0.01 USDC");
+    expect(container.textContent).not.toContain("Teto:");
     expect(container.querySelector(".task-id")?.textContent).toBe("task-1");
-
-    expect(container.querySelectorAll(".commit-chip")).toHaveLength(2);
-    expect(container.textContent).toContain("Loja: ChinaStore");
-    expect(container.textContent).toContain("Produto: p1");
-    expect(container.textContent).toContain("Cupom: PRIMEIRA30");
-    expect(container.textContent).toContain("Loja: LojasMara");
-    expect(container.textContent).toContain("Cupom: sem cupom");
-
-    expect(container.querySelectorAll(".blocked-row")).toHaveLength(2);
-    expect(container.textContent).toContain("blocked: spending_cap");
-    expect(container.textContent).toContain("tool: checkout");
-    expect(container.textContent).toContain("required: 0.1");
-    expect(container.textContent).toContain("remaining: 0.02");
-    expect(container.textContent).toContain("reason: cap");
-    expect(container.textContent).toContain("detail: extra-info");
-
+    expect(container.querySelectorAll(".tool-chip")).toHaveLength(0);
     expect(container.textContent).not.toContain("row-sub-must-not-render");
+    expect(container.textContent).not.toContain(GENERIC_ERROR);
   });
 
-  it("renders nothing for empty commits/blocked in a row", async () => {
+  it("renders commits/blocked inside the expansion for a pre-enrichment trace", async () => {
+    const { container } = renderPanel();
+    await screen.findByText("task-1");
+    expect(container.querySelector(".commit-chip")).toBeNull();
+
+    fireEvent.click(disclosureButton("task-1"));
+    const expansion = container.querySelector(".trace-expansion");
+    expect(expansion?.textContent).toContain(
+      "Mensagem não carregada nesta conversa.",
+    );
+    expect(expansion?.querySelectorAll(".commit-chip")).toHaveLength(2);
+    expect(expansion?.textContent).toContain("Loja: ChinaStore");
+    expect(expansion?.textContent).toContain("Produto: p1");
+    expect(expansion?.textContent).toContain("Cupom: PRIMEIRA30");
+    expect(expansion?.textContent).toContain("Cupom: sem cupom");
+    expect(expansion?.querySelectorAll(".blocked-row")).toHaveLength(2);
+    expect(expansion?.textContent).toContain("blocked: spending_cap");
+    expect(expansion?.textContent).toContain("tool: checkout");
+    expect(expansion?.textContent).toContain("required: 0.1");
+    expect(expansion?.textContent).toContain("remaining: 0.02");
+    expect(expansion?.textContent).toContain("reason: cap");
+    expect(expansion?.textContent).toContain("detail: extra-info");
+  });
+
+  it("renders nothing for empty commits/blocked in an expanded row", async () => {
     loadOwnTracesMock.mockResolvedValue({
       traces: [{ ...SAMPLE_TRACE, commits: [], blocked: [] }],
       count: 1,
@@ -206,7 +304,8 @@ describe("TracePanel rendering (Plan 64 §D4 rows carried over)", () => {
       user_id: "user-123",
     });
     const { container } = renderPanel();
-    expect(await screen.findByText("task-1")).toBeTruthy();
+    await screen.findByText("task-1");
+    fireEvent.click(disclosureButton("task-1"));
     expect(container.querySelector(".commit-list")).toBeNull();
     expect(container.querySelector(".blocked-list")).toBeNull();
   });
@@ -229,6 +328,252 @@ describe("TracePanel rendering (Plan 64 §D4 rows carried over)", () => {
     fireEvent.click(refreshButton());
     expect(await screen.findByText(GENERIC_ERROR)).toBeTruthy();
     expect(screen.getByText("task-1")).toBeTruthy();
+  });
+
+  it("sums done paid spends for Gasto do turno and colors chips (ACC-118)", async () => {
+    loadOwnTracesMock.mockResolvedValue({
+      traces: [ENRICHED_TRACE],
+      count: 1,
+      limit: 20,
+      user_id: "user-123",
+    });
+    const { container } = renderPanel();
+    expect(await screen.findByText("task-enriched")).toBeTruthy();
+
+    // Sum rule: 0.25 + 0.5 = 0.75 exactly; the 999 total and blocked
+    // spends never contribute, and no cap/total line renders.
+    expect(container.textContent).toContain("Gasto do turno: 0.75 USDC");
+    expect(container.textContent).not.toContain("Teto:");
+    expect(container.textContent).not.toContain("999");
+
+    const chips = Array.from(container.querySelectorAll(".tool-chip"));
+    expect(chips).toHaveLength(5);
+    expect(chips[0].className).toContain("tool-chip--free");
+    expect(chips[0].textContent).toBe("product_catalog");
+    expect(chips[0].getAttribute("aria-label")).toBe(
+      "product_catalog — grátis",
+    );
+    expect(chips[1].className).toContain("tool-chip--paid");
+    expect(chips[1].textContent).toBe("aggregator_coupons 0.25 USDC");
+    expect(chips[1].getAttribute("aria-label")).toBe(
+      "aggregator_coupons — pago",
+    );
+    expect(chips[2].className).toContain("tool-chip--paid");
+    expect(chips[2].textContent).toBe("store_applicable_coupons 0.5 USDC");
+    // Blocked paid chip: red class, shows its shipped 0 spend.
+    expect(chips[3].className).toContain("tool-chip--blocked");
+    expect(chips[3].textContent).toBe("shipping_quotes 0 USDC");
+    expect(chips[3].getAttribute("aria-label")).toBe(
+      "shipping_quotes — bloqueado",
+    );
+    // Blocked free chip: red overrides green, no amount.
+    expect(chips[4].className).toContain("tool-chip--blocked");
+    expect(chips[4].className).not.toContain("tool-chip--free");
+    expect(chips[4].textContent).toBe("clear_product_lock");
+    expect(chips[4].getAttribute("aria-label")).toBe(
+      "clear_product_lock — bloqueado",
+    );
+  });
+
+  it("shows bounded params/result detail inside the expansion (ACC-118)", async () => {
+    loadOwnTracesMock.mockResolvedValue({
+      traces: [ENRICHED_TRACE],
+      count: 1,
+      limit: 20,
+      user_id: "user-123",
+    });
+    const { container } = renderPanel();
+    await screen.findByText("task-enriched");
+    fireEvent.click(disclosureButton("task-enriched"));
+    const expansion = container.querySelector(".trace-expansion");
+    expect(expansion?.textContent).toContain("store: LojaX");
+    expect(expansion?.textContent).toContain("seller-answer");
+  });
+
+  it("treats a present empty tool_calls as a zero sum with no chips (ACC-118/121)", async () => {
+    loadOwnTracesMock.mockResolvedValue({
+      traces: [{ ...SAMPLE_TRACE, tool_calls: [] }],
+      count: 1,
+      limit: 20,
+      user_id: "user-123",
+    });
+    const { container } = renderPanel();
+    expect(await screen.findByText("task-1")).toBeTruthy();
+    expect(container.textContent).toContain("Gasto do turno: 0 USDC");
+    expect(container.querySelectorAll(".tool-chip")).toHaveLength(0);
+  });
+
+  it("sums only done paid spends with no rounding, distinct fallback (ACC-118/121 mutant pins)", async () => {
+    loadOwnTracesMock.mockResolvedValue({
+      traces: [
+        {
+          ...SAMPLE_TRACE,
+          task_id: "task-discrim",
+          spend_total_usdc: 999,
+          tool_calls: [
+            { seq: 1, tool: "free_tool", kind: "free", outcome: "done", spend_usdc: 0.99 },
+            { seq: 2, tool: "paid_a", kind: "paid", outcome: "done", spend_usdc: 0.1 },
+            { seq: 3, tool: "paid_b", kind: "paid", outcome: "done", spend_usdc: 0.2 },
+            { seq: 4, tool: "paid_blocked", kind: "paid", outcome: "blocked", spend_usdc: 0.99 },
+            { seq: 5, tool: "free_blocked", kind: "free", outcome: "blocked", spend_usdc: 0.99 },
+          ],
+        },
+        {
+          ...SAMPLE_TRACE,
+          task_id: "task-fallback",
+          spend_total_usdc: 0.123456789,
+        },
+      ],
+      count: 2,
+      limit: 20,
+      user_id: "user-123",
+    });
+    const { container } = renderPanel();
+    expect(await screen.findByText("task-discrim")).toBeTruthy();
+    expect(await screen.findByText("task-fallback")).toBeTruthy();
+    // 0.1 + 0.2 in plain JS accumulation; the free-done and blocked
+    // spends never contribute and the 999 record total never renders.
+    expect(container.textContent).toContain(
+      "Gasto do turno: 0.30000000000000004 USDC",
+    );
+    expect(container.textContent).not.toContain("Gasto do turno: 0.30 USDC");
+    expect(container.textContent).not.toContain("999");
+    // Absent tool_calls falls back to String(spend_total_usdc), unrounded.
+    expect(container.textContent).toContain(
+      "Gasto do turno: 0.123456789 USDC",
+    );
+  });
+});
+
+describe("TracePanel expansion joins by task_id (ACC-119)", () => {
+  const MATCHED_TURN: LocalTurn = {
+    id: "turn-1",
+    userMessage: "<b>literal</b> quero um fone",
+    response: {
+      task_id: "task-1",
+      session_id: "sess-1",
+      status: "completed",
+      outcome: {
+        text: "**negrito** resposta",
+        clarification: null,
+        commits: [
+          { store: "TiendaLibre", product_id: "prod-1", coupon_code: "PRIMEIRA30" },
+        ],
+        blocked: [
+          {
+            blocked: "spending_cap",
+            tool: "checkout",
+            required: 0.1,
+            remaining: 0.02,
+          },
+        ],
+      },
+    },
+    failed: false,
+    taskId: "task-1",
+  };
+
+  it("expands to the joined user plain text and assistant markdown without duplicating commits/blocked", async () => {
+    const { container } = renderPanel({ turns: [MATCHED_TURN] });
+    await screen.findByText("task-1");
+    const toggle = disclosureButton("task-1");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const expansion = container.querySelector(".trace-expansion");
+    expect(expansion?.textContent).toContain("Você");
+    // Literal user text: present as text, never parsed into elements.
+    expect(expansion?.textContent).toContain("<b>literal</b> quero um fone");
+    expect(expansion?.querySelector("b")).toBeNull();
+    // Assistant reply goes through the markdown path.
+    expect(expansion?.querySelector("strong")?.textContent).toBe("negrito");
+    // Commits/blocked exactly once (TurnOutcomeView path, no trace dup).
+    expect(expansion?.querySelectorAll(".commit-chip")).toHaveLength(1);
+    expect(expansion?.querySelectorAll(".blocked-row")).toHaveLength(1);
+    expect(expansion?.textContent).toContain("Loja: TiendaLibre");
+    expect(expansion?.textContent).not.toContain(
+      "Mensagem não carregada nesta conversa.",
+    );
+
+    // Collapse never refetches.
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector(".trace-expansion")).toBeNull();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows only the user text plus trace lists when the matched turn has no response", async () => {
+    const pendingTurn: LocalTurn = {
+      id: "turn-2",
+      userMessage: "mensagem pendente",
+      response: null,
+      failed: true,
+      taskId: "task-1",
+    };
+    const { container } = renderPanel({ turns: [pendingTurn] });
+    await screen.findByText("task-1");
+    fireEvent.click(disclosureButton("task-1"));
+    const expansion = container.querySelector(".trace-expansion");
+    expect(expansion?.textContent).toContain("Você");
+    expect(expansion?.textContent).toContain("mensagem pendente");
+    expect(expansion?.querySelectorAll(".commit-chip")).toHaveLength(2);
+    expect(expansion?.querySelectorAll(".blocked-row")).toHaveLength(2);
+    expect(expansion?.querySelector("strong")).toBeNull();
+    expect(expansion?.textContent).not.toContain(
+      "Mensagem não carregada nesta conversa.",
+    );
+  });
+
+  it("joins a history-shaped turn (no taskId, response task_id) by the fallback leg (ACC-119)", async () => {
+    const historyTurn: LocalTurn = {
+      id: "turn-hist",
+      userMessage: "mensagem do histórico",
+      failed: false,
+      response: {
+        task_id: "task-1",
+        session_id: "sess-1",
+        status: "completed",
+        outcome: {
+          text: "**resp hist**",
+          clarification: null,
+          commits: [
+            { store: "TiendaLibre", product_id: "prod-1", coupon_code: "PRIMEIRA30" },
+          ],
+          blocked: [],
+        },
+      },
+    };
+    const { container } = renderPanel({ turns: [historyTurn] });
+    await screen.findByText("task-1");
+    fireEvent.click(disclosureButton("task-1"));
+    const expansion = container.querySelector(".trace-expansion");
+    expect(expansion?.textContent).toContain("Você");
+    expect(expansion?.textContent).toContain("mensagem do histórico");
+    expect(expansion?.querySelector("strong")?.textContent).toBe("resp hist");
+    expect(expansion?.querySelectorAll(".commit-chip")).toHaveLength(1);
+    expect(expansion?.textContent).not.toContain(
+      "Mensagem não carregada nesta conversa.",
+    );
+  });
+
+  it("keeps markdown/HTML user syntax literal with no child elements (ACC-119)", async () => {
+    const mdTurn: LocalTurn = {
+      id: "turn-md",
+      userMessage: "<b>Olá</b> **negrito**",
+      response: null,
+      failed: true,
+      taskId: "task-1",
+    };
+    const { container } = renderPanel({ turns: [mdTurn] });
+    await screen.findByText("task-1");
+    fireEvent.click(disclosureButton("task-1"));
+    const label = container.querySelector(".trace-user-label");
+    const userSpan = label?.querySelectorAll("span")[1];
+    expect(userSpan?.textContent).toBe("<b>Olá</b> **negrito**");
+    expect(userSpan?.querySelectorAll("*")).toHaveLength(0);
+    expect(label?.querySelector("b")).toBeNull();
+    expect(label?.querySelector("strong")).toBeNull();
   });
 });
 
@@ -284,7 +629,7 @@ describe("TracePanel error taxonomy (Plan 69 §D-F)", () => {
   );
 });
 
-describe("TracePanel in-flight guard (Plan 69 §D-F)", () => {
+describe("TracePanel in-flight guard (Plan 69 §D-F, ACC-120)", () => {
   it("disables refresh while in flight and makes one call on double click", async () => {
     let resolveFetch: (value: AdminTracesResponse) => void = () => {};
     loadOwnTracesMock.mockReturnValue(
@@ -305,5 +650,90 @@ describe("TracePanel in-flight guard (Plan 69 §D-F)", () => {
     expect(await screen.findByText("task-1")).toBeTruthy();
     expect(refreshButton().disabled).toBe(false);
     expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("guards direct concurrent loadTraces calls with exactly one fetch (ACC-120)", async () => {
+    let resolveFetch: (value: AdminTracesResponse) => void = () => {};
+    loadOwnTracesMock.mockReturnValue(
+      new Promise<AdminTracesResponse>((resolve) => {
+        resolveFetch = resolve;
+      }),
+    );
+    let triggerLoad: () => Promise<void> = async () => {};
+    function GuardHarness() {
+      const state = useTracesState({
+        token: "held-token",
+        onError: vi.fn(),
+      });
+      triggerLoad = state.loadTraces;
+      return null;
+    }
+    render(<GuardHarness />);
+    await act(async () => {
+      void triggerLoad();
+      void triggerLoad();
+    });
+    // The submittingRef guard (not the DOM disabled state) drops the
+    // second concurrent call.
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveFetch(SAMPLE_RESPONSE);
+    });
+    await act(async () => {});
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TracePanel split CSS pins (Plan 80 FE-2)", () => {
+  // jsdom rewrites import.meta.url to http, so resolve from cwd
+  // (vitest runs with apps/web as the working directory).
+  const stylesCss = readFileSync(
+    join(process.cwd(), "src/styles.css"),
+    "utf8",
+  );
+  const panelSource = readFileSync(
+    join(process.cwd(), "src/components/TracePanel.tsx"),
+    "utf8",
+  );
+
+  it("pins the 57/43 desktop grid and the stacked mobile form", () => {
+    expect(stylesCss).toContain("grid-template-columns: 4fr 3fr");
+    expect(stylesCss).toContain("@media (max-width: 767px)");
+    expect(stylesCss).toContain("45dvh");
+    expect(stylesCss).toContain("minmax(0, 1fr)");
+  });
+
+  it("pins the mobile loop-back scroller rules inside the <=767px split block", () => {
+    const mediaStart = stylesCss.indexOf("@media (max-width: 767px)");
+    expect(mediaStart).toBeGreaterThan(-1);
+    const afterMedia = stylesCss.slice(mediaStart);
+    const nextMedia = afterMedia.indexOf("@media (max-width: 900px)");
+    const mobileBlock =
+      nextMedia === -1 ? afterMedia : afterMedia.slice(0, nextMedia);
+    expect(mobileBlock).toContain(
+      ".app-main--split .conversation-nav {\n    display: none;\n  }",
+    );
+    expect(mobileBlock).toContain(
+      '.app-main--split .transcript [data-slot="message-scroller"] {\n    flex: 1;\n    min-height: 0;\n  }',
+    );
+    expect(mobileBlock).toContain(
+      ".app-main--split .composer {\n    flex: none;\n  }",
+    );
+  });
+
+  it("pins chip colors to existing semantic tokens only", () => {
+    expect(stylesCss).toContain("var(--state-verified-surface)");
+    expect(stylesCss).toContain("var(--state-verified)");
+    expect(stylesCss).toContain("var(--warning-surface)");
+    expect(stylesCss).toContain("var(--warning-border)");
+    expect(stylesCss).toContain("var(--danger-surface)");
+    expect(stylesCss).toContain("var(--danger)");
+    expect(stylesCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(stylesCss).not.toContain("oklch(");
+  });
+
+  it("carries no Teto line in the pane source", () => {
+    expect(panelSource).not.toContain("Teto:");
+    expect(panelSource).toContain("Atualizar traces");
   });
 });

@@ -27,6 +27,8 @@ import type {
   SessionsResponse,
 } from "./types";
 import { installMessageScrollerTestStubs } from "./test/messageScrollerStubs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 vi.mock("./apiClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./apiClient")>();
@@ -1537,5 +1539,266 @@ describe("App async chat polling (Plan 63 S4)", () => {
       screen.getByLabelText("Token de desenvolvimento (somente local)"),
     ).toBeTruthy();
     expect(getChatTaskMock).not.toHaveBeenCalled();
+  });
+});
+
+// Plan 80 FE-2 (ACC-119/120): the header Traces toggle owns the split;
+// opening loads fresh traces, a terminal poll refreshes an OPEN split
+// only (rows stay while reloading, button disabled in flight), and a
+// closed split never fetches on terminal turns.
+describe("App traces split toggle + auto-refresh (Plan 80 FE-2, ACC-120)", () => {
+  const TOKEN = makeToken({ sub: "user-sub" });
+
+  function tracesResponse(taskId: string) {
+    return {
+      traces: [
+        {
+          task_id: taskId,
+          user_id: "user-sub",
+          created_at: "2026-12-15T10:00:00+00:00",
+          status: "completed",
+          cap_usdc: 0.05,
+          spend_total_usdc: 0,
+          commits: [],
+          blocked: [],
+          tool_calls: [
+            {
+              seq: 1,
+              tool: "product_catalog",
+              kind: "free",
+              outcome: "done",
+              spend_usdc: 0,
+            },
+          ],
+        },
+      ],
+      count: 1,
+      limit: 20,
+      user_id: "user-sub",
+    };
+  }
+
+  function tracesToggle(): HTMLButtonElement {
+    return screen.getByRole("button", {
+      name: "Traces",
+    }) as HTMLButtonElement;
+  }
+
+  function refreshTracesButton(): HTMLButtonElement {
+    return screen.getByRole("button", {
+      name: "Atualizar traces",
+    }) as HTMLButtonElement;
+  }
+
+  async function flush(ms = 0) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    await act(async () => {});
+  }
+
+  function sendMessage(text: string) {
+    fireEvent.change(screen.getByLabelText("Mensagem"), {
+      target: { value: text },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("fetches nothing on mount while closed and loads fresh on open", async () => {
+    loadOwnTracesMock.mockResolvedValue(tracesResponse("task-trace-1"));
+    await enterDevToken(TOKEN);
+    expect(loadOwnTracesMock).not.toHaveBeenCalled();
+    expect(tracesToggle().getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector(".traces-pane")).toBeNull();
+    expect(document.querySelector(".app-main--split")).toBeNull();
+
+    fireEvent.click(tracesToggle());
+    expect(tracesToggle().getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector(".app-main--split")).not.toBeNull();
+    expect(await screen.findByText("task-trace-1")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    expect(loadOwnTracesMock).toHaveBeenCalledWith(TOKEN);
+  });
+
+  it("fires no traces fetch for a terminal turn while closed", async () => {
+    loadOwnTracesMock.mockResolvedValue(tracesResponse("task-trace-1"));
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(screen.getByText("Resposta do agente.")).toBeTruthy();
+    expect(loadOwnTracesMock).not.toHaveBeenCalled();
+  });
+
+  it("auto-refreshes an open split on a terminal turn, keeping rows while reloading", async () => {
+    loadOwnTracesMock.mockResolvedValueOnce(tracesResponse("task-trace-1"));
+    await enterDevToken(TOKEN);
+    fireEvent.click(tracesToggle());
+    expect(await screen.findByText("task-trace-1")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+
+    let resolveReload: (value: ReturnType<typeof tracesResponse>) => void =
+      () => {};
+    loadOwnTracesMock.mockReturnValueOnce(
+      new Promise<ReturnType<typeof tracesResponse>>((resolve) => {
+        resolveReload = resolve;
+      }),
+    );
+    vi.useFakeTimers();
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(screen.getByText("Resposta do agente.")).toBeTruthy();
+    // Terminal poll while open triggered exactly one reload...
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+    // ...with the button disabled and stale rows still visible.
+    expect(refreshTracesButton().disabled).toBe(true);
+    expect(screen.getByText("task-trace-1")).toBeTruthy();
+
+    await act(async () => {
+      resolveReload(tracesResponse("task-trace-2"));
+    });
+    vi.useRealTimers();
+    expect(await screen.findByText("task-trace-2")).toBeTruthy();
+    expect(refreshTracesButton().disabled).toBe(false);
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables the circular refresh while a manual reload is in flight", async () => {
+    let resolveFetch: (value: ReturnType<typeof tracesResponse>) => void =
+      () => {};
+    loadOwnTracesMock.mockReturnValueOnce(
+      new Promise<ReturnType<typeof tracesResponse>>((resolve) => {
+        resolveFetch = resolve;
+      }),
+    );
+    await enterDevToken(TOKEN);
+    fireEvent.click(tracesToggle());
+    // loadTraces awaits resolveToken before calling loadOwnTraces, so
+    // the call lands on a microtask after the click render.
+    await waitFor(() => {
+      expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    });
+    expect(refreshTracesButton().disabled).toBe(true);
+    fireEvent.click(refreshTracesButton());
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFetch(tracesResponse("task-trace-1"));
+    });
+    expect(await screen.findByText("task-trace-1")).toBeTruthy();
+    expect(refreshTracesButton().disabled).toBe(false);
+  });
+
+  async function openSplitWithOneFetch() {
+    loadOwnTracesMock.mockResolvedValue(tracesResponse("task-trace-1"));
+    await enterDevToken(TOKEN);
+    fireEvent.click(tracesToggle());
+    expect(await screen.findByText("task-trace-1")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+  }
+
+  it("auto-refreshes an open split on a failed terminal turn (ACC-120)", async () => {
+    await openSplitWithOneFetch();
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValueOnce({
+      task_id: "task-1",
+      session_id: "sess-1",
+      status: "failed",
+      task_status: "failed",
+      outcome: { text: null, clarification: null, commits: [], blocked: [] },
+      spend_total_usdc: 0,
+    });
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("auto-refreshes an open split on a not-found terminal turn (ACC-120)", async () => {
+    await openSplitWithOneFetch();
+    vi.useFakeTimers();
+    getChatTaskMock.mockRejectedValueOnce(new ApiError(404));
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("auto-refreshes an open split on an other-error terminal turn (ACC-120)", async () => {
+    await openSplitWithOneFetch();
+    vi.useFakeTimers();
+    getChatTaskMock.mockRejectedValueOnce(new ApiError(403));
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("auto-refreshes an open split on a capped terminal turn (ACC-120)", async () => {
+    await openSplitWithOneFetch();
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValue({
+      task_id: "task-1",
+      session_id: "sess-1",
+      task_status: "running",
+    });
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(610000);
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not reload on an expired terminal turn while open (ACC-120)", async () => {
+    await openSplitWithOneFetch();
+    vi.useFakeTimers();
+    getChatTaskMock.mockRejectedValueOnce(new ApiError(401));
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    // The open fetch stands alone: expired resets the session slate
+    // instead of reloading the split.
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByLabelText("Token de desenvolvimento (somente local)"),
+    ).toBeTruthy();
+  });
+
+  it("reads the open flag at terminal time: closing mid-poll suppresses the reload (ACC-120)", async () => {
+    await openSplitWithOneFetch();
+    vi.useFakeTimers();
+    sendMessage("quero um fone");
+    await flush(0);
+    fireEvent.click(tracesToggle());
+    await flush(1000);
+    expect(screen.getByText("Resposta do agente.")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("pins TERMINAL_REFRESH_KINDS to exactly the five refresh kinds (ACC-120)", () => {
+    const appSource = readFileSync(
+      join(process.cwd(), "src/App.tsx"),
+      "utf8",
+    );
+    const match = appSource.match(
+      /TERMINAL_REFRESH_KINDS = \[([\s\S]*?)\] as const/,
+    );
+    expect(match).not.toBeNull();
+    const kinds = [...(match?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(
+      (m) => m[1],
+    );
+    expect(kinds).toEqual([
+      "completed",
+      "failed",
+      "not-found",
+      "other-error",
+      "capped",
+    ]);
   });
 });

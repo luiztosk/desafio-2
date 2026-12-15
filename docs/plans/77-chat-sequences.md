@@ -1472,4 +1472,120 @@ CF-04 nested-schema spec pin, CF-06 scope check (only `prompts.py`,
 the coordinator deploys post-merge and witnesses seq3/seq9 async
 within cap; live model choice remains unproven offline by design.
 
+## 17. Outcome — history feed: prior turns seed the per-turn agent (2026-12-15, branch `slice/history-feed`, base main `650a7eb`)
+
+> Pre-assigned section identity §17 (appended after §15 at this
+> base; no §16 exists yet — do not renumber at merge). Delivered
+> ready-tree (coordinator commits explicit paths; this session's
+> role lock bars commits). Gauntlet: specifier → coder → cleaner
+> (CLEANED) → architect (PASS) → hardender (mutation loop 1,
+> below) → QA (PASS, independent probe). Loops: mutation ×1;
+> cleaner incomplete-attempt ×1 (resumed same session, finished).
+
+Coordinator finding (verified): `SessionRecord.history` was
+persisted (sync + worker append user/assistant entries) for UI
+restore but NEVER fed to the model — `build_agent` had no history
+input and the runner invoked `agent(request.message)` single-turn.
+This slice is the server-side equivalent of the Desafio-1
+backend-concat pattern: prior stored text turns seed each fresh
+per-turn Strands Agent via its native `messages=` parameter. No
+frontend change, no new fetching, no prompt concatenation.
+
+Changes (bounded; `features/**`, schemas, `prompts.py`, `tools.py`,
+`stores.py`, `benchmarks/run.py`, task-record schema, infra
+untouched):
+
+- (a) `turn_runner.py` — `TurnRequest.history: list[dict]` =
+  `field(default_factory=list)` (last field; every construction
+  site repo-wide is kwargs-based). `StrandsTurnRunner.run` passes
+  `kwargs["history"]` only when truthy (`getattr` idiom mirroring
+  `progress`/`tool_trajectory`), stored shape as-is — the runner
+  never copies, caps, or flattens.
+- (b) `agent.py` — single helper `_messages_from_history` +
+  `_HISTORY_FEED_LIMIT = 50` (documented inline: no prior entry
+  cap existed, only the 350K-char save guard in `stores.py`).
+  `build_agent(..., history=None)` passes `messages=` to `Agent`
+  only when flattened non-empty (omitted entirely otherwise, so
+  empty-history construction is identical to before). Draft-lock
+  line (`_draft_context_line`/`_system_prompt_for`), PT-last
+  bullet, budget guard, and commit behavior untouched.
+- (c) `main.py` sync chat — `copy.deepcopy(record.history)`
+  snapshot BEFORE the current user append (append-before-run
+  crash-save semantics unchanged), passed as `history=`.
+- (d) `worker.py` `_run_claimed` — `history=copy.deepcopy(
+  fresh.history)` at claim. Async enqueue unchanged (no snapshot
+  at enqueue, by design); write-back unchanged.
+
+Flatten/cap design (frozen HF-01…HF-13 spec, D1–D4): cap FIRST —
+last 50 stored entries pre-flatten (`entries[-50:]`), so invalid
+entries burn window slots and older valid entries are never
+backfilled (~25 user/assistant turns). Then per entry, in stored
+order: dict only; role exactly `"user"`/`"assistant"`
+(case-sensitive); content a `str` with non-empty `.strip()`. Emit
+`{"role": role, "content": [{"text": content}]}` with text
+VERBATIM unstripped; extra keys (`status`, `clarification`,
+`task_id`, `commits`, `blocked`) dropped. No merging, dedup,
+reordering, system injection, or fabricated tool blocks;
+`content=None` assistant entries are skipped (clarification never
+substituted). History is TEXT only. The current user message is
+the invocation and is never in the history list (both paths).
+
+Evidence (HF-01…HF-11 in `apps/buyer-api/tests/
+test_history_feed.py`, 47 tests; root mirror `tests/
+test_history_feed_hardening.py`, 8 tests — see mutation note):
+
+- HF-01 real-Agent two-turn probe (scripted fake model capturing
+  `stream` messages through real `StrandsTurnRunner` +
+  `build_agent`): turn 1 captured `[(user,[M1])]`; turn 2
+  captured exactly `[(user,[M1]), (assistant,[A1]), (user,[M2])]`.
+- HF-02 empty invariance (exact pre-existing factory kwarg sets;
+  no `messages` key in captured `Agent` kwargs); HF-03 runner
+  pass-through (60-entry and tuple histories reach the factory
+  whole); HF-04 skip rules; HF-05 verbatim pin; HF-06 cap
+  boundaries (50→50, 51→starts at entry 2, invalid-burns-slot);
+  HF-07 sync plumbing incl. raising-runner crash case; HF-08
+  worker plumbing; HF-09 deepcopy isolation incl. nested
+  mutation; HF-10 prompt byte-identical apart from the untouched
+  draft line; HF-11 no fabrication/no merge/no dedup.
+- QA independent probe (own fake model, own run):
+  `TURN1 captured: [{"role": "user", "content": [{"text":
+  "QA-M1"}]}]` then `TURN2 captured: [... (user QA-M1),
+  (assistant QA-A1), (user QA-M2)]` — `PROBE_ASSERTIONS_PASS`;
+  QA verdict PASS, HF-01…HF-11 agree, ACC-001…066 no regression
+  (`features/` diff empty).
+
+Gate runs (`./scripts/gates/check.sh`): run 1 FAIL — test/lint/
+complexity/deps/duplication PASS, mutation `survived=45
+unchecked=0`. Root cause: the mutmut sandbox copies only root
+`tests/` + `src/` into `mutants/`, so `apps/buyer-api/tests/**`
+is never collected there; the 45 survivors were exactly the new
+lines (`_messages_from_history` ×29, `build_agent` ×5,
+`StrandsTurnRunner.run` ×7, `_run_claimed` ×4). Loop-back 1 to
+hardender added the self-contained root mirror (established
+`*_hardening.py` pattern), mapping every survivor index to a
+kill, with temporary-mutant proofs and production SHA-256
+restored identical. Run 2 (loop-back verification; ADR 0005 bars
+advancing on a red gate): PASS test (4099 passed, 34 skipped;
+coverage TOTAL 99%; `agent.py`/`turn_runner.py`/`worker.py`
+100%), PASS lint, PASS complexity (777 functions, 0 at/over
+CRAP 10), PASS deps (4 kept, 0 broken), PASS duplication
+(0.73% duplicated lines), PASS mutation (`survived=0
+unchecked=0`, 7605 mutants; 2 pre-existing timeouts ignored by
+the gate script).
+
+Honest scope: scripted fake-model probes prove plumbing +
+flattening only — they do NOT prove a live model recalls context
+well. Live witness is the coordinator's post-deploy run (seq7 +
+a manual two-turn context probe within the 50-entry cap); no
+live runs in this slice. Carried risks: (1) first seeded message
+may be assistant/consecutive same-role after filtering — offline
+`Agent` accepts the seed, live Bedrock tolerance unverified, no
+repair fabricated; (2) 50-entry cap bounds count, not chars (one
+huge entry can dominate within the 350K save guard; per-entry
+truncation would break verbatim); (3) anchor-mismatch discarded
+worker write-backs may be absent from later turns (pre-existing
+write-back gating, unchanged); (4) prior tool calls/results are
+not replayed — text-only by design. History carries no prices
+into the commit path; `commit_order` args still derive from tool
+results/agent state.
 
