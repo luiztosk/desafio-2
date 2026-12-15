@@ -1,33 +1,39 @@
 # Numbers on slides — sources & reproducibility
 
-Every figure in `slides/index.html`, traceable. Accessed/verified 2026-12-13.
+Every figure in `slides/index.html`, traceable. Accessed/verified 2026-12-15.
 
 ## KPI (Resultado station)
 
 Computed deterministically from the shared oracle over the 7 benchmark
-cases (`packages/shared-python` CASES × EXPECTED_COMMITS), by the
-coordinator on 2026-12-13:
+cases (`packages/shared-python` CASES × EXPECTED_COMMITS), recomputed
+2026-12-15 on the current oracle (post catalog-v2 shipping-stakes change;
+supersedes the 2026-12-13 figures):
 
 | Case | Agente (R$) | Sem cupom (R$) | Δ |
 |---|---:|---:|---:|
-| china-vs-libre-standard-01310 | 205.15 | 205.15 | 0 |
-| china-vs-libre-pickup-01310 | 200.00 | 200.00 | 0 |
-| libre-first-purchase-coupon | 188.25 | 208.25 | −20.00 (PRIMEIRA30) |
-| mara-stores-free-over-150 | 200.00 | 200.00 | 0 |
-| cap-0.05-completes | 208.25 | 208.25 | 0 |
-| cap-0.03-blocks-shipping | 208.25 | 208.25 | 0 |
-| pickup-skips-shipping-quote | 200.00 | 200.00 | 0 |
-| **Média** | **201.41** | **204.27** | **−2.86 (−1.4%)** |
+| china-vs-libre-standard-01310 | 180.29 | 180.29 | 0 |
+| china-vs-libre-pickup-01310 | 175.14 | 175.14 | 0 |
+| libre-first-purchase-coupon | 172.06 | 190.26 | −18.20 (PRIMEIRA30) |
+| mara-stores-free-over-150 | 216.53 | 216.53 | 0 |
+| cap-0.05-completes | 190.26 | 190.26 | 0 |
+| cap-0.03-blocks-shipping | 190.26 | 190.26 | 0 |
+| pickup-skips-shipping-quote | 175.14 | 175.14 | 0 |
+| **Média** | **185.67** | **188.27** | **−2.60 (−1.4%)** |
 
 - Baseline labeled on-slide as "sem cupom (mesma cesta)" — the enunciate's
   R$ 220 → R$ 202 example is illustrative, **not** our result; we do not use it.
-- Secondary decision effect (freight): standard R$ 205.15 vs pickup
-  R$ 200.00 on the china-vs-libre pair (Δ −5.15) + avoided 0.02 USDC quote.
+- Secondary decision effect (freight): standard R$ 180.29 vs pickup
+  R$ 175.14 on the china-vs-libre pair (Δ −5.15) + avoided 0.02 USDC quote.
 - Reproduce: `uv run python` with `CASES`, `EXPECTED_COMMITS`,
   `compute_final_price` from `shared_python` (InvocationState from case
   metadata: postal_code/shipping_method/customer_profile) — same recipe the
   coordinator used; cupom-off via `model_copy(update={"coupon_code": None})`.
-- Data: **simulated catalog** (104 products / 10 coupons), labeled on-slide.
+  Recount 2026-12-15: per-case agent / no-coupon pairs above; means
+  185.67 / 188.27 (n=7), Δ −2.60 (−1.4%); PRIMEIRA30 case 172.06 vs 190.26
+  (−18.20, −9.6%).
+- Data: **simulated catalog** (264 seeded products / 13 coupons in
+  `sim_data` after catalog v2; the oracle pricing snapshot itself holds
+  104 products / 10 coupons), labeled on-slide.
 
 ## On-chain proof
 

@@ -29,7 +29,7 @@
 
     <!-- 1 · PROBLEMA (1 min) -->
     <section class="step station carrier-pill" data-x="1850" data-y="-260" data-rotate="-2" data-scale="1.15"
-             data-notes="Problema (0:20–1:20). Decisão: qual loja, qual cupom, qual frete — antes de pagar. KPI da trilha Compras: custo médio final por pedido (produto + desconto + frete). Estratégia ingênua = preço de etiqueta. Nos 7 casos simulados, decidir só pela etiqueta custa em média R$ 204,27/pedido sem aproveitar cupom/frete inteligente. Declarar: dados simulados (oráculo determinístico).">
+             data-notes="Problema (0:20–1:20). Decisão: qual loja, qual cupom, qual frete — antes de pagar. KPI da trilha Compras: custo médio final por pedido (produto + desconto + frete). Estratégia ingênua = preço de etiqueta. Nos 7 casos simulados, decidir só pela etiqueta custa em média R$ 188,27/pedido sem aproveitar cupom/frete inteligente. Declarar: dados simulados (oráculo determinístico).">
       <p class="kicker"><span class="phase">1 min</span> O problema</p>
       <!-- hand break kept: without it the headline collapses to one wide line or breaks mid-clause on unknown serif fallbacks -->
       <h2>Preço de etiqueta<br>é uma <em>armadilha</em>.</h2>
@@ -48,7 +48,7 @@
           <p>Pelo <strong>preço de etiqueta</strong>. Sem cupom consultado, sem comparar o frete, a economia fica na mesa.</p>
         </div>
       </div>
-      <p class="footnote">Baseline medida no oráculo: <strong>R$ 204,27</strong>/pedido (7 casos simulados, mesma cesta, sem cupons).</p>
+      <p class="footnote">Baseline medida no oráculo: <strong>R$ 188,27</strong>/pedido (7 casos simulados, mesma cesta, sem cupons).</p>
     </section>
 
     <!-- 2 · SOLUÇÃO (2 min) -->
@@ -64,29 +64,29 @@
 
     <!-- 3 · RESULTADO (3 min) -->
     <section class="step station wide carrier-proof" data-x="5650" data-y="-220" data-rotate="-1" data-scale="1.1"
-             data-notes="Resultado (3:20–6:20) — o coração. (a) Demo na AWS: abrir o frontend publicado no S3, login convite-only ativo, um pedido real ponta a ponta; fallback só se a demo falhar (mostrar o fluxo host). (b) KPI: mesmos 7 casos simulados — baseline sem cupom R$ 204,27 vs agente R$ 201,41; a decisão que mais contribuiu foi PRIMEIRA30 (−R$ 20 num pedido, −9,6%) e pickup economizando frete (−R$ 5,15 no caso standard→pickup). (c) Gasto em USDC de teste separado: 1 liquidação real de 0,01 USDC (tx e6ff…a88e); benchmarks offline = 0,00. Declarar dados simulados.">
+             data-notes="Resultado (3:20–6:20) — o coração. (a) Demo na AWS: abrir o frontend publicado no S3, login convite-only ativo, um pedido real ponta a ponta; fallback só se a demo falhar (mostrar o fluxo host). (b) KPI: mesmos 7 casos simulados — baseline sem cupom R$ 188,27 vs agente R$ 185,67; a decisão que mais contribuiu foi PRIMEIRA30 (−R$ 18,20 num pedido, −9,6%) e pickup economizando frete (−R$ 5,15 no caso standard→pickup). (c) Gasto em USDC de teste separado: 1 liquidação real de 0,01 USDC (tx e6ff…a88e); benchmarks offline = 0,00. Declarar dados simulados.">
       <p class="kicker"><span class="phase">3 min</span> Resultado — ao vivo na AWS</p>
       <h2>O agente paga menos. <em>E prova em cadeia.</em></h2>
       <div class="cols kpi">
         <div class="card">
           <h3>Custo final/pedido</h3>
-          <div class="bar-row"><span class="bar-label">Etiqueta (baseline)</span><div class="bar base" style="--w:100%"></div><span class="bar-val">R$ 204,27</span></div>
-          <div class="delta-bracket" role="note" aria-label="Diferença média de −R$ 2,86 por pedido"><span class="delta-label">−R$ 2,86</span><span class="delta-tick" aria-hidden="true"></span></div>
-          <div class="bar-row"><span class="bar-label">Com o agente</span><div class="bar agent" style="--w:98.6%"></div><span class="bar-val">R$ 201,41</span></div>
-          <p class="small">Mesmos 7 casos simulados · média por pedido</p>
+          <div class="bar-row"><span class="bar-label">Etiqueta (baseline)</span><div class="bar base" style="--w:100%"></div><span class="bar-val">R$ 188,27</span></div>
+          <div class="delta-bracket" role="note" aria-label="Diferença média de −R$ 2,60 por pedido"><span class="delta-label">−R$ 2,60</span><span class="delta-tick" aria-hidden="true"></span></div>
+          <div class="bar-row"><span class="bar-label">Com o agente</span><div class="bar agent" style="--w:98.6%"></div><span class="bar-val">R$ 185,67</span></div>
+          <p class="small">7 casos simulados · média/pedido</p>
         </div>
         <div class="card accent">
           <h3>A decisão que pagou a conta</h3>
-          <p class="big-number">−R$ 20</p>
-          <p>Cupom <span class="mono">PRIMEIRA30</span>: de R$ 208,25 → R$ 188,25 no mesmo pedido (<strong>−9,6%</strong>), por 0,03 USDC de consulta.</p>
+          <p class="big-number">−R$ 18,20</p>
+          <p>Cupom <span class="mono">PRIMEIRA30</span>: de R$ 190,26 → R$ 172,06 no mesmo pedido (<strong>−9,6%</strong>), por 0,03 USDC de consulta.</p>
         </div>
         <div class="card proof">
           <h3>Liquidação provada</h3>
           <p class="mono small">0xe6ff…a88e</p>
-          <p>0,01 USDC comprador → seller, Base Sepolia.<br><span class="small">Gasto de teste total até aqui: <strong>0,01 USDC</strong> (benchmarks offline: 0,00).</span></p>
+          <p>0,01 USDC comprador → seller, Base Sepolia.<br><span class="small">Gasto de teste: <strong>0,01 USDC</strong> (offline: 0,00).</span></p>
         </div>
       </div>
-      <p class="footnote">Dados de catálogo simulados (oráculo determinístico, 104 produtos / 10 cupons). A liquidação em cadeia é real, em testnet.</p>
+      <p class="footnote">Dados simulados (oráculo determinístico, 264/13). Liquidação real em testnet.</p>
     </section>
 
     <!-- 4 · ECONOMIA -->

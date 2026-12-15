@@ -12,7 +12,7 @@ Notas completas vivem em cada slide (`data-notes`, tecla `S`).
 
 - Quem decide: o comprador, a cada pedido — loja, cupom, frete.
 - KPI (trilha Compras): **custo médio final por pedido** = produto + desconto + frete.
-- Hoje: decide pelo preço de etiqueta. Nos 7 casos simulados: **R$ 204,27/pedido**.
+- Hoje: decide pelo preço de etiqueta. Nos 7 casos simulados: **R$ 188,27/pedido**.
 - Declarar: dados simulados (catálogo fictício, oráculo determinístico).
 
 ## 1:20–3:20 · Solução (2 min)
@@ -24,15 +24,15 @@ Caminhar pelo diagrama verde/azul (estação sem fragmentos):
 - Consulta paga via x402: 402 → assina (EIP-712) → retry recebe; o facilitador CDP liquida US$ 0,01 ao seller (Base Sepolia).
 - Traces ao vivo ao lado do chat, por turno: verde grátis, amarelo pago, vermelho erro — chips por ferramenta, gasto por turno (Plan 80).
 - Frase-âncora: "Sem pagamento válido, o recurso nunca é entregue — fail-closed."
-- Exemplo concreto: "O mesmo fone: loja A etiqueta R$ 200; com PRIMEIRA30 cai para R$ 175 antes do frete" (caso real dos benchmarks: 208,25 → 188,25).
+- Exemplo concreto: "O mesmo fone: loja A etiqueta R$ 182,01; com PRIMEIRA30 cai para R$ 163,81 antes do frete" (caso real dos benchmarks: 190,26 → 172,06 com frete).
 
 ## 3:20–6:20 · Resultado (3 min)
 
 Reserve 90s para demo, 90s para números:
 
 - **Demo ao vivo (AWS):** abrir o frontend publicado; um pedido de compra ponta a ponta; mostrar a resposta com cupom/frete. Login convite-only já ativo no frontend publicado: usar a credencial de convite; se a página de login falhar, demonstrar o fluxo host como plano B.
-- **KPI, mesmos casos:** baseline etiqueta **R$ 204,27** → agente **R$ 201,41** (n=7, média/pedido).
-- **Decisão que mais contribuiu:** cupom PRIMEIRA30 — **−R$ 20 (−9,6%)** num pedido, por 0,03 USDC de consulta. Secundária: pickup economiza R$ 5,15 de frete no caso standard→pickup e ainda evita pagar a consulta de frete.
+- **KPI, mesmos casos:** baseline etiqueta **R$ 188,27** → agente **R$ 185,67** (n=7, média/pedido).
+- **Decisão que mais contribuiu:** cupom PRIMEIRA30 — **−R$ 18,20 (−9,6%)** num pedido, por 0,03 USDC de consulta. Secundária: pickup economiza R$ 5,15 de frete no caso standard→pickup e ainda evita pagar a consulta de frete.
 - **Gasto separado, como pede o enunciado:** liquidação real em testnet = **0,01 USDC** (tx `0xe6ff…a88e`, 1 settle); benchmarks offline = 0,00 USDC; custo de tokens do benchmark em AWS ≈ US$ 0,23/suite completa (não é USDC).
 - Se a demo falhar: plano B — vídeo/capturas em `assets/` (enunciate).
 

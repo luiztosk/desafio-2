@@ -46,9 +46,9 @@ Print stylesheet stacks all stations for PDF handout.
 | Time | Station | Slide beat |
 |---|---|---|
 | 0:00–0:20 | Título | Hook: agente que negocia antes de pagar |
-| 0:20–1:20 | Problema | KPI: custo médio final/pedido; baseline etiqueta R$ 204,27 |
+| 0:20–1:20 | Problema | KPI: custo médio final/pedido; baseline etiqueta R$ 188,27 |
 | 1:20–3:20 | Solução | Diagrama verde/azul; teto verificado antes de assinar |
-| 3:20–6:20 | Resultado | Demo AWS + KPI agente R$ 201,41; PRIMEIRA30 −R$ 20; tx real 0xe6ff…a88e |
+| 3:20–6:20 | Resultado | Demo AWS + KPI agente R$ 185,67; PRIMEIRA30 −R$ 18,20; tx real 0xe6ff…a88e |
 | (reserva) | Economia | Breakeven ~39 jornadas/mês (Lambda) vs ~965 (Fargate+ALB) |
 | (reserva · perguntas) | Gauntlet | Pipeline: especificador → humano congela → coder → limpeza → arquiteto → mutações → QA limpo → merge; mutação 764 → 3.944 (Plan 74 §2) |
 | (reserva · perguntas) | Mutação | Confiança: 764 → 3.944 mutantes mortos, 0 sobreviventes (Plan 74 §3.2) |
