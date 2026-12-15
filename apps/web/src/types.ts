@@ -182,6 +182,7 @@ export interface SessionSummaryView {
   title: string;
   created_at: string;
   updated_at: string;
+  starred?: boolean;
 }
 
 /** GET /sessions response body (Plan 69 §D-A). */

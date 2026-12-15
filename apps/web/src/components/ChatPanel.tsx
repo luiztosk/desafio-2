@@ -29,7 +29,7 @@ import {
   InputGroupTextarea,
 } from "./ui/input-group";
 
-import { AuthoredIconShell, CopyIcon } from "./AuthoredIcons";
+import { AuthoredIconShell, CopyIcon, StarIcon } from "./AuthoredIcons";
 
 // Arrow-down icon (shared authored shell in AuthoredIcons.tsx; the
 // icon package stays confined to ui/**). Both arrow icons share the
@@ -71,6 +71,8 @@ export interface LocalConversation {
    * (locally created conversations never need a detail fetch).
    */
   hydrated?: boolean;
+  /** Star/favorite flag (Plan 80 §B.7.8); absent reads as off. */
+  starred?: boolean;
 }
 
 export function newId(): string {
@@ -152,6 +154,7 @@ interface ChatPanelProps {
   onNewConversation: () => void;
   onSend: (message: string) => void;
   onRetry: (turnId: string) => void;
+  onToggleStar?: (id: string) => void;
   /**
    * Optional thinking-row text (Plan 78 S3.5 S5c seam, unwired in P2:
    * App does not pass it). When present and sending, it renders as the
@@ -355,7 +358,7 @@ export default function ChatPanel(props: ChatPanelProps) {
           </Button>
           <ul className="conversation-list">
             {conversations.map((conversation) => (
-              <li key={conversation.id}>
+              <li key={conversation.id} className="conversation-row">
                 <button
                   type="button"
                   className="conversation-item"
@@ -371,6 +374,29 @@ export default function ChatPanel(props: ChatPanelProps) {
                 >
                   {conversation.label}
                   {conversation.status === "closed" ? " (encerrada)" : ""}
+                </button>
+                <button
+                  type="button"
+                  className="conversation-star"
+                  disabled={conversation.sessionId === null}
+                  aria-pressed={conversation.starred ?? false}
+                  aria-label={
+                    conversation.starred
+                      ? "Desfavoritar conversa"
+                      : "Favoritar conversa"
+                  }
+                  title={
+                    conversation.starred
+                      ? "Desfavoritar conversa"
+                      : "Favoritar conversa"
+                  }
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    props.onToggleStar?.(conversation.id);
+                  }}
+                >
+                  <StarIcon filled={conversation.starred ?? false} />
                 </button>
               </li>
             ))}

@@ -15,6 +15,7 @@ import type {
   InviteRequest,
   InviteResponse,
   SessionDetailView,
+  SessionSummaryView,
   SessionsResponse,
   SettingsPatch,
   SettingsPayload,
@@ -224,6 +225,19 @@ export function loadSession(
   return requestJson<SessionDetailView>(
     `/sessions/${encodeURIComponent(sessionId)}`,
     { method: "GET" },
+    token,
+  );
+}
+
+/** PATCH /sessions/{id} — set the star flag; returns the updated summary (Plan 80 §B.7.8). */
+export function setSessionStarred(
+  token: string,
+  sessionId: string,
+  starred: boolean,
+): Promise<SessionSummaryView> {
+  return requestJson<SessionSummaryView>(
+    `/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "PATCH", body: JSON.stringify({ starred }) },
     token,
   );
 }

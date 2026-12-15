@@ -1311,3 +1311,88 @@ describe("projectHistory restore pairing (Plan 69 §D-E)", () => {
     expect(turns[0].response).toBeNull();
   });
 });
+
+describe("ChatPanel conversation star (Plan 80 §B.7.8)", () => {
+  function renderStar(
+    conversation: LocalConversation,
+    handlers: { onToggleStar?: (id: string) => void; onSelect?: (id: string) => void } = {},
+  ) {
+    const onToggleStar = handlers.onToggleStar ?? vi.fn();
+    const onSelectConversation = handlers.onSelect ?? vi.fn();
+    const utils = render(
+      <ChatPanel
+        conversations={[conversation]}
+        activeConversation={conversation}
+        sending={false}
+        onSelectConversation={onSelectConversation}
+        onNewConversation={vi.fn()}
+        onSend={vi.fn()}
+        onRetry={vi.fn()}
+        onToggleStar={onToggleStar}
+      />,
+    );
+    return { ...utils, onToggleStar, onSelectConversation };
+  }
+
+  it("renders off state: aria-pressed false with Favoritar label/title", () => {
+    const conv: LocalConversation = {
+      ...makeConversation([], "sess-1"),
+      starred: false,
+    };
+    renderStar(conv);
+    const star = screen.getByRole("button", {
+      name: "Favoritar conversa",
+    }) as HTMLButtonElement;
+    expect(star.getAttribute("aria-pressed")).toBe("false");
+    expect(star.getAttribute("title")).toBe("Favoritar conversa");
+    expect(star.getAttribute("type")).toBe("button");
+    expect(star.classList.contains("conversation-star")).toBe(true);
+    expect(star.disabled).toBe(false);
+    expect(star.querySelector("svg")?.getAttribute("fill")).toBe("none");
+  });
+
+  it("renders on state: aria-pressed true with Desfavoritar label/title and filled star", () => {
+    const conv: LocalConversation = {
+      ...makeConversation([], "sess-1"),
+      starred: true,
+    };
+    renderStar(conv);
+    const star = screen.getByRole("button", {
+      name: "Desfavoritar conversa",
+    }) as HTMLButtonElement;
+    expect(star.getAttribute("aria-pressed")).toBe("true");
+    expect(star.getAttribute("title")).toBe("Desfavoritar conversa");
+    expect(star.disabled).toBe(false);
+    expect(star.querySelector("svg")?.getAttribute("fill")).toBe(
+      "currentColor",
+    );
+  });
+
+  it("placeholder (sessionId null) renders the star disabled", () => {
+    const conv: LocalConversation = {
+      ...makeConversation([], null),
+      starred: false,
+    };
+    renderStar(conv);
+    const star = screen.getByRole("button", {
+      name: "Favoritar conversa",
+    }) as HTMLButtonElement;
+    expect(star.disabled).toBe(true);
+    expect(star.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("clicking the star calls onToggleStar with the conversation id and does not select", () => {
+    const conv: LocalConversation = {
+      ...makeConversation([], "sess-1"),
+      starred: false,
+    };
+    const { onToggleStar, onSelectConversation } = renderStar(conv);
+    const star = screen.getByRole("button", { name: "Favoritar conversa" });
+    // Sibling, never nested inside the conversation-item button.
+    expect(star.closest(".conversation-item")).toBeNull();
+    fireEvent.click(star);
+    expect(onToggleStar).toHaveBeenCalledTimes(1);
+    expect(onToggleStar).toHaveBeenCalledWith("conv-1");
+    expect(onSelectConversation).not.toHaveBeenCalled();
+  });
+});

@@ -18,6 +18,7 @@ import {
   loadOwnTraces,
   loadSession,
   loadSessions,
+  setSessionStarred,
 } from "./apiClient";
 
 const originalFetch = globalThis.fetch;
@@ -136,6 +137,26 @@ describe("session reads + own traces (Plan 69 §D-A/§D-D)", () => {
     await expect(loadSession("tok-123", "a/b c")).resolves.toEqual(payload);
     expect(state.url).toBe("/buyer-api/sessions/a%2Fb%20c");
     expect(state.init?.method).toBe("GET");
+  });
+
+  it("setSessionStarred PATCHes the escaped session url with JSON body and bearer", async () => {
+    const payload = {
+      session_id: "a/b c",
+      title: "t",
+      created_at: "2026-12-14T09:00:00+00:00",
+      updated_at: "2026-12-14T10:00:00+00:00",
+      starred: true,
+    };
+    const state = captureFetch(payload);
+    await expect(
+      setSessionStarred("tok-123", "a/b c", true),
+    ).resolves.toEqual(payload);
+    expect(state.url).toBe("/buyer-api/sessions/a%2Fb%20c");
+    expect(state.init?.method).toBe("PATCH");
+    expect(JSON.parse(String(state.init?.body))).toEqual({ starred: true });
+    const headers = state.init?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer tok-123");
+    expect(headers["Content-Type"]).toBe("application/json");
   });
 
   it("loadOwnTraces GETs /traces with no query string", async () => {

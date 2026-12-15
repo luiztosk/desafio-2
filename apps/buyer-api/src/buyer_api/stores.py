@@ -195,6 +195,7 @@ class SessionRecord:
     created_at: str = ""
     updated_at: str = ""
     title: str | None = None
+    starred: bool = False
 
 
 class SessionStore(Protocol):
@@ -216,8 +217,9 @@ class SessionStore(Protocol):
     def list_by_owner(
         self, owner_sub: str, *, limit: int
     ) -> list[SessionRecord]:
-        """Detached copies owned by owner_sub, (updated_at, session_id) desc,
-        at most limit records. limit <= 0 -> []. Server-internal bound only."""
+        """Detached copies owned by owner_sub, starred first then
+        (updated_at, session_id) desc, at most limit records.
+        limit <= 0 -> []. Server-internal bound only."""
         ...
 
 
@@ -239,14 +241,15 @@ def _session_copy(
         created_at=record.created_at,
         updated_at=record.updated_at if updated_at is None else updated_at,
         title=record.title,
+        starred=record.starred,
     )
 
 
 def _sort_sessions_desc(records: list[SessionRecord]) -> list[SessionRecord]:
-    """Owner-list order: updated_at desc, session_id desc tiebreak."""
+    """Owner-list order: starred first, then updated_at desc, session_id desc tiebreak."""
     return sorted(
         records,
-        key=lambda record: (record.updated_at, record.session_id),
+        key=lambda record: (record.starred, record.updated_at, record.session_id),
         reverse=True,
     )
 
@@ -357,6 +360,7 @@ def _session_from_item(item: dict, session_id: str) -> SessionRecord:
         created_at=item.get("created_at") or "",
         updated_at=item.get("updated_at") or "",
         title=stored_title if isinstance(stored_title, str) else None,
+        starred=item.get("starred") is True,
     )
 
 
@@ -416,6 +420,7 @@ class DynamoSessionStore:
                 "agent_state": _to_dynamo_numbers(record.agent_state),
                 "history": _to_dynamo_numbers(record.history),
                 "title": record.title,
+                "starred": record.starred,
                 "version": Decimal(0),
                 "created_at": record.created_at,
                 "updated_at": record.updated_at,
@@ -485,13 +490,15 @@ class DynamoSessionStore:
                 Key=self._key(record.session_id),
                 UpdateExpression=(
                     "SET agent_state = :as, history = :hist, "
-                    "title = :title, version = :newv, updated_at = :ts"
+                    "title = :title, starred = :starred, "
+                    "version = :newv, updated_at = :ts"
                 ),
                 ConditionExpression="version = :oldv",
                 ExpressionAttributeValues={
                     ":as": _to_dynamo_numbers(copy.deepcopy(record.agent_state)),
                     ":hist": _to_dynamo_numbers(copy.deepcopy(record.history)),
                     ":title": record.title,
+                    ":starred": record.starred,
                     ":newv": Decimal(record.version + 1),
                     ":oldv": Decimal(record.version),
                     ":ts": updated_at,

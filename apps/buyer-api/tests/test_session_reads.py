@@ -154,7 +154,7 @@ def test_sessions_list_own_only_summaries_only_and_echoes():
     assert body["count"] == 2
     assert [s["session_id"] for s in body["sessions"]] == ["sess-a2", "sess-a1"]
     for summary in body["sessions"]:
-        assert set(summary) == {"session_id", "title", "created_at", "updated_at"}
+        assert set(summary) == {"session_id", "title", "created_at", "updated_at", "starred"}
     assert body["sessions"][0]["title"] == "segunda conversa"
     assert body["sessions"][0]["created_at"] == "2026-12-14T09:00:00+00:00"
     assert body["sessions"][0]["updated_at"] == "2026-12-14T11:00:00+00:00"

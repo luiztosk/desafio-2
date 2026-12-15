@@ -46,6 +46,7 @@ vi.mock("./apiClient", async (importOriginal) => {
     loadOwnTraces: vi.fn(),
     loadSessions: vi.fn(),
     loadSession: vi.fn(),
+    setSessionStarred: vi.fn(),
     createInvite: vi.fn(),
   };
 });
@@ -103,6 +104,7 @@ import {
   loadSessions,
   loadSettings,
   loadTools,
+  setSessionStarred,
 } from "./apiClient";
 
 const loadSettingsMock = vi.mocked(loadSettings);
@@ -113,6 +115,7 @@ const loadOwnTracesMock = vi.mocked(loadOwnTraces);
 const createChatTaskMock = vi.mocked(createChatTask);
 const getChatTaskMock = vi.mocked(getChatTask);
 const signOutUserMock = vi.mocked(signOutUser);
+const setSessionStarredMock = vi.mocked(setSessionStarred);
 
 const ECHO: SettingsPayload = {
   postal_code: null,
@@ -192,6 +195,13 @@ beforeEach(() => {
   loadToolsMock.mockResolvedValue(TOOL_CATALOG);
   loadSessionsMock.mockResolvedValue({ sessions: [], count: 0, limit: 100 });
   loadSessionMock.mockResolvedValue(EMPTY_DETAIL);
+  setSessionStarredMock.mockResolvedValue({
+    session_id: "sess-1",
+    title: "quero um fone",
+    created_at: "2026-12-14T09:00:00+00:00",
+    updated_at: "2026-12-14T10:00:00+00:00",
+    starred: true,
+  });
   createChatTaskMock.mockResolvedValue({
     task_id: "task-1",
     session_id: "sess-1",
@@ -2257,5 +2267,132 @@ describe("App traces split toggle + auto-refresh (Plan 80 FE-2, ACC-120)", () =>
       "other-error",
       "capped",
     ]);
+  });
+});
+
+// Plan 80 §B.7.8: hydrated star state, optimistic starred-first
+// move on toggle, and wholesale rollback on API reject.
+describe("App session star (Plan 80 §B.7.8)", () => {
+  const TOKEN = makeToken({ sub: "user-sub" });
+
+  async function seedTwoUnstarred() {
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-new",
+          title: "conversa um",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T11:00:00+00:00",
+        },
+        {
+          session_id: "sess-old",
+          title: "conversa dois",
+          created_at: "2026-12-14T08:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 2,
+      limit: 100,
+    });
+    await enterDevToken(TOKEN);
+    expect(
+      await screen.findByRole("button", { name: /conversa um/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /conversa dois/ }),
+    ).toBeTruthy();
+  }
+
+  function rowWith(title: string): HTMLElement {
+    const rows = document.querySelectorAll(".conversation-row");
+    for (const row of Array.from(rows)) {
+      if (row.textContent?.includes(title)) {
+        return row as HTMLElement;
+      }
+    }
+    throw new Error(`no conversation row for ${title}`);
+  }
+
+  function itemOrder(): string[] {
+    return Array.from(document.querySelectorAll(".conversation-item")).map(
+      (el) => el.textContent ?? "",
+    );
+  }
+
+  it("hydrate stub with starred:true renders pressed Desfavoritar", async () => {
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-new",
+          title: "conversa um",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T11:00:00+00:00",
+        },
+        {
+          session_id: "sess-old",
+          title: "conversa dois",
+          created_at: "2026-12-14T08:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+          starred: true,
+        },
+      ],
+      count: 2,
+      limit: 100,
+    });
+    await enterDevToken(TOKEN);
+    expect(
+      await screen.findByRole("button", { name: /conversa um/ }),
+    ).toBeTruthy();
+    const starOn = within(rowWith("conversa dois")).getByRole("button", {
+      name: "Desfavoritar conversa",
+    });
+    expect(starOn.getAttribute("aria-pressed")).toBe("true");
+    const starOff = within(rowWith("conversa um")).getByRole("button", {
+      name: "Favoritar conversa",
+    });
+    expect(starOff.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("toggle calls setSessionStarred(token, sessionId, true), presses star and moves row first", async () => {
+    await seedTwoUnstarred();
+    const star = within(rowWith("conversa dois")).getByRole("button", {
+      name: "Favoritar conversa",
+    });
+    fireEvent.click(star);
+    await waitFor(() => {
+      expect(setSessionStarredMock).toHaveBeenCalledWith(
+        TOKEN,
+        "sess-old",
+        true,
+      );
+    });
+    const pressed = await within(rowWith("conversa dois")).findByRole(
+      "button",
+      { name: "Desfavoritar conversa" },
+    );
+    expect(pressed.getAttribute("aria-pressed")).toBe("true");
+    const order = itemOrder();
+    expect(order).toHaveLength(2);
+    expect(order[0]).toContain("conversa dois");
+    expect(order[1]).toContain("conversa um");
+  });
+
+  it("API reject rolls back star state and original order", async () => {
+    setSessionStarredMock.mockRejectedValue(new ApiError(500));
+    await seedTwoUnstarred();
+    const star = within(rowWith("conversa dois")).getByRole("button", {
+      name: "Favoritar conversa",
+    });
+    fireEvent.click(star);
+    await waitFor(() => {
+      const back = within(rowWith("conversa dois")).getByRole("button", {
+        name: "Favoritar conversa",
+      });
+      expect(back.getAttribute("aria-pressed")).toBe("false");
+    });
+    const order = itemOrder();
+    expect(order).toHaveLength(2);
+    expect(order[0]).toContain("conversa um");
+    expect(order[1]).toContain("conversa dois");
   });
 });
