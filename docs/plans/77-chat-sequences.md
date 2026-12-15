@@ -1274,3 +1274,106 @@ in-code); `reserve_for` docstring still describes only the
 `budget` shape (helper docstring carries the new boundary);
 duplication margin thin (0.76% vs 0.8% ceiling, thresholds locked).
 
+## 15. Outcome — commit_order behavior: trigger docstring + penultimate prompt bullet (2026-12-15, branch `slice/commit-order-behavior`)
+
+Live failures addressed (async sequences, coordinator traces):
+seq3 and seq9 called the correct tools and composed a correct
+ranking in text, but `commit_order` was never called — no commit
+reached the checkout oracle, so state trio stayed empty despite a
+buy-intent turn. Diagnosis ranked:
+
+1. Loop-exit / "LAST" ambiguity (primary): the old docstring said
+   "Call this tool LAST, once" without saying *before* the final
+   text answer. A text block ends the turn, so a model that
+   presents the ranking in text first never loops back to commit.
+2. Triggerless docstring: no explicit "call this when the user
+   wants to buy and you are about to present the winning offer"
+   trigger, and no worked example or null-coupon instruction.
+3. Prompt recency + conditioning: the only unconditional
+   commit reminders sat mid-prompt or conditioned on
+   `budget_reserve`; nothing unconditional anchored the commit
+   as the final step immediately before the closing bullet.
+4. Nested arg-shape suspected-not-proven: zero attempted commits
+   and zero validation errors in the traces (the model emits
+   nested cart objects elsewhere without issue), so the nested
+   `commit={...}` shape is not implicated by evidence.
+5. Position/name clear: `commit_order` is registered, named
+   actionably, and present in every tool spec (REG-01 pins).
+
+Changes (only these files; `schemas.py`, `agent.py`,
+`tool_trajectory.py`, `features/**`, benchmarks untouched):
+
+- (a) `apps/buyer-api/src/buyer_api/tools.py` — `commit_order`
+  docstring only, behavior unchanged: explicit trigger ("call
+  this when the user wants to buy and you are about to present
+  the winning offer — BEFORE your final text answer, not after
+  it, exactly once"), args copied from the most recent tool
+  results for this product/store (never from the example), one
+  concrete worked example
+  (`commit={"store": "libre_store", "product_id": "fone-xyz",
+  "coupon_code": "PRIMEIRA30"}`), null case (`coupon_code: null`
+  when results confirm no applicable coupon), non-triggers (no
+  call for price-only questions, greetings, clarification, or
+  when there is no composed offer), no prices/shipping, and
+  "after it returns, write your final answer text". The
+  dict/`model_dump()` meta-parenthetical was removed from the
+  model-facing docstring; the essential note (loop may pass a
+  plain dict, normalized here) moved to a plain code comment
+  above the function. State trio writes identical.
+- (b) `packages/shared-python/src/shared_python/prompts.py` —
+  one unconditional bullet inserted immediately before the
+  Portuguese bullet (penultimate): final step on buy intent is
+  to call `commit_order` exactly once with the winning store,
+  product_id and coupon_code (or null) BEFORE the final answer
+  text, including blocked-but-composed partial offers (labeled
+  partial); commit nothing on non-buy turns or when the cap is
+  truly exhausted with no composed option. The Portuguese
+  bullet stays byte-identical and LAST, and `_PT_BULLET` still
+  occurs exactly once, so the `agent.py` rfind draft insertion
+  ([bullet, draft, PT]) holds. No other prompt lines edited.
+
+No schema change: the traces show zero commit attempts and no
+validation errors — the failure is the model never choosing the
+call, not a rejected call. The model demonstrably emits nested
+cart objects for the paid tools, so nested-shape suspicion has
+no supporting evidence; the nested `commit` shape and the
+ACC-010/state-trio contract stay unchanged. Contingency trigger
+for a follow-up human decision: if the coordinator's live rerun
+still yields `commits=[]`, or an attempted commit is rejected on
+shape, then (and only then) evaluate a flat-wrapper schema as a
+separate frozen slice.
+
+No hook implemented: a post-text auto-commit hook would force
+semantics the live evidence does not yet justify. Whether a
+hook is warranted is a follow-up human decision once the
+coordinator reruns seq3/seq9 live with this text-only fix; no
+silent hacks in this slice.
+
+Probe description (offline, honest scope): a spec-surface pin
+through the real `build_agent`
+(`agent.tool_registry.get_all_tool_specs()`) asserts the new
+description reaches the model (trigger, BEFORE-final wording,
+example values, null wording, no `model_dump`/`coerced`) and
+that the schema is unchanged (outer `required=["commit"]`,
+inner `store`/`product_id` required, `coupon_code` optional);
+the parametrized REG-04 scripted `_ScriptedModel` drives the
+real Strands Agent with both `PRIMEIRA30` and null-coupon
+commits, asserting the state trio and `model.calls == 2`; prompt
+pins in both budget-reserve test files assert the new bullet
+substring and PT-still-last. These scripted probes prove
+plumbing + spec surface only — they do NOT prove a live model
+will choose to call `commit_order`. The live witness is the
+coordinator's post-deploy seq3/seq9 rerun; no live/e2e runs in
+this slice.
+
+Risks: example-copying (a model could copy the worked example
+values instead of its tool results) is mitigated by the
+"copied from your most recent tool results ... (never from the
+example below)" wording plus prompt pins, but only the live
+rerun can confirm the mitigation holds. PT-last and draft-line
+pins rely on the penultimate placement; any future prompt edit
+must keep `_PT_BULLET` unique and last-to-anchor. The seq9
+ELETRO10-vs-PRIMEIRA30 tie-break (§14 FLAG: Dynamo `list_coupons`
+sorts by code, so ELETRO10 wins ties) is pre-existing, unchanged
+here, and out of scope for this slice.
+

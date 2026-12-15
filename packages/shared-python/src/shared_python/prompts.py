@@ -47,5 +47,13 @@ Rules:
   never end a buy-intent turn with a ranking and no commit unless the cap
   is truly exhausted with no composed option, in which case present an
   honest partial ranking labeled partial.
+- Final step on buy intent: after composing the best offer (including
+  shipping when quoted, or the best partial offer when a paid tool was
+  blocked), call commit_order exactly once with the winning store,
+  product_id and coupon_code (or null) BEFORE your final answer text —
+  never end a buy-intent turn with a ranking and no commit.
+  Blocked-but-composed still commits; label the presentation partial.
+  Commit nothing on non-buy turns, or when the cap is truly exhausted
+  with no composed option (label any ranking partial).
 - Always answer the user in Portuguese, never in English.
 """
