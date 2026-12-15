@@ -205,6 +205,21 @@ select:focus-visible {
   transform: rotate(0deg);
 }
 
+/* Static widget header (Plan 80 FE-1): presentational identity row
+   heading the opened Sheet — card visuals inherited from .user-widget,
+   full width so it reads as the panel header within the sheet
+   padding, and no pointer affordance. */
+.user-widget-static {
+  cursor: default;
+  width: 100%;
+}
+
+/* Sole sign-out row directly under the widget header (layout only). */
+.sign-out-row {
+  display: flex;
+  margin-top: var(--space-xs);
+}
+
 /* --- Collapsible panels --- */
 
 .panel {
