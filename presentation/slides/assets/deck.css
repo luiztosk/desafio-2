@@ -142,6 +142,7 @@ kbd {
 
 .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
 .cols.kpi { grid-template-columns: 1.35fr 1fr 1fr; }
+.cols.two { grid-template-columns: 1fr 1fr; }
 .card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -184,6 +185,30 @@ kbd {
 .chip-paid { border-color: #e8b64c; color: #f5d78a; }
 .chip-logic { border-color: #9a86d8; color: #d9d2f5; }
 .g-arrow { color: var(--muted); font-size: 20px; }
+
+/* gauntlet station (Como): vertical stage list + side merge + engraving */
+.gauntlet-station .kicker { margin-bottom: 16px; }
+.gauntlet-station h2 { margin-bottom: 20px; }
+.gauntlet-cols { display: grid; grid-template-columns: 1.25fr .75fr; gap: 24px; margin-top: 4px; }
+.stage-merge-row { display: flex; gap: 16px; align-items: center; }
+.stage-list { list-style: none; display: grid; gap: 14px; flex: 1; }
+.stage-list li { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; font-size: 19px; line-height: 1.3; color: var(--text-2); }
+.stage-list li::after { content: "↓"; position: absolute; left: 22px; top: 100%; height: 14px; line-height: 14px; font-size: 13px; color: var(--proof); font-weight: 700; }
+.stage-list li:last-child::after { display: none; }
+.stage-list li.human-gate { border-color: var(--proof); color: var(--text); font-weight: 700; }
+.merge-side { max-width: 250px; flex-shrink: 0; text-align: center; }
+.merge-side .g-chip { display: inline-block; white-space: nowrap; }
+.merge-side .small { margin-top: 8px; font-size: 15px; line-height: 1.45; }
+.gauntlet-cols .checks { margin-top: 14px; gap: 8px; }
+.gauntlet-cols .checks li { padding: 10px 14px 10px 40px; font-size: 18px; line-height: 1.4; }
+.gauntlet-cols .checks li::before { left: 14px; top: 10px; font-size: 18px; }
+.gauntlet-img { display: block; width: 100%; height: 100%; max-height: 560px; object-fit: cover; object-position: center; border: 1px solid var(--line); border-radius: 16px; }
+
+/* ROI-1 pricing table (compact; numbers right-aligned mono, cost emphasized) */
+.roi-table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 17px; }
+.roi-table th, .roi-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; color: var(--text-2); }
+.roi-table th.num, .roi-table td.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.roi-table th.cost, .roi-table td.cost { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--cmp-deck-strong-text); }
 
 /* KPI bars: flat fills only (no gradient in data ink, §5.4). Baseline bar is
    a muted-grey graphic paired with its printed value; agent bar uses the

@@ -39,8 +39,8 @@ Reserve 90s para demo, 90s para números:
 ## Gauntlet (reserva · antes de Mutação)
 
 - Uma frase: "Quem fez não julga o próprio código: aceite congelado por humano antes do código, gates determinísticos fixados são a verdade, e volta no máximo 2 vezes pelo mesmo motivo."
-- Caminhar pelos chips: especificador → humano congela → codificador → limpeza → arquiteto → mutações → QA limpo (só diff + gates crus) → coordenador faz merge só com gates verdes.
-- Construção: 2,5B tokens de entrada (95% cache) e 20M de saída — Ember 1.1, DeepSeek V4.1 Flash e GLM-5.3 Flash via OpenRouter (telemetria relatada pelo apresentador).
+- Caminhar pelos estágios (inglês, de cima para baixo): Specifier → Human freezes (o humano congela o aceite) → Coder → Cleaner → Architect → Hardender → QA clean (só diff + gates crus); à direita, o Merge (coordinator) fecha o loop — merge só com gates verdes.
+- Corredor polonês: autor ≠ revisor, cada juiz é outro agente; loop-back máx. 2 voltas pelo mesmo motivo, depois volta ao dono e escala ao humano.
 - Gatilho: reserva/perguntas — não desloca demo (90s) nem KPI (90s). Detalhe: `presentation/gauntlet.md`.
 
 ## Mutação (reserva · perguntas de confiança)
@@ -57,7 +57,8 @@ Reserve 90s para demo, 90s para números:
 - Facilitador CDP: 1.000 liquidações/mês grátis; depois US$ 0,001/tx flat (gas embutido).
 - Margem por chamada paga: 90–97% a preços atuais; por jornada ≈US$ 0,060 — com o modelo (≈US$ 0,021/jornada, MID) ≈60%.
 - Breakeven de custo fixo: **~39 jornadas/mês** (hospedagem Lambda) vs ~965 (baseline Fargate+ALB).
-- Construção: 2,5B tokens de entrada (95% cache), 20M de saída (ver Como) — rodar custa centavos, construir se paga rápido.
+- Construção: 2,5B tokens de entrada (95% cache), 20M de saída (telemetria do apresentador) — rodar custa centavos, construir se paga rápido.
+- Tabela (ROI código): "e se pagássemos a API?" — sobre a base declarada, DeepSeek ≈US$ 4,40, Ember ≈US$ 11,35, GLM ≈US$ 18,75, Haiku ≈US$ 30,50; suíte completa de benchmark ≈ US$ 0,23.
 - Próximo passo: signer KMS de produção e mainnet precificada; login convite-only já está no ar.
 - Fonte completa: `docs/plans/53-unit-economics.md`.
 

@@ -45,7 +45,7 @@ supersedes the 2026-12-13 figures):
 - Failed x402.org attempts cost 0.00 (never broadcast — facilitator hot
   wallet drained; see Plan 42/41 caveats).
 
-## Build tokens (Como/ROI stations)
+## Build tokens (ROI stations)
 
 - Input tokens: **2.5B**, **95% cached**; output tokens: **20M**.
 - Models via OpenRouter API: Muse Ember 1.1, DeepSeek V4.1 Flash,
@@ -53,6 +53,26 @@ supersedes the 2026-12-13 figures):
 - SOURCE: presenter-reported 2026-12-15 — NOT derivable from the repo tree
   (no token ledger in repo); treat as presenter telemetry. Run-cost figures
   cross-ref Plan 53 below (unchanged).
+
+## Model pricing table (ROI slide)
+
+What-if table on the ROI-1 slide ("e se pagássemos a API?"), presenter-supplied
+OpenRouter pricing snapshot 2026-12-15; basis: 2B cached · 90M uncached ·
+3M output tokens.
+
+| Model | Cache/1M | Input/1M | Output/1M | Est. cost |
+|---|---:|---:|---:|---:|
+| DeepSeek V4.1 Flash | $0.001 | $0.02 | $0.20 | $4.40 |
+| Muse Ember 1.1 | $0.002 | $0.07 | $0.35 | $11.35 |
+| GLM 5.3 Flash | $0.0075 | $0.0375 | $0.125 | $18.75 (standard: $37.50–47.38) |
+| Claude Haiku 5.5 | $0.01 | $0.10 | $0.50 | $30.50 (+ cache write) |
+
+- SOURCE: presenter-supplied OpenRouter snapshot 2026-12-15 — NOT in the repo;
+  verify before any external use.
+- NOTE discrepancy: build telemetry (2.5B input / 95% cached / 20M output) vs
+  table basis (2B cached / 90M uncached / 3M output) — both presenter-supplied,
+  NOT reconciled by us; the table is a what-if on its stated basis, the
+  telemetry totals are the actuals.
 
 ## Economics (ROI station)
 
