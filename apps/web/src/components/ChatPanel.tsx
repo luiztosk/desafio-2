@@ -496,10 +496,10 @@ export default function ChatPanel(props: ChatPanelProps) {
             <label htmlFor="chat-message" className="composer-label">
               Mensagem
             </label>{" "}
-            <InputGroup className="composer-group">
+            <InputGroup className="composer-group focus-within:border-ring has-[[data-slot=input-group-control]:focus-visible]:ring-0">
               <InputGroupTextarea
                 id="chat-message"
-                className="field-sizing-fixed composer-input"
+                className="field-sizing-fixed composer-input outline-none focus-visible:outline-none focus-visible:ring-0"
                 ref={inputRef}
                 rows={3}
                 value={draft}
@@ -507,7 +507,7 @@ export default function ChatPanel(props: ChatPanelProps) {
                 onKeyDown={handleKeyDown}
                 disabled={sending}
               />
-              <InputGroupAddon align="block-end">
+              <InputGroupAddon align="block-end" className="justify-end">
                 <InputGroupButton
                   type="submit"
                   variant="default"

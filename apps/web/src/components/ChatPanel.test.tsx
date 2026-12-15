@@ -828,6 +828,34 @@ describe("ChatPanel composer (ACC-116)", () => {
     expect(composer().classList.contains("field-sizing-content")).toBe(false);
     expect(composer().classList.contains("composer-input")).toBe(true);
   });
+
+  it("ACC-116: composer field carries no focus outline/ring and send sits right", () => {
+    renderPanel();
+    const ta = composer();
+    // Token-exact classList pins: these focus tokens are added only by
+    // OUR composition (the vendored chain carries outline-none and
+    // focus-visible:ring-0 but not focus-visible:outline-none), so a
+    // dropped className edit or a cn merge that swallows them fails here.
+    expect(ta.classList.contains("focus-visible:outline-none")).toBe(true);
+    expect(ta.classList.contains("focus-visible:ring-0")).toBe(true);
+    const group = ta.closest('[data-slot="input-group"]');
+    expect(group?.classList.contains("focus-within:border-ring")).toBe(true);
+    // The vendored group carries has-[...]:focus-visible]:ring-[3px];
+    // our has-ring-0 must survive the cn merge over it or the focus
+    // halo returns in a browser (jsdom cannot paint it either way).
+    expect(
+      group?.classList.contains(
+        "has-[[data-slot=input-group-control]:focus-visible]:ring-0",
+      ),
+    ).toBe(true);
+    const addon = group?.querySelector('[data-slot="input-group-addon"]');
+    // cn (tailwind-merge) must resolve our justify-end over the vendored
+    // block-end justify-start; a substring pin would pass on either.
+    expect(addon?.classList.contains("justify-end")).toBe(true);
+    expect(addon?.classList.contains("justify-start")).toBe(false);
+    expect(addon?.getAttribute("data-align")).toBe("block-end");
+    expect(addon?.contains(sendButton())).toBe(true);
+  });
 });
 
 describe("ChatPanel send icon and conversation id (draft supplement)", () => {

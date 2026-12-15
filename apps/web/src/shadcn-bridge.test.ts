@@ -144,6 +144,28 @@ describe("ChatPanel composer autosize contract (Plan 78, ACC-116)", () => {
       ".composer-group {\n  flex: 1;\n  min-width: 0;\n}",
     );
   });
+
+  // Composer focus chrome (slice composer-focus-send-side): the
+  // scoped rules below have no jsdom footprint (vitest never loads
+  // the styles.css cascade; import.meta.url is http-scheme there),
+  // so they are pinned at file level like the autosize contract
+  // above. A deleted rule leaves every DOM test in
+  // ChatPanel.test.tsx green while the square textarea outline
+  // (M4) or the group focus shadow (M5) returns in a browser.
+  it("suppresses the global textarea outline on the composer field", () => {
+    expect(stylesCss).toMatch(
+      /\.composer-input:focus\s*\{[^}]*outline:\s*none/,
+    );
+  });
+
+  it("recolors the group border and suppresses its shadow on focus-within", () => {
+    expect(stylesCss).toMatch(
+      /\.composer-group:focus-within\s*\{[^}]*border-color:\s*var\(--ring\)/,
+    );
+    expect(stylesCss).toMatch(
+      /\.composer-group:focus-within\s*\{[^}]*box-shadow:\s*none/,
+    );
+  });
 });
 
 describe("styles.css scroller retirements (Plan 78)", () => {
