@@ -132,9 +132,21 @@ def test_keywords_materialized_sorted_union_everywhere():
         assert set(CATEGORY_KEYWORDS[record["category"]]) <= set(keywords), product_id
     assert "smartfone" in CATALOG["prod_1003el263"]["keywords"]
     assert "fone de ouvido" in CATALOG["fone-xyz"]["keywords"]
-    assert "smart_home" in CATALOG["prod_1006el624"]["keywords"]
+    # search-relevance hygiene: no cross-bucket category-label tokens on
+    # legacy products (smart_home/gaming_pc legitimately shrunk away).
+    assert "smart_home" not in CATALOG["prod_1006el624"]["keywords"]
+    assert "smartphone" not in CATALOG["prod_1006el624"]["keywords"]
     assert "smart home" in CATALOG["prod_8001sh225"]["keywords"]
-    assert "gaming_pc" in CATALOG["prod_2005hw904"]["keywords"]
+    assert "gaming_pc" not in CATALOG["prod_2005hw904"]["keywords"]
+    assert "mouse gamer" not in CATALOG["prod_2005hw904"]["keywords"]
+    assert "mouse gamer" in CATALOG["prod_2006hw377"]["keywords"]
+    assert CATALOG["fone-xyz"]["keywords"] == [
+        "eletronico",
+        "eletronicos",
+        "fone de ouvido",
+        "headphone",
+        "headset",
+    ]
 
 
 def test_category_keywords_exported_from_package():
@@ -161,14 +173,15 @@ def test_search_category_only_smart_home(client):
     response = client.get(SEARCH, params={"category": "smart_home"})
 
     assert response.status_code == 200
-    assert "prod_1006el624" in _ids(response)
-    # Legacy electronics smart-speaker extras (prod_1006el624,
-    # prod_1023el4a9) also carry the smart_home keyword.
+    assert len(_ids(response)) == 10
+    # Tier-0 exact-category matches fill the cap; the legacy Echo products
+    # (electronics category) lost the smart_home bucket token in the
+    # search-relevance keyword hygiene and no longer match at all.
     assert all(
-        item["category"] == "smart_home"
-        or item["product_id"] in {"prod_1006el624", "prod_1023el4a9"}
-        for item in response.json()["products"]
+        item["category"] == "smart_home" for item in response.json()["products"]
     )
+    assert "prod_1006el624" not in _ids(response)
+    assert "prod_1023el4a9" not in _ids(response)
 
 
 def test_search_category_and_brand_triangulation(client):
@@ -177,7 +190,13 @@ def test_search_category_and_brand_triangulation(client):
     )
 
     assert response.status_code == 200
-    assert "prod_1003el263" in _ids(response)
+    # search-relevance hygiene dropped the "phones" bucket token from the
+    # legacy Galaxy extra: category=phones is now exact-category only, so
+    # the tier-0 v2 Samsung phones fill the result (the legacy phone stays
+    # reachable via name/brand triangulation below).
+    assert "prod_5001ph192" in _ids(response)
+    assert "prod_1003el263" not in _ids(response)
+    assert all(item["category"] == "phones" for item in response.json()["products"])
 
 
 def test_search_keyword_queries_triangulated_with_brand(client):

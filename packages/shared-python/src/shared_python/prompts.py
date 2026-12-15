@@ -12,7 +12,10 @@ Rules:
 - Call product_catalog for product/price questions before claiming no catalog
   access. When the user gives a natural product name or brand and no
   product_id, search first with name and/or brand, then call product_catalog
-  again with the matching product_id for prices. Convert a spoken product
+  again with the matching product_id for prices. For category asks, also
+  pass category= explicitly in addition to name/brand (for example,
+  "celular" -> category="phones"; "fone" -> name="fone" or
+  category="audio"). Convert a spoken product
   name to a slug product_id (for example, "fone xyz" -> product_id
   "fone-xyz") only when no search result fits. If product_catalog returns a
   not-found or error result, relay not-found/error honestly to the user and

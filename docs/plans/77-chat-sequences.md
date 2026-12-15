@@ -1871,4 +1871,100 @@ winner `mara_stores`, AUDIO40 category-gated, paid trajectory cost
 comparison untouched, diff scope exactly the five allowed files;
 focused seq11/prompt-pin probes green (31 + 8 passed).
 
+## 21. Outcome — search relevance: keyword hygiene + relevance tiers (2026-12-15, branch `slice/search-relevance`, base `main`)
+
+Coordinator live evidence (deployed seller search): `name=celular`,
+`name=smartphone`, `name=smartfone` and `name=fone` all returned the
+identical alphabetical top-10 starting "Amazon Echo Dot..." — the legacy
+broad-bucket keyword lists polluted every product in the bucket and the
+sort was pure (normalized name, product_id) with no relevance tiers, so a
+"smartphone/celular" ask surfaced an alphabetical clip and the model
+answered with an iPhone only.
+
+Keyword hygiene (sim-data `catalog.py` only; ids/names/brands/categories/
+prices/weights verified byte-identical for all 264 records): a product now
+carries only its OWN category's keywords plus genuine synonyms of that
+product. `CATEGORY_KEYWORDS["electronics"]` shrinks 27 → 2 generic terms
+(`eletronico`, `eletronicos`; the 25 removed terms — celular/smartphone/
+tv/console/drone/fone/... — were cross-category vocabulary); `hardware`
+shrinks 18 → 13 (audio terms `fone`, `fone de ouvido`, `headphone`,
+`headset`, `ouvido` removed). `PRODUCT_EXTRA_KEYWORDS` audited per
+product: bucket-label tokens dropped everywhere (`phones` on 8 legacy
+phones, `audio` on 9 legacy audio products incl. `fone-xyz`/`fone-abc`,
+`gaming_pc` on 6 mice + 3 monitors + 11 gaming chairs, `smart_home` on
+2 legacy Echo products) plus the non-synonym `informatica` on mice/
+monitors; office mice (Logitech M170, MX Master 3S) keep plain `mouse`
+only (gaming mice keep `mouse gamer`); JBL Flip 7 speaker extras corrected
+from fone/headphone/headset to `caixa de som`/`speaker`; true earbuds gain
+`earbud`/`earbuds`; the two streaming sticks (previously the only legacy
+electronics products with no product-type keyword) gain `streaming stick`
+(+ `tv` on the Fire TV Stick). Materialization stays the single sorted
+union. Counts: materialized keyword tokens 3585 → 2826 (−759), category
+lists 122 → 92 tokens, extras 166 → 120 tokens over 59 → 61 entries,
+64 of 264 records' keyword sets changed. `fone-xyz` is now exactly
+`[eletronico, eletronicos, fone de ouvido, headphone, headset]` (no
+celular/smartphone/tv/drone/console) and legacy Echo products no longer
+carry `smartphone`.
+
+Relevance tiers (seller `_search_products`): AND matching is unchanged
+(`_normalized_name_if_match` and its helpers untouched); matched records
+now sort by (tier, normalized name, product_id) with the cap of 10 applied
+AFTER the tier sort. Tier is the BEST (minimum) per-param field tier:
+name param → 0 name-field substring, 1 brand-field substring, else 2
+(category-field/keyword haystack only); brand param → 1 (it matches the
+brand field only); category param → 0 exact normalized category, else 2
+(keyword-substring fallback). No params → tier 0 for all (pure name order,
+legacy unfiltered behavior preserved). `_name_query_tier` +
+`_search_relevance_tier` helpers document this precisely. Effect on the
+live probes: `name=celular|smartphone|smartfone` now return phone products
+only (all 10), `name=fone` leads with the name-hit fones then the audio
+block, `category=phones` alone returns tier-0 phones only, and
+`name=tv` returns just the Fire TV Stick + 3 TVs. Brand+name
+triangulation is unchanged (`smartfone`+Samsung still reaches the legacy
+Galaxy A17 tier-2; `Galaxy`+Samsung is all tier-0 name hits, same order
+as before).
+
+Prompt (`prompts.py`, inside the existing product_catalog search bullet;
+PT last bullet unchanged): category asks must also pass `category=`
+explicitly in addition to name/brand — `"celular" -> category="phones"`,
+`"fone" -> name="fone" or category="audio"`.
+
+Pins legitimately updated (keyword sets that shrunk): `smart_home` no
+longer on legacy Echo `prod_1006el624` and `gaming_pc`/`mouse gamer` no
+longer on office mouse `prod_2005hw904` (replaced by absence pins + exact
+`fone-xyz` set pin) in `test_catalog_v2_hardening`; `category=smart_home`
+now asserts tier-0-only top-10 with both legacy Echo products excluded;
+`category=phones`+Samsung now asserts the v2 Samsung phone present and the
+legacy Galaxy absent (it lost the `phones` bucket token; still reachable
+via `smartfone`+Samsung). Root search-hardening order pins updated for
+tiers (`target` name query: name hits before the brand hit; combined
+name+brand: tier-0 `p-both` before tier-1 `p-brandonly`).
+
+Ambiguities recorded: (1) the brief's "all top-5 category=phones" for
+`celular/smartphone/smartfone` cannot hold literally while the 8 legacy
+phones keep their genuine `celular/smartphone/smartfone` extras — all
+matches are tier-2 keyword hits sorted alphabetically, so legacy
+`Apple iPhone 16e/17` (category `electronics`) interleave at positions
+1–2 ahead of v2 phones; the pinned contract is instead: top-10 are phone
+products ONLY (v2 `phones` category or the 8 legacy phone ids), zero
+non-phones. Changing legacy categories was out of scope (ids/prices/§18
+pins frozen). (2) `name=fone` substring-matches the `smartfone` keyword,
+so legacy iPhones appear at positions 9–10 of the fone results (tier-2,
+after the name-hit fones and the audio block); substring semantics are
+frozen (§18 mid-word pins), left unchanged.
+
+Gates: duplication-first PASS (0.7%). `./scripts/gates/check.sh` run 1
+FAIL complexity (CRAP 11 in `_search_relevance_tier`; loop-back 1:
+split into `_name_query_tier`, CRAP 5/7) + mutation `survived=4` all in
+new code (loop-back 1: missing-field `or "XXXX"` fallback mutants killed
+by direct tier pins with absent name/brand/category, and the
+brand-param-dropped call-site mutant killed by an ordering pin where the
+brand param supplies the best tier). Run 2 exit 0: PASS test, PASS lint,
+PASS complexity (877 functions, 0 at/over CRAP 10), PASS deps, PASS
+duplication, PASS mutation (`survived=0 unchecked=0`, 8205 mutants;
+3 pre-existing timeouts ignored). No live runs/reseed in slice
+(coordinator regenerates the snapshot, reseeds, deploys, and witnesses
+the live searches). Scope: `packages/sim-data/**`, `apps/seller-api/**`,
+`prompts.py`, `tests/**`, this note.
+
 

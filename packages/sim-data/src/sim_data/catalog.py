@@ -854,21 +854,23 @@ for _v2_bucket in _V2_BUCKETS:
 # ---------------------------------------------------------------------------
 # Search keywords (single source): per-category keywords plus per-product
 # extras, materialized onto every catalog record below.
+#
+# Hygiene (slice/search-relevance): a product carries ONLY its OWN
+# category's keywords plus genuine synonyms of that product. Legacy broad
+# buckets (electronics/hardware) hold only generic own-bucket terms;
+# product-type synonyms (celular, fone, tv, ...) live in
+# PRODUCT_EXTRA_KEYWORDS on the products they truly describe, and no
+# extra carries another bucket's category-label token (phones/audio/
+# gaming_pc/smart_home) or a non-synonym department word (informatica).
 # ---------------------------------------------------------------------------
 CATEGORY_KEYWORDS: dict[str, list[str]] = {
     "electronics": [
-        "audio", "caixa de som", "camera", "celular", "console", "drone",
-        "earbud", "earbuds", "eletronico", "eletronicos", "fone",
-        "fone de ouvido", "headphone", "headphones", "headset", "ouvido",
-        "relogio inteligente", "smart tv", "smartphone", "smartfone",
-        "smartwatch", "speaker", "tablet", "televisao", "telefone", "tv",
-        "videogame",
+        "eletronico", "eletronicos",
     ],
     "hardware": [
-        "fonte", "fone", "fone de ouvido", "gamer", "headphone", "headset",
-        "informatica", "memoria ram", "monitor", "motherboard", "mouse",
-        "notebook gamer", "ouvido", "pc gamer", "placa de video",
-        "processador", "ssd", "teclado",
+        "fonte", "gamer", "informatica", "memoria ram", "monitor",
+        "motherboard", "mouse", "notebook gamer", "pc gamer",
+        "placa de video", "processador", "ssd", "teclado",
     ],
     "furniture": [
         "cadeira", "cadeira de escritorio", "cadeira gamer", "chair",
@@ -907,51 +909,56 @@ CATEGORY_KEYWORDS: dict[str, list[str]] = {
 
 PRODUCT_EXTRA_KEYWORDS: dict[str, list[str]] = {
     # legacy phones
-    "prod_1003el263": ["phones", "smartphone", "celular", "smartfone", "telefone"],
-    "prod_1004el730": ["phones", "smartphone", "celular", "smartfone", "telefone"],
-    "prod_1008el3x9": ["phones", "smartphone", "celular", "smartfone", "telefone"],
-    "prod_1009el8m2": ["phones", "smartphone", "celular", "smartfone", "telefone"],
-    "prod_1011el9w4": ["phones", "smartphone", "celular", "smartfone", "telefone"],
-    "prod_1015el4v9": ["phones", "smartphone", "celular", "smartfone", "telefone"],
-    "prod_1016el1z6": ["phones", "smartphone", "celular", "smartfone", "telefone"],
-    "prod_1018el3d8": ["phones", "smartphone", "celular", "smartfone", "telefone"],
+    "prod_1003el263": ["celular", "smartfone", "smartphone", "telefone"],
+    "prod_1004el730": ["celular", "smartfone", "smartphone", "telefone"],
+    "prod_1008el3x9": ["celular", "smartfone", "smartphone", "telefone"],
+    "prod_1009el8m2": ["celular", "smartfone", "smartphone", "telefone"],
+    "prod_1011el9w4": ["celular", "smartfone", "smartphone", "telefone"],
+    "prod_1015el4v9": ["celular", "smartfone", "smartphone", "telefone"],
+    "prod_1016el1z6": ["celular", "smartfone", "smartphone", "telefone"],
+    "prod_1018el3d8": ["celular", "smartfone", "smartphone", "telefone"],
     # legacy audio
-    "prod_1005el158": ["audio", "fone de ouvido", "headphone", "headset"],
-    "prod_1013el6r3": ["audio", "fone de ouvido", "headphone", "headset"],
-    "prod_1019el9f5": ["audio", "fone de ouvido", "headphone", "headset"],
-    "prod_1021el6j4": ["audio", "fone de ouvido", "headphone", "headset"],
-    "prod_1022el8s1": ["audio", "fone de ouvido", "headphone", "headset"],
-    "prod_2008hw143": ["audio", "fone de ouvido", "headphone", "headset"],
-    "prod_2019hw3h8": ["audio", "fone de ouvido", "headphone", "headset"],
-    "fone-xyz": ["audio", "fone de ouvido", "headphone", "headset"],
-    "fone-abc": ["audio", "fone de ouvido", "headphone", "headset"],
+    "prod_1005el158": ["fone de ouvido", "headphone", "headset"],
+    "prod_1013el6r3": ["caixa de som", "speaker"],
+    "prod_1019el9f5": ["fone de ouvido", "headphone", "headset"],
+    "prod_1021el6j4": ["earbud", "earbuds", "fone de ouvido"],
+    "prod_1022el8s1": ["earbud", "earbuds", "fone de ouvido"],
+    "prod_2008hw143": ["fone de ouvido", "headphone", "headset"],
+    "prod_2019hw3h8": ["fone de ouvido", "headphone", "headset"],
+    "fone-xyz": ["fone de ouvido", "headphone", "headset"],
+    "fone-abc": ["fone de ouvido", "headphone", "headset"],
     # TVs
     "prod_1007el395": ["televisao", "smart tv", "tv"],
     "prod_1014el8t5": ["televisao", "smart tv", "tv"],
     "prod_1020el2h7": ["televisao", "smart tv", "tv"],
+    # streaming sticks
+    "prod_1012el2n8": ["streaming stick", "tv"],
+    "prod_1025el1e3": ["streaming stick"],
     # mice
-    "prod_2005hw904": ["mouse gamer", "informatica", "gaming_pc"],
-    "prod_2006hw377": ["mouse gamer", "informatica", "gaming_pc"],
-    "prod_2015hw7z4": ["mouse gamer", "informatica", "gaming_pc"],
-    "prod_2016hw5b1": ["mouse gamer", "informatica", "gaming_pc"],
-    "prod_2024hw5s9": ["mouse gamer", "informatica", "gaming_pc"],
-    "prod_2026hw7w3": ["mouse gamer", "informatica", "gaming_pc"],
+    # Office mice (M170, MX Master 3S) carry plain "mouse" only; gaming
+    # mice keep "mouse gamer". No bucket-label tokens anywhere.
+    "prod_2005hw904": ["mouse"],
+    "prod_2006hw377": ["mouse gamer"],
+    "prod_2015hw7z4": ["mouse gamer"],
+    "prod_2016hw5b1": ["mouse gamer"],
+    "prod_2024hw5s9": ["mouse"],
+    "prod_2026hw7w3": ["mouse gamer"],
     # monitors
-    "prod_2007hw728": ["monitor gamer", "gaming_pc", "informatica"],
-    "prod_2017hw1d9": ["monitor gamer", "gaming_pc", "informatica"],
-    "prod_2018hw6f3": ["monitor gamer", "gaming_pc", "informatica"],
+    "prod_2007hw728": ["monitor gamer"],
+    "prod_2017hw1d9": ["monitor gamer"],
+    "prod_2018hw6f3": ["monitor gamer"],
     # gaming chairs
-    "prod_3001fu562": ["cadeira gamer", "gaming_pc"],
-    "prod_3002fu918": ["cadeira gamer", "gaming_pc"],
-    "prod_3003fu274": ["cadeira gamer", "gaming_pc"],
-    "prod_3007fu8x4": ["cadeira gamer", "gaming_pc"],
-    "prod_3008fu3n7": ["cadeira gamer", "gaming_pc"],
-    "prod_3011fu8v6": ["cadeira gamer", "gaming_pc"],
-    "prod_3013fu7z3": ["cadeira gamer", "gaming_pc"],
-    "prod_3016fu6f7": ["cadeira gamer", "gaming_pc"],
-    "prod_3021fu2p1": ["cadeira gamer", "gaming_pc"],
-    "prod_3022fu5s7": ["cadeira gamer", "gaming_pc"],
-    "prod_3024fu7w9": ["cadeira gamer", "gaming_pc"],
+    "prod_3001fu562": ["cadeira gamer"],
+    "prod_3002fu918": ["cadeira gamer"],
+    "prod_3003fu274": ["cadeira gamer"],
+    "prod_3007fu8x4": ["cadeira gamer"],
+    "prod_3008fu3n7": ["cadeira gamer"],
+    "prod_3011fu8v6": ["cadeira gamer"],
+    "prod_3013fu7z3": ["cadeira gamer"],
+    "prod_3016fu6f7": ["cadeira gamer"],
+    "prod_3021fu2p1": ["cadeira gamer"],
+    "prod_3022fu5s7": ["cadeira gamer"],
+    "prod_3024fu7w9": ["cadeira gamer"],
     # office chairs
     "prod_3004fu689": ["cadeira de escritorio"],
     "prod_3009fu9q5": ["cadeira de escritorio"],
@@ -969,12 +976,10 @@ PRODUCT_EXTRA_KEYWORDS: dict[str, list[str]] = {
     "prod_3015fu1d4": ["suporte monitor"],
     # smart speakers
     "prod_1006el624": [
-        "smart_home", "casa inteligente", "alexa", "assistente virtual",
-        "smart speaker",
+        "casa inteligente", "alexa", "assistente virtual", "smart speaker",
     ],
     "prod_1023el4a9": [
-        "smart_home", "casa inteligente", "alexa", "assistente virtual",
-        "smart speaker",
+        "casa inteligente", "alexa", "assistente virtual", "smart speaker",
     ],
     # consoles
     "prod_1001el482": ["console", "videogame"],

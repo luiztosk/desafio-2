@@ -166,6 +166,23 @@ def test_search_mid_word_substring(client):
     }
 
 
+def test_search_relevance_name_hit_beats_keyword_hit(client, extra_products):
+    _install(
+        extra_products,
+        {
+            "rel-kw": {
+                **_record("Aardvark RelWidget", "OtherBrand"),
+                "keywords": ["relkw"],
+            },
+            "rel-name": _record("Zebra Relkw Pro", "OtherBrand"),
+        },
+    )
+
+    response = _search(client, {"name": "relkw"})
+
+    assert _ids(response) == ["rel-name", "rel-kw"]
+
+
 @pytest.mark.parametrize("fragment", ["fone-xyz", "prod_1001"])
 def test_search_product_id_fragment_not_matched(client, fragment):
     response = _search(client, {"name": fragment})
