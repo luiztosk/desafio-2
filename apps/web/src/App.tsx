@@ -8,6 +8,8 @@ import ChatPanel from "./components/ChatPanel";
 import type { LocalConversation } from "./components/ChatPanel";
 import { createConversation, newId, projectHistory } from "./components/ChatPanel";
 import AccountSheet from "./components/AccountSheet";
+import { ActivityIcon } from "./components/AuthoredIcons";
+import TracePanel, { useTracesState } from "./components/TracePanel";
 import AuthScreen from "./components/AuthScreen";
 import { Button } from "./components/ui/button";
 import { ApiError, createChatTask, getChatTask, loadSession, loadSessions } from "./apiClient";
@@ -112,6 +114,12 @@ export default function App() {
   // Latest token resolver + active poll cancel (Plan 63 §20 pins 4-6):
   // a poll spans renders, so it must never close over a stale token.
   const resolveTokenRef = useRef<() => Promise<string>>(async () => "");
+  // Traces split auto-refresh seam (Plan 80 FE-2): performTurn spans
+  // renders, so it reads the open flag + loader through refs (same
+  // pattern as resolveTokenRef) instead of closing over stale values.
+  // The loader ref is re-pointed every render at the hook call below.
+  const tracesOpenRef = useRef(false);
+  const loadTracesRef = useRef<() => Promise<void>>(async () => {});
   const pollCancelRef = useRef<(() => void) | null>(null);
   const unmountedRef = useRef(false);
   const detailInFlightRef = useRef<Set<string>>(new Set());
@@ -124,6 +132,9 @@ export default function App() {
   const [activeId, setActiveId] = useState(initialConversation.id);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<UiError | null>(null);
+  // Traces split visibility (Plan 80 FE-2): closed = chat full width
+  // exactly as before; open = 57/43 split (desktop) / stacked (mobile).
+  const [tracesOpen, setTracesOpen] = useState(false);
 
   const activeConversation =
     conversations.find((c) => c.id === activeId) ?? conversations[0];
@@ -145,6 +156,7 @@ export default function App() {
     setHeldToken(tokenValue);
     setTokenEpoch((epoch) => epoch + 1);
     tokenEpochRef.current += 1;
+    setTracesOpen(false);
     // Fresh sign-in starts a clean local slate, then hydrates the
     // account's server sessions as unhydrated stubs (Plan 69 §D-E).
     const placeholder = createConversation();
@@ -160,6 +172,7 @@ export default function App() {
     setHeldToken(null);
     setTokenEpoch((epoch) => epoch + 1);
     tokenEpochRef.current += 1;
+    setTracesOpen(false);
   };
 
   // List hydrate (Plan 69 §D-E): fetch own summaries with the just-
@@ -508,6 +521,26 @@ export default function App() {
           void handleSessionExpired();
           break;
       }
+      // Auto-refresh seam (Plan 80 FE-2 ACC-120): every terminal poll
+      // kind except expired (session slate resets there) and the
+      // early-returned cancelled kind reloads an OPEN split exactly
+      // once; a closed split fetches nothing until reopened. Reads
+      // completion state only — poll/auth logic is untouched.
+      const TERMINAL_REFRESH_KINDS = [
+        "completed",
+        "failed",
+        "not-found",
+        "other-error",
+        "capped",
+      ] as const;
+      if (
+        TERMINAL_REFRESH_KINDS.includes(
+          result.kind as (typeof TERMINAL_REFRESH_KINDS)[number],
+        ) &&
+        tracesOpenRef.current
+      ) {
+        void loadTracesRef.current();
+      }
     } catch (caught) {
       if (unmountedRef.current) {
         return;
@@ -564,6 +597,28 @@ export default function App() {
       return;
     }
     setError(toUiError(apiError));
+  };
+
+  // Traces owner (Plan 80 FE-2): mounted in the authenticated shell
+  // lifecycle via the epoch slate reset (tokenEpoch bump clears rows
+  // and closes the split in applySignedInToken/clearSession), so no
+  // rows leak across accounts and no fetch fires with an empty token
+  // (the hook never auto-loads; only open/terminal/refresh call it).
+  const tracesState = useTracesState({
+    token: idToken ?? "",
+    resolveToken,
+    onError: handlePanelError,
+    resetEpoch: tokenEpoch,
+  });
+  loadTracesRef.current = tracesState.loadTraces;
+  tracesOpenRef.current = tracesOpen;
+
+  const handleToggleTraces = () => {
+    const nextOpen = !tracesOpen;
+    setTracesOpen(nextOpen);
+    if (nextOpen) {
+      void tracesState.loadTraces();
+    }
   };
 
   // Shared detail loader (Plan 69 §D-E): one guarded fetch path for
@@ -665,15 +720,27 @@ export default function App() {
     <div className="app-shell">
       <header className="app-header">
         <h1 className="app-title">desafio-2 — Agente x402</h1>
-        <AccountSheet
-          token={idToken ?? ""}
-          resolveToken={resolveToken}
-          resetEpoch={tokenEpoch}
-          onError={handlePanelError}
-          onSignOut={handleSignOut}
-          email={accountEmail}
-          isAdmin={isAdmin}
-        />
+        <div className="app-header-actions">
+          <button
+            type="button"
+            className="traces-toggle"
+            aria-pressed={tracesOpen}
+            aria-label="Traces"
+            title="Traces"
+            onClick={handleToggleTraces}
+          >
+            <ActivityIcon />
+          </button>
+          <AccountSheet
+            token={idToken ?? ""}
+            resolveToken={resolveToken}
+            resetEpoch={tokenEpoch}
+            onError={handlePanelError}
+            onSignOut={handleSignOut}
+            email={accountEmail}
+            isAdmin={isAdmin}
+          />
+        </div>
       </header>
 
       {error !== null ? (
@@ -700,7 +767,7 @@ export default function App() {
         </div>
       ) : null}
 
-      <main className="app-main">
+      <main className={tracesOpen ? "app-main app-main--split" : "app-main"}>
         <ChatPanel
           conversations={conversations}
           activeConversation={activeConversation}
@@ -710,6 +777,12 @@ export default function App() {
           onSend={handleSend}
           onRetry={handleRetry}
         />
+        {tracesOpen ? (
+          <TracePanel
+            state={tracesState}
+            turns={activeConversation.turns}
+          />
+        ) : null}
       </main>
     </div>
   );
