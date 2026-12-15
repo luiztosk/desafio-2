@@ -707,25 +707,6 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "smartwatch"
     ]
   },
-  "prod_1011el9w4": {
-    "name": "Apple iPhone 17 256GB",
-    "brand": "Apple",
-    "prices_by_store": {
-      "china_store": 5716.31,
-      "libre_store": 6177.15,
-      "mara_stores": 5025.7
-    },
-    "weight_kg": 0.2,
-    "category": "electronics",
-    "keywords": [
-      "celular",
-      "eletronico",
-      "eletronicos",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
   "prod_1012el2n8": {
     "name": "Amazon Fire TV Stick HD",
     "brand": "Amazon",
@@ -2233,47 +2214,6 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "headset"
     ]
   },
-  "prod_5001ph192": {
-    "name": "Samsung Galaxy A07 128GB",
-    "brand": "Samsung",
-    "prices_by_store": {
-      "china_store": 1062.3,
-      "libre_store": 920.12,
-      "mara_stores": 1042.94
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5002ph329": {
-    "name": "Samsung Galaxy A07 256GB",
-    "brand": "Samsung",
-    "prices_by_store": {
-      "china_store": 967.79,
-      "libre_store": 1032.18
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
   "prod_5003ph466": {
     "name": "Samsung Galaxy A07 512GB",
     "brand": "Samsung",
@@ -2314,94 +2254,12 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "telefone"
     ]
   },
-  "prod_5005ph740": {
-    "name": "Samsung Galaxy A27 256GB",
-    "brand": "Samsung",
-    "prices_by_store": {
-      "china_store": 1369.72,
-      "libre_store": 1637.43,
-      "mara_stores": 1176.63
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5006ph877": {
-    "name": "Samsung Galaxy A27 512GB",
-    "brand": "Samsung",
-    "prices_by_store": {
-      "china_store": 1151.1,
-      "libre_store": 1577.79
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
   "prod_5007ph014": {
     "name": "Samsung Galaxy S25 FE 128GB",
     "brand": "Samsung",
     "prices_by_store": {
       "libre_store": 3428.72,
       "mara_stores": 3020.21
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5008ph151": {
-    "name": "Samsung Galaxy S25 FE 256GB",
-    "brand": "Samsung",
-    "prices_by_store": {
-      "china_store": 3434.47,
-      "mara_stores": 3088.34
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5009ph288": {
-    "name": "Samsung Galaxy S25 FE 512GB",
-    "brand": "Samsung",
-    "prices_by_store": {
-      "china_store": 2929.78,
-      "libre_store": 4024.42,
-      "mara_stores": 3111.4
     },
     "weight_kg": 0.2,
     "category": "phones",
@@ -2436,134 +2294,12 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "telefone"
     ]
   },
-  "prod_5011ph562": {
-    "name": "Motorola Moto G55 256GB",
-    "brand": "Motorola",
-    "prices_by_store": {
-      "libre_store": 1185.62,
-      "mara_stores": 1154.88
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5012ph699": {
-    "name": "Motorola Moto G55 512GB",
-    "brand": "Motorola",
-    "prices_by_store": {
-      "china_store": 1089.08,
-      "mara_stores": 1206.19
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5013ph836": {
-    "name": "Motorola Moto G85 128GB",
-    "brand": "Motorola",
-    "prices_by_store": {
-      "china_store": 1871.15,
-      "libre_store": 1444.52,
-      "mara_stores": 1617.22
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5014ph973": {
-    "name": "Motorola Moto G85 256GB",
-    "brand": "Motorola",
-    "prices_by_store": {
-      "china_store": 1645.68,
-      "libre_store": 1913.08
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
   "prod_5015ph110": {
     "name": "Motorola Moto G85 512GB",
     "brand": "Motorola",
     "prices_by_store": {
       "libre_store": 1366.06,
       "mara_stores": 1529.01
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5016ph247": {
-    "name": "Xiaomi Redmi 15 128GB",
-    "brand": "Xiaomi",
-    "prices_by_store": {
-      "china_store": 1136.26,
-      "mara_stores": 915.05
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5017ph384": {
-    "name": "Xiaomi Redmi 15 256GB",
-    "brand": "Xiaomi",
-    "prices_by_store": {
-      "china_store": 849.27,
-      "libre_store": 965.59,
-      "mara_stores": 1148.56
     },
     "weight_kg": 0.2,
     "category": "phones",
@@ -2598,73 +2334,12 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "telefone"
     ]
   },
-  "prod_5019ph658": {
-    "name": "POCO X8 Pro 128GB",
-    "brand": "POCO",
-    "prices_by_store": {
-      "libre_store": 1730.54,
-      "mara_stores": 2106.71
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
   "prod_5020ph795": {
     "name": "POCO X8 Pro 256GB",
     "brand": "POCO",
     "prices_by_store": {
       "china_store": 1460.64,
       "mara_stores": 1738.98
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5021ph932": {
-    "name": "POCO X8 Pro 512GB",
-    "brand": "POCO",
-    "prices_by_store": {
-      "china_store": 1656.32,
-      "libre_store": 1598.51,
-      "mara_stores": 1995.99
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5022ph069": {
-    "name": "Realme C75 128GB",
-    "brand": "Realme",
-    "prices_by_store": {
-      "china_store": 763.99,
-      "libre_store": 785.59
     },
     "weight_kg": 0.2,
     "category": "phones",
@@ -2699,67 +2374,6 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "telefone"
     ]
   },
-  "prod_5024ph343": {
-    "name": "Realme C75 512GB",
-    "brand": "Realme",
-    "prices_by_store": {
-      "china_store": 875.44,
-      "mara_stores": 920.97
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5025ph480": {
-    "name": "Infinix Note 50 128GB",
-    "brand": "Infinix",
-    "prices_by_store": {
-      "china_store": 1203.98,
-      "libre_store": 1321.66,
-      "mara_stores": 1330.26
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5026ph617": {
-    "name": "Infinix Note 50 256GB",
-    "brand": "Infinix",
-    "prices_by_store": {
-      "china_store": 987.02,
-      "libre_store": 1300.24
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
   "prod_5027ph754": {
     "name": "Infinix Note 50 512GB",
     "brand": "Infinix",
@@ -2768,107 +2382,6 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1295.5
     },
     "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5028ph891": {
-    "name": "Apple iPhone 17e 128GB",
-    "brand": "Apple",
-    "prices_by_store": {
-      "china_store": 3070.55,
-      "mara_stores": 4151.03
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5029ph028": {
-    "name": "Apple iPhone 17e 256GB",
-    "brand": "Apple",
-    "prices_by_store": {
-      "china_store": 3397.13,
-      "libre_store": 3462.44,
-      "mara_stores": 4373.79
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5030ph165": {
-    "name": "Apple iPhone 17e 512GB",
-    "brand": "Apple",
-    "prices_by_store": {
-      "china_store": 3255.63,
-      "libre_store": 3074.62
-    },
-    "weight_kg": 0.2,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5031ph302": {
-    "name": "Asus ROG Phone 9 128GB",
-    "brand": "Asus",
-    "prices_by_store": {
-      "libre_store": 4997.4,
-      "mara_stores": 5524.74
-    },
-    "weight_kg": 0.25,
-    "category": "phones",
-    "keywords": [
-      "5g",
-      "android",
-      "aparelho celular",
-      "celular",
-      "iphone",
-      "smartfone",
-      "smartphone",
-      "telefone"
-    ]
-  },
-  "prod_5032ph439": {
-    "name": "Asus ROG Phone 9 256GB",
-    "brand": "Asus",
-    "prices_by_store": {
-      "china_store": 6226.67,
-      "mara_stores": 5647.52
-    },
-    "weight_kg": 0.25,
     "category": "phones",
     "keywords": [
       "5g",
