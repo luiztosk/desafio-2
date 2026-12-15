@@ -126,11 +126,13 @@ function TraceHarness(props: {
   onError: (error: ApiError) => void;
   turns?: readonly LocalTurn[];
   autoOpen?: boolean;
+  sessionId?: string | null;
 }) {
   const state = useTracesState({
     token: props.token,
     resolveToken: props.resolveToken,
     onError: props.onError,
+    sessionId: props.sessionId,
   });
   const [open, setOpen] = useState(props.autoOpen ?? false);
   const loadTraces = state.loadTraces;
@@ -163,6 +165,7 @@ function renderPanel(
     resolveToken: () => Promise<string>;
     turns: readonly LocalTurn[];
     autoOpen: boolean;
+    sessionId: string | null;
   }> = {},
 ) {
   const onError = vi.fn();
@@ -192,7 +195,7 @@ describe("TracePanel open-driven load (Plan 80 FE-2, ACC-120)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Abrir traces" }));
     expect(await screen.findByText("task-1")).toBeTruthy();
     expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
-    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token");
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token", undefined);
   });
 
   it("renders no user_id or limit inputs", async () => {
@@ -236,7 +239,7 @@ describe("TracePanel token resolution (Plan 64 §D1 pattern)", () => {
   it("prefers a fresh non-empty resolveToken result", async () => {
     renderPanel({ resolveToken: vi.fn().mockResolvedValue("fresh-token") });
     await screen.findByText("task-1");
-    expect(loadOwnTracesMock).toHaveBeenCalledWith("fresh-token");
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("fresh-token", undefined);
   });
 
   it("falls back to the held token when resolveToken rejects", async () => {
@@ -244,13 +247,13 @@ describe("TracePanel token resolution (Plan 64 §D1 pattern)", () => {
       resolveToken: vi.fn().mockRejectedValue(new Error("no session")),
     });
     await screen.findByText("task-1");
-    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token");
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token", undefined);
   });
 
   it("falls back to the held token when resolveToken yields empty", async () => {
     renderPanel({ resolveToken: vi.fn().mockResolvedValue("") });
     await screen.findByText("task-1");
-    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token");
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token", undefined);
   });
 });
 
@@ -318,7 +321,7 @@ describe("TracePanel rendering (ACC-121 pre-enrichment + ACC-118)", () => {
       user_id: "user-123",
     });
     renderPanel();
-    expect(await screen.findByText("Nenhum trace encontrado")).toBeTruthy();
+    expect(await screen.findByText("Nenhum trace nesta conversa ainda")).toBeTruthy();
   });
 
   it("keeps stale rows when a refresh fails", async () => {
@@ -686,6 +689,147 @@ describe("TracePanel in-flight guard (Plan 69 §D-F, ACC-120)", () => {
     });
     await act(async () => {});
     expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TracePanel session filter (slice/traces-session-filter)", () => {
+  const EMPTY_COPY = "Nenhum trace nesta conversa ainda";
+
+  function responseWith(taskId: string): AdminTracesResponse {
+    return {
+      ...SAMPLE_RESPONSE,
+      traces: [{ ...SAMPLE_TRACE, task_id: taskId }],
+    };
+  }
+
+  it("fetches with the exact sessionId when one is given", async () => {
+    renderPanel({ sessionId: "sess-1" });
+    expect(await screen.findByText("task-1")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token", "sess-1");
+  });
+
+  it("clears stale rows on session switch and refreshes with the new sessionId", async () => {
+    const { rerender, onError } = renderPanel({ sessionId: "sess-1" });
+    expect(await screen.findByText("task-1")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token", "sess-1");
+
+    rerender(
+      <TraceHarness
+        token="held-token"
+        onError={onError}
+        autoOpen
+        sessionId="sess-2"
+      />,
+    );
+    // Slate clear: previous conversation rows are gone immediately.
+    expect(screen.queryByText("task-1")).toBeNull();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(refreshButton());
+    await waitFor(() => {
+      expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+    });
+    expect(loadOwnTracesMock).toHaveBeenLastCalledWith("held-token", "sess-2");
+    expect(await screen.findByText("task-1")).toBeTruthy();
+  });
+
+  it("null sessionId short-circuits: no fetch, empty copy, refresh stays fetch-free", async () => {
+    renderPanel({ sessionId: null });
+    expect(await screen.findByText(EMPTY_COPY)).toBeTruthy();
+    expect(loadOwnTracesMock).not.toHaveBeenCalled();
+
+    fireEvent.click(refreshButton());
+    await act(async () => {});
+    expect(loadOwnTracesMock).not.toHaveBeenCalled();
+    expect(screen.getByText(EMPTY_COPY)).toBeTruthy();
+  });
+
+  it("blank sessionId short-circuits like null", async () => {
+    renderPanel({ sessionId: "   " });
+    expect(await screen.findByText(EMPTY_COPY)).toBeTruthy();
+    expect(loadOwnTracesMock).not.toHaveBeenCalled();
+  });
+
+  it("discards a stale in-flight response after switch and auto-retries the new session", async () => {
+    const resolvers: Array<(value: AdminTracesResponse) => void> = [];
+    loadOwnTracesMock.mockImplementation(
+      () =>
+        new Promise<AdminTracesResponse>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    const { rerender, onError } = renderPanel({ sessionId: "sess-1" });
+    await waitFor(() => {
+      expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    });
+    expect(loadOwnTracesMock).toHaveBeenCalledWith("held-token", "sess-1");
+
+    rerender(
+      <TraceHarness
+        token="held-token"
+        onError={onError}
+        autoOpen
+        sessionId="sess-2"
+      />,
+    );
+    await act(async () => {
+      resolvers[0](responseWith("task-sess-1"));
+    });
+    // Stale sess-1 rows were discarded, never rendered.
+    expect(screen.queryByText("task-sess-1")).toBeNull();
+    // The finally-retry automatically refetches for sess-2.
+    await waitFor(() => {
+      expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+    });
+    expect(loadOwnTracesMock).toHaveBeenLastCalledWith("held-token", "sess-2");
+
+    await act(async () => {
+      resolvers[1](responseWith("task-sess-2"));
+    });
+    expect(await screen.findByText("task-sess-2")).toBeTruthy();
+    expect(screen.queryByText("task-sess-1")).toBeNull();
+  });
+
+  it("discards a stale in-flight error after switch and shows only the new session outcome", async () => {
+    const resolvers: Array<(value: AdminTracesResponse) => void> = [];
+    const rejecters: Array<(error: unknown) => void> = [];
+    loadOwnTracesMock.mockImplementation(
+      () =>
+        new Promise<AdminTracesResponse>((resolve, reject) => {
+          resolvers.push(resolve);
+          rejecters.push(reject);
+        }),
+    );
+    const { rerender, onError } = renderPanel({ sessionId: "sess-1" });
+    await waitFor(() => {
+      expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    });
+
+    rerender(
+      <TraceHarness
+        token="held-token"
+        onError={onError}
+        autoOpen
+        sessionId="sess-2"
+      />,
+    );
+    await act(async () => {
+      rejecters[0](new ApiError(500));
+    });
+    await waitFor(() => {
+      expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+    });
+    expect(loadOwnTracesMock).toHaveBeenLastCalledWith("held-token", "sess-2");
+    // The stale sess-1 failure must not surface on the sess-2 slate.
+    expect(screen.queryByText(GENERIC_ERROR)).toBeNull();
+
+    await act(async () => {
+      resolvers[1](responseWith("task-sess-2"));
+    });
+    expect(await screen.findByText("task-sess-2")).toBeTruthy();
+    expect(screen.queryByText(GENERIC_ERROR)).toBeNull();
+    expect(onError).not.toHaveBeenCalled();
   });
 });
 

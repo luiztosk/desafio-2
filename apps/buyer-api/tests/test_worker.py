@@ -299,7 +299,7 @@ class ExplodingTraces:
     def record(self, trace):
         raise RuntimeError("secret-trace-boom")
 
-    def list_traces(self, *, user_id, limit):
+    def list_traces(self, *, user_id, limit, session_id=None):
         return []
 
 
@@ -495,9 +495,10 @@ def test_happy_completes_task_trace_session_and_releases(status, clarification):
     assert trace["commits"] == [COMMIT_DICT]
     assert trace["blocked"] == [BLOCKED_BUGET]
     assert set(trace) == {
-        "task_id", "user_id", "created_at", "status",
+        "task_id", "user_id", "session_id", "created_at", "status",
         "cap_usdc", "spend_total_usdc", "commits", "blocked", "tool_calls",
     }
+    assert trace["session_id"] == seeded.session_id
     assert trace["tool_calls"] == []
 
     # Unsettled reservation released by finalize; settled spend stands.
@@ -631,6 +632,7 @@ def test_stale_reap_at_exactly_720_seconds():
     assert traces[0]["blocked"] == [{"blocked": "execution_failed"}]
     assert traces[0]["spend_total_usdc"] == pytest.approx(0.03)
     assert traces[0]["cap_usdc"] == pytest.approx(0.10)
+    assert traces[0]["session_id"] == seeded.session_id
     session = stack.sessions.get(seeded.session_id)
     assert session.version == seeded.session_version
     assert session.history == []
@@ -828,6 +830,7 @@ def test_session_missing_fails_execution_without_runner():
     assert task["spend_total_usdc"] == pytest.approx(0.0)
     traces = all_traces(stack)
     assert len(traces) == 1 and traces[0]["status"] == "failed"
+    assert traces[0]["session_id"] == seeded.session_id == "missing-session"
 
 
 def test_session_foreign_owner_fails_execution_without_runner():

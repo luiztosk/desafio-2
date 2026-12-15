@@ -140,6 +140,8 @@ export interface ToolCallView {
 export interface TraceRecordView {
   task_id: string;
   user_id: string;
+  /** Absent on pre-session-filter records (legacy tolerance). */
+  session_id?: string;
   created_at: string;
   status: string;
   cap_usdc: number;

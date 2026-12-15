@@ -683,9 +683,21 @@ export default function App() {
     resolveToken,
     onError: handlePanelError,
     resetEpoch: tokenEpoch,
+    sessionId: activeConversation.sessionId,
   });
   loadTracesRef.current = tracesState.loadTraces;
   tracesOpenRef.current = tracesOpen;
+
+  // Conversation switch while the split is open reloads that
+  // conversation's traces; closed = no fetch (ACC-120). Keyed on the
+  // conversation id, not sessionId, so first-send session adoption
+  // does not double-fetch (the terminal refresh covers that leg).
+  useEffect(() => {
+    if (!tracesOpenRef.current) {
+      return;
+    }
+    void loadTracesRef.current();
+  }, [activeConversation.id]);
 
   const handleToggleTraces = () => {
     const nextOpen = !tracesOpen;

@@ -1134,6 +1134,7 @@ def test_worker_success_trace_tool_calls_from_outcome_nonempty():
     assert runner.requests[0].tool_trajectory is not None
     recorded = traces.list_traces(user_id=None, limit=10)
     assert recorded[0]["tool_calls"] == [paid_entry()]
+    assert recorded[0]["session_id"] == tasks.get("task-w")["session_id"]
     task = tasks.get("task-w")
     assert set(task["outcome"]) == {
         "text", "clarification", "commits", "blocked", "status",
@@ -1151,6 +1152,7 @@ def test_worker_exception_failed_trace_carries_collector_entries():
     assert recorded[0]["status"] == "failed"
     assert recorded[0]["tool_calls"] == [paid_entry()]
     assert recorded[0]["blocked"] == [{"blocked": "execution_failed"}]
+    assert recorded[0]["session_id"] == _tasks.get("task-w")["session_id"]
 
 
 def test_worker_deadline_failed_trace_carries_collector_entries():
@@ -1162,6 +1164,7 @@ def test_worker_deadline_failed_trace_carries_collector_entries():
     recorded = traces.list_traces(user_id=None, limit=10)
     assert recorded[0]["blocked"] == [{"blocked": "deadline"}]
     assert recorded[0]["tool_calls"] == [paid_entry()]
+    assert recorded[0]["session_id"] == _tasks.get("task-w")["session_id"]
 
 
 def test_worker_session_unavailable_failed_trace_empty_tool_calls():
@@ -1175,9 +1178,10 @@ def test_worker_session_unavailable_failed_trace_empty_tool_calls():
     recorded = traces.list_traces(user_id=None, limit=10)
     assert recorded[0]["tool_calls"] == []
     assert set(recorded[0]) == {
-        "task_id", "user_id", "created_at", "status", "cap_usdc",
+        "task_id", "user_id", "session_id", "created_at", "status", "cap_usdc",
         "spend_total_usdc", "commits", "blocked", "tool_calls",
     }
+    assert recorded[0]["session_id"] == "missing-session"
 
 
 def test_worker_reap_failed_trace_empty_tool_calls():
@@ -1194,6 +1198,7 @@ def test_worker_reap_failed_trace_empty_tool_calls():
     assert runner.calls == 0
     recorded = traces.list_traces(user_id=None, limit=10)
     assert recorded[0]["tool_calls"] == []
+    assert recorded[0]["session_id"] == _tasks.get("task-w")["session_id"]
 
 
 def test_record_failed_trace_explicit_entries_vs_default_empty():
@@ -1225,6 +1230,18 @@ def test_record_failed_trace_explicit_entries_vs_default_empty():
     recorded3 = traces.list_traces(user_id="user-a", limit=10)
     by_task3 = {t["task_id"]: t for t in recorded3}
     assert by_task3["task-w3"]["tool_calls"] == []
+    # No session_id passed: the key stays absent (legacy shape).
+    assert "session_id" not in by_task["task-w"]
+    assert "session_id" not in by_task3["task-w3"]
+
+    worker._record_failed_trace(
+        task_id="task-w4", user_id="user-a", cap_usdc=0.10,
+        spend_total_usdc=0.0, blocked_entry={"blocked": "w"},
+        session_id="sess-direct",
+    )
+    recorded4 = traces.list_traces(user_id="user-a", limit=10)
+    by_task4 = {t["task_id"]: t for t in recorded4}
+    assert by_task4["task-w4"]["session_id"] == "sess-direct"
 
 
 # ---------------------------------------------------------------------------
