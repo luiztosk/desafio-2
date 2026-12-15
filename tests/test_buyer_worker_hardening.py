@@ -264,8 +264,9 @@ def test_mirror_happy_status_carriage_and_session(status):
     assert traces[0]["spend_total_usdc"] == pytest.approx(0.02)
     assert set(traces[0]) == {
         "task_id", "user_id", "created_at", "status",
-        "cap_usdc", "spend_total_usdc", "commits", "blocked",
+        "cap_usdc", "spend_total_usdc", "commits", "blocked", "tool_calls",
     }
+    assert traces[0]["tool_calls"] == []
     assert traces[0]["task_id"] == seeded.task_id
     assert traces[0]["user_id"] == "mirror-user"
     # created_at key pinned by the set equality above; its value comes
@@ -1193,6 +1194,7 @@ def test_mirror_record_failed_trace_exact_isolation_and_fault():
             "spend_total_usdc": 0.03,
             "commits": [],
             "blocked": [{"blocked": "execution_failed", "nested": {"n": [1]}}],
+            "tool_calls": [],
         }
     ]
 
@@ -1309,8 +1311,9 @@ def _assert_failed_trace_exact(traces, *, task_id, user_id, cap, spend, blocked,
     trace = traces[0]
     assert set(trace) == {
         "task_id", "user_id", "created_at", "status",
-        "cap_usdc", "spend_total_usdc", "commits", "blocked",
+        "cap_usdc", "spend_total_usdc", "commits", "blocked", "tool_calls",
     }
+    assert trace["tool_calls"] == []
     assert trace["task_id"] == task_id
     assert trace["user_id"] == user_id
     assert trace["created_at"] == created_at
@@ -1656,7 +1659,9 @@ def test_mirror_finalize_capture_kwargs_exact_and_spend_sentinel():
     kwargs = captured["kwargs"]
     assert set(kwargs) == {
         "task_id", "user_id", "cap_usdc", "outcome", "commits_payload", "blocked_payload",
+        "tool_calls_payload",
     }
+    assert kwargs["tool_calls_payload"] == []
     assert kwargs["task_id"] == seeded.task_id
     assert kwargs["user_id"] == "mirror-user"
     assert kwargs["cap_usdc"] == pytest.approx(0.08)

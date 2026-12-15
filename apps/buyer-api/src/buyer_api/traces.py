@@ -1,12 +1,13 @@
 """Buyer-api-owned turn trace store (Plan 59 §D-B/§D-C).
 
-One metadata-only record per completed ``/chat`` turn (task, user,
-timestamp, status, cap, settled spend, commits, blocked — never
-message or assistant text), written at turn finalize and read back by
-admins only via ``GET /admin/traces``. The in-memory store serves the
-``memory`` ledger backend; ``DynamoTraceStore`` writes ``sk=TRACE``
-items onto the same ``task-ledger`` table and lists them by bounded
-sequential scan. Importing this module never imports boto3.
+One record per completed ``/chat`` turn (task, user, timestamp,
+status, cap, settled spend, commits, blocked — never message or
+assistant text — plus the additive bounded ``tool_calls`` enrichment
+of Plan 80), written at turn finalize and read back by admins only
+via ``GET /admin/traces``. The in-memory store serves the ``memory``
+ledger backend; ``DynamoTraceStore`` writes ``sk=TRACE`` items onto
+the same ``task-ledger`` table and lists them by bounded sequential
+scan. Importing this module never imports boto3.
 
 Audit lines carry only SHA-256 fingerprint prefixes of the actor and
 filter subs — never a raw ``sub``, message text, or commits content.
@@ -14,14 +15,16 @@ filter subs — never a raw ``sub``, message text, or commits content.
 
 import copy
 import hashlib
+import json
 import logging
 import threading
 from decimal import Decimal
-from typing import Protocol
+from typing import Any, Protocol
 
 logger = logging.getLogger("buyer_api.traces")
 
 MAX_SCAN_ITEMS = 10_000
+TRACE_TOOL_CALLS_MAX_CHARS = 60_000
 
 _RECORD_FIELDS = (
     "task_id",
@@ -32,7 +35,34 @@ _RECORD_FIELDS = (
     "spend_total_usdc",
     "commits",
     "blocked",
+    "tool_calls",
 )
+
+_COMPACT_DUMPS_KWARGS: dict[str, Any] = {
+    "ensure_ascii": False,
+    "separators": (",", ":"),
+}
+
+
+def _bounded_tool_calls(value: object) -> list:
+    """Serialized-bounded copy of a ``tool_calls`` fragment.
+
+    Non-list values degrade to ``[]``; an oversize list drops tail
+    entries until the compact serialization fits the fragment bound;
+    a serialization failure degrades to ``[]``.
+    """
+    if not isinstance(value, list):
+        return []
+    bounded = list(value)
+    try:
+        while bounded and (
+            len(json.dumps(bounded, **_COMPACT_DUMPS_KWARGS))
+            > TRACE_TOOL_CALLS_MAX_CHARS
+        ):
+            bounded.pop()
+    except Exception:  # noqa: BLE001  (enrichment degrades, record writes)
+        return []
+    return bounded
 
 
 class TraceStore(Protocol):
@@ -91,7 +121,10 @@ class InMemoryTraceStore:
 
     def record(self, trace: dict) -> None:
         with self._lock:
-            self._by_task_id[trace["task_id"]] = copy.deepcopy(trace)
+            stored = copy.deepcopy(trace)
+            if "tool_calls" in stored:
+                stored["tool_calls"] = _bounded_tool_calls(stored["tool_calls"])
+            self._by_task_id[trace["task_id"]] = stored
 
     def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
         with self._lock:
@@ -179,7 +212,10 @@ class DynamoTraceStore:
         }
         for field_name in _RECORD_FIELDS:
             if field_name in trace:
-                item[field_name] = _to_dynamo_numbers(trace[field_name])
+                value = trace[field_name]
+                if field_name == "tool_calls":
+                    value = _bounded_tool_calls(value)
+                item[field_name] = _to_dynamo_numbers(value)
         self._table.put_item(Item=item)
 
     def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:

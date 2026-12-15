@@ -18,6 +18,7 @@ from shared_python.schemas import InvocationState
 
 from .hooks import create_budget_guard
 from .progress import create_progress_hook
+from .tool_trajectory import create_tool_trajectory_hook
 from .tools import PaidTools, free_model_tools
 
 _PT_BULLET = "- Always answer the user in Portuguese, never in English."
@@ -135,6 +136,7 @@ def build_agent(
     state: dict | None = None,
     paid_tools: Any = None,
     progress: Any = None,
+    tool_trajectory: Any = None,
 ) -> Any:
     """Build the strands Agent (strands imported lazily, here only).
 
@@ -148,6 +150,10 @@ def build_agent(
     are dropped, non-string profile entries pass through unchanged, and a
     profile name with no matching inventory entry raises ValueError
     before any Agent is constructed.
+    ``tool_trajectory`` is the optional per-turn tool-call collector
+    (Plan 80 BE-1); when supplied, its strands adapter is appended
+    after the budget guard and progress hook (so it observes any
+    ``cancel_tool`` the budget guard set).
     """
     inventory = list(paid_tools) if paid_tools is not None else []
     resolved = _resolve_profile_tools(profile, inventory)
@@ -164,6 +170,8 @@ def build_agent(
     hooks = [create_budget_guard(ledger)]
     if progress is not None:
         hooks.append(create_progress_hook(progress))
+    if tool_trajectory is not None:
+        hooks.append(create_tool_trajectory_hook(tool_trajectory))
     return Agent(
         model=model,
         tools=[
