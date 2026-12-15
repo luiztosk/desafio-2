@@ -483,7 +483,9 @@ def test_chat_records_trace_commits_blocked_spend_no_text_keys():
         "spend_total_usdc",
         "commits",
         "blocked",
+        "tool_calls",
     }
+    assert trace["tool_calls"] == []
     assert trace["task_id"] == body["task_id"]
     assert trace["user_id"] == "user-a"
     assert trace["status"] == "completed"

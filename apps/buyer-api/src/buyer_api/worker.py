@@ -338,9 +338,11 @@ class ChatTaskWorker:
             )
             return {"task_id": task_id, "status": "failed"}
         anchor_ok = self._anchor_ok(fresh, record)
+        from .tool_trajectory import ToolTrajectoryCollector
         from .turn_runner import TurnRequest
 
         agent_state = copy.deepcopy(record.get("agent_state") or {})
+        tool_collector = ToolTrajectoryCollector()
         request = TurnRequest(
             message=record.get("message"),
             task_id=task_id,
@@ -351,6 +353,7 @@ class ChatTaskWorker:
             agent_state=agent_state,
             settings_snapshot=_settings_from_record(record, cap_usdc),
             progress_emitter=self.progress_emitter,
+            tool_trajectory=tool_collector,
         )
         started = self.monotonic_fn()
         try:
@@ -363,6 +366,7 @@ class ChatTaskWorker:
                 cap_usdc=cap_usdc,
                 blocked_entry={"blocked": "execution_failed"},
                 expected_started_at=token,
+                tool_calls=tool_collector.entries(),
             )
             return {"task_id": task_id, "status": "failed"}
         if self.monotonic_fn() - started > self.deadline_seconds:
@@ -373,6 +377,7 @@ class ChatTaskWorker:
                 cap_usdc=cap_usdc,
                 blocked_entry={"blocked": "deadline"},
                 expected_started_at=token,
+                tool_calls=tool_collector.entries(),
             )
             return {"task_id": task_id, "status": "failed"}
         return self._complete_claimed(
@@ -411,6 +416,9 @@ class ChatTaskWorker:
                 outcome=outcome,
                 commits_payload=commits_payload,
                 blocked_payload=blocked_payload,
+                tool_calls_payload=list(
+                    getattr(outcome, "tool_calls", None) or []
+                ),
             )
         except Exception:  # noqa: BLE001  (recompute spend below; no leak)
             logger.warning("chat task finalize failed")
@@ -502,9 +510,10 @@ class ChatTaskWorker:
             logger.warning("chat session write-back discarded")
 
     def _record_failed_trace(
-        self, *, task_id, user_id, cap_usdc, spend_total_usdc, blocked_entry
+        self, *, task_id, user_id, cap_usdc, spend_total_usdc, blocked_entry,
+        tool_calls=None,
     ) -> None:
-        """One metadata-only failed TRACE (Plan 59 fields, exact)."""
+        """One failed TRACE (Plan 59 fields plus additive tool_calls)."""
         trace = {
             "task_id": task_id,
             "user_id": user_id,
@@ -514,6 +523,7 @@ class ChatTaskWorker:
             "spend_total_usdc": float(spend_total_usdc),
             "commits": [],
             "blocked": [copy.deepcopy(blocked_entry)],
+            "tool_calls": list(tool_calls) if tool_calls is not None else [],
         }
         try:
             self.trace_store.record(trace)
@@ -521,7 +531,8 @@ class ChatTaskWorker:
             log_trace_record_failure()
 
     def _fail_task(
-        self, *, task_id, user_id, cap_usdc, blocked_entry, expected_started_at
+        self, *, task_id, user_id, cap_usdc, blocked_entry, expected_started_at,
+        tool_calls=None,
     ) -> float:
         """Release reservations, surface spend, trace, and fail the task."""
         _release_all_reservations(self.ledger, task_id)
@@ -532,6 +543,7 @@ class ChatTaskWorker:
             cap_usdc=cap_usdc,
             spend_total_usdc=spend,
             blocked_entry=blocked_entry,
+            tool_calls=tool_calls,
         )
         try:
             self.task_store.fail(

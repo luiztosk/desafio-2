@@ -63,6 +63,7 @@ from .stores import (
     SettingsStore,
 )
 from .tasks import DynamoTaskStore, InMemoryTaskStore, TaskStore
+from .tool_trajectory import ToolTrajectoryCollector
 from .traces import (
     DynamoTraceStore,
     InMemoryTraceStore,
@@ -345,6 +346,7 @@ def _finalize_turn(
     outcome: Any,
     commits_payload: list[dict[str, Any]] | None = None,
     blocked_payload: list[Any] | None = None,
+    tool_calls_payload: list | None = None,
 ) -> float | None:
     """Shared turn finalize (Plan 63 §6.3 step 5).
 
@@ -355,9 +357,10 @@ def _finalize_turn(
     Returns the settled spend; ``None`` when the remaining/trace
     computation faulted before spend could be computed.
 
-    ``commits_payload``/``blocked_payload`` are optional precomputed
-    payloads (Plan 69 §D-C): when given, the trace uses them verbatim;
-    when ``None`` (default), they are computed here from ``outcome``.
+    ``commits_payload``/``blocked_payload``/``tool_calls_payload`` are
+    optional precomputed payloads (Plan 69 §D-C; Plan 80 BE-1): when
+    given, the trace uses them verbatim; when ``None`` (default), they
+    are computed here from ``outcome``.
     """
     _release_unsettled(ledger, task_id, outcome.unsettled)
     spend: float | None = None
@@ -376,6 +379,9 @@ def _finalize_turn(
             "blocked": blocked_payload
             if blocked_payload is not None
             else list(outcome.blocked),
+            "tool_calls": tool_calls_payload
+            if tool_calls_payload is not None
+            else list(getattr(outcome, "tool_calls", None) or []),
         }
         trace_store.record(trace)
     except Exception:  # noqa: BLE001  (swallow; generic log only)
@@ -747,6 +753,7 @@ def create_app(
             )
             user_entry = {"role": "user", "content": payload.message}
             record.history.append(user_entry)
+            tool_collector = ToolTrajectoryCollector()
             request = TurnRequest(
                 message=payload.message,
                 task_id=task_id,
@@ -756,6 +763,7 @@ def create_app(
                 ledger=resolved_ledger,
                 agent_state=record.agent_state,
                 settings_snapshot=snapshot,
+                tool_trajectory=tool_collector,
             )
             try:
                 outcome = turn_runner.run(request)
@@ -783,6 +791,9 @@ def create_app(
                 outcome=outcome,
                 commits_payload=commits_payload,
                 blocked_payload=blocked_payload,
+                tool_calls_payload=list(
+                    getattr(outcome, "tool_calls", None) or []
+                ),
             )
             assistant_entry = {
                 "role": "assistant",

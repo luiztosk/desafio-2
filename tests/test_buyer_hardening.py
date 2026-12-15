@@ -6221,7 +6221,9 @@ def test_tracemirror_chat_recorded_trace_spend_and_no_text():
         "spend_total_usdc",
         "commits",
         "blocked",
+        "tool_calls",
     }
+    assert trace["tool_calls"] == []
     assert trace["task_id"] == response.json()["task_id"]
     assert trace["user_id"] == "user-a"
     assert trace["status"] == "completed"

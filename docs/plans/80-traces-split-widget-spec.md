@@ -314,6 +314,51 @@ structure) rather than inside `progress.py` — keeps BE-1's
 diff out of the file state-syncback is most likely editing,
 and the two hooks stay independently testable.
 
+### A.6 BE-1 outcome (delivered on `slice/traces-be-enrichment`)
+
+Delivered against frozen ACC-117/ACC-121 (`features/011`, PR #137)
+on base `45fcf88`. Collector core:
+`apps/buyer-api/src/buyer_api/tool_trajectory.py`
+(`ToolTrajectoryCollector`, strands-free; adapter
+`ToolTrajectoryHook` hoisted to module level in
+`tool_trajectory_hook.py`, lazily imported by the factory so
+importing the collector module pulls no strands/boto3 — the hoist
+was required so mutmut's trampoline executes adapter mutants).
+Plumbing: `TurnRequest.tool_trajectory` →
+`build_agent(tool_trajectory=...)` hook after budget+progress →
+`TurnOutcome.tool_calls` → `_finalize_turn(tool_calls_payload=...)`
+in both the sync `/chat` caller and worker `_complete_claimed`;
+worker exception/deadline failed traces carry the collector's
+retained entries. `traces.py`: `_RECORD_FIELDS` gains `tool_calls`,
+`TRACE_TOOL_CALLS_MAX_CHARS=60000` tail-drop guard applied at both
+stores' `record()`; read path tolerates absent field (legacy
+records list without the key). Synthetic entry example:
+`{"seq":2,"tool":"shipping_quotes","kind":"paid","outcome":"done","spend_usdc":0.02,"params":{"store":"LojaX","postal_code":"01310","cart":[{"product_id":"P1","qty":1}]},"result":"{\"seller\":\"LojaX\"}"}`.
+Bounds enforced: 64 retained prefix, result ≤500 chars, params
+≤250 serialized chars (sequential admission, compact dumps),
+fragment ≤60000; `customer_profile` dropped whole,
+`get_checkout_context` result always `null`. Chat/poll wire and
+stored poll outcome byte-unchanged (zero diff).
+
+Gates (aggregate `./scripts/gates/check.sh`, freeze run):
+`PASS test / PASS lint / PASS complexity / PASS deps /
+PASS duplication (0.76%) / PASS mutation (survived=0
+unchecked=0)`; CRAP 0 functions at/over 10. Failure-driven loop-backs
+during the slice: coder-capacity 1, cleaner-capacity 1,
+finalize-kwargs mirror 1, mutation-survivors 2 (hardender root
+tests — mutmut runs only root `tests/**` — then coder hoist +
+equivalent refactors), mutation-unchecked 1 (direct-import root
+adapter tests repaired mutmut mapping), qa-capacity 1. Independent
+QA verdict: PASS on every ACC-117 clause and the ACC-121 backend
+leg through public interfaces. Recorded risk: the 60000 guard is
+measured on the pre-write compact serialization; Dynamo read-back
+converts ints to floats (`seq` 1 → 1.0), which can inflate a
+collector-bypassing staged fragment past 60000 — every record the
+turn path can produce (≤64 entries) measures ≤54,840 on read-back.
+`features/` step bindings for ACC-117/121 remain a later slice
+(scenarios collect as skips meanwhile); no live run in this slice
+(coordinator deploys and verifies).
+
 ## B. Frontend design
 
 ### B.1 Split layout and the ratio decision

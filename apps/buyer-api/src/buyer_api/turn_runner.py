@@ -16,6 +16,7 @@ imported from ``.agent`` at module level, and ``.agent`` imports
 ``strands`` lazily inside the function only.
 """
 
+import copy
 from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
@@ -53,6 +54,7 @@ class TurnRequest:
     agent_state: MutableMapping
     settings_snapshot: AccountSettings
     progress_emitter: Any = None
+    tool_trajectory: Any = None
 
 
 @dataclass
@@ -65,6 +67,7 @@ class TurnOutcome:
     commits: list[OrderCommit] = field(default_factory=list)
     blocked: list[dict] = field(default_factory=list)
     unsettled: list[UnsettledReservation] = field(default_factory=list)
+    tool_calls: list[dict] = field(default_factory=list)
 
 
 class TurnRunner(Protocol):
@@ -78,6 +81,19 @@ def _result_text(result: Any) -> str:
     # (line 110, after calling ``agent(input, invocation_state=...)`` at
     # line 90) — mirrored exactly, no other shape is guessed at.
     return str(result)
+
+
+def _tool_calls_snapshot(collector: Any) -> list[dict]:
+    """Deep-copied collector entries; ``[]`` when absent or faulty."""
+    if collector is None:
+        return []
+    try:
+        snapshot = collector.entries()
+        if snapshot is None:
+            return []
+        return copy.deepcopy(list(snapshot))
+    except Exception:  # noqa: BLE001  (snapshot never fails the turn)
+        return []
 
 
 def _warm_sellers(tools: Any) -> None:
@@ -246,6 +262,9 @@ class StrandsTurnRunner:
         progress = getattr(request, "progress_emitter", None)
         if progress is not None:
             kwargs["progress"] = progress
+        tool_trajectory = getattr(request, "tool_trajectory", None)
+        if tool_trajectory is not None:
+            kwargs["tool_trajectory"] = tool_trajectory
         agent = self._agent_factory(**kwargs)
         # benchmarks/run.py:90 — agent(message, invocation_state=...).
         result = agent(request.message, invocation_state=request.invocation_state)
@@ -255,7 +274,11 @@ class StrandsTurnRunner:
         # status/clarification/blocked/unsettled rely on the TurnOutcome
         # dataclass defaults ("completed"/None/fresh lists) — explicit
         # kwargs equal to the defaults were equivalent mutants.
+        # ``tool_calls`` is the exception: it is a computed snapshot of
+        # the collector, passed explicitly even when it equals the
+        # ``[]`` default, so removing it loses recorded entries.
         return TurnOutcome(
             text=_result_text(result),
             commits=_commits_from_agent_state(request.agent_state),
+            tool_calls=_tool_calls_snapshot(tool_trajectory),
         )

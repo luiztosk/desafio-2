@@ -496,8 +496,9 @@ def test_happy_completes_task_trace_session_and_releases(status, clarification):
     assert trace["blocked"] == [BLOCKED_BUGET]
     assert set(trace) == {
         "task_id", "user_id", "created_at", "status",
-        "cap_usdc", "spend_total_usdc", "commits", "blocked",
+        "cap_usdc", "spend_total_usdc", "commits", "blocked", "tool_calls",
     }
+    assert trace["tool_calls"] == []
 
     # Unsettled reservation released by finalize; settled spend stands.
     assert stack.ledger.remaining(seeded.task_id) == pytest.approx(0.08)
