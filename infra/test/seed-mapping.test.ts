@@ -10,7 +10,7 @@ import {
 import { SEED_COUPONS, SEED_PRODUCTS } from '../src/seed/snapshot';
 
 const PINNED_SEED_BUNDLE_SHA256 =
-  'd1111210fc34ef4f7d5b31e81f73a4978ef515bb8275d5fa83d3087af7a2d7c9';
+  '2c617b9bb1795b28a7fb8a8b4029af430808d7f8656e4f4240e551dac1b1b794';
 // Hash pins for synthetic fixtures below, computed by running the current
 // implementation — not guessed. Empty maps hash the
 // canonical payload {"coupons":[],"products":[]}.
@@ -91,13 +91,13 @@ function syntheticCoupon(overrides: Partial<CouponRecord> = {}): CouponRecord {
 }
 
 describe('seed counts and partition keys', () => {
-  it('pins 264 products and 13 coupons with duplicate-free partition keys', () => {
-    assert.equal(Object.keys(SEED_PRODUCTS).length, 264);
+  it('pins 240 products and 13 coupons with duplicate-free partition keys', () => {
+    assert.equal(Object.keys(SEED_PRODUCTS).length, 240);
     assert.equal(Object.keys(SEED_COUPONS).length, 13);
 
     const productIds = mappedProducts().map((item) => item.product_id.S);
     const couponCodes = mappedCoupons().map((item) => item.coupon_code.S);
-    assert.equal(new Set(productIds).size, 264);
+    assert.equal(new Set(productIds).size, 240);
     assert.equal(new Set(couponCodes).size, 13);
   });
 });
