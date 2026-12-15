@@ -61,8 +61,8 @@ def test_aggregator_filter_by_product_stores():
     all_stores = _get_aggregator(client, {"product_id": "fone-xyz"})
 
     assert libre_only.status_code == 200
-    assert _codes(libre_only) == ["PRIMEIRA30", "ELETRO10", "GAMER10", "SOFT10"]
-    assert _codes(mara_only) == ["DESCONTO20", "CASA20", "JOGO20"]
+    assert _codes(libre_only) == ["PRIMEIRA30", "ELETRO10", "GAMER10", "SOFT10", "CELULAR35"]
+    assert _codes(mara_only) == ["DESCONTO20", "CASA20", "JOGO20", "SMART5"]
     assert _codes(all_stores) == [
         "PRIMEIRA30",
         "DESCONTO20",
@@ -74,6 +74,9 @@ def test_aggregator_filter_by_product_stores():
         "JOGO20",
         "TECH25",
         "SETUP25",
+        "CELULAR35",
+        "AUDIO40",
+        "SMART5",
     ]
 
 
@@ -90,11 +93,11 @@ def test_aggregator_unknown_product_returns_empty_list_after_payment():
 @pytest.mark.parametrize(
     ("limit", "expected"),
     [
-        (None, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
+        (None, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25", "CELULAR35", "AUDIO40", "SMART5"]),
         (1, ["PRIMEIRA30"]),
         (2, ["PRIMEIRA30", "DESCONTO20"]),
         (0, []),
-        (100, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
+        (100, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25", "CELULAR35", "AUDIO40", "SMART5"]),
     ],
 )
 def test_aggregator_limit_caps_list(limit, expected):
@@ -305,8 +308,8 @@ def test_applicable_unknown_product_is_422_without_settlement(cart):
             "01310-000",
             [{"product_id": "fone-xyz", "qty": 1}],
             [
-                {"method": "standard", "cost": 8.25, "eta_days": 7},
-                {"method": "express", "cost": 8.25, "eta_days": 2},
+                {"method": "standard", "cost": 15.55, "eta_days": 7},
+                {"method": "express", "cost": 15.55, "eta_days": 2},
             ],
         ),
         (
@@ -314,8 +317,8 @@ def test_applicable_unknown_product_is_422_without_settlement(cart):
             "20000-000",
             [{"product_id": "fone-xyz", "qty": 1}],
             [
-                {"method": "standard", "cost": 29.50, "eta_days": 7},
-                {"method": "express", "cost": 29.50, "eta_days": 2},
+                {"method": "standard", "cost": 70.80, "eta_days": 7},
+                {"method": "express", "cost": 70.80, "eta_days": 2},
             ],
         ),
         (
@@ -323,8 +326,8 @@ def test_applicable_unknown_product_is_422_without_settlement(cart):
             "01310-000",
             [{"product_id": "fone-xyz", "qty": 1}],
             [
-                {"method": "standard", "cost": 5.15, "eta_days": 15},
-                {"method": "express", "cost": 5.15, "eta_days": 3},
+                {"method": "standard", "cost": 10.35, "eta_days": 15},
+                {"method": "express", "cost": 10.35, "eta_days": 3},
             ],
         ),
         (
@@ -332,8 +335,8 @@ def test_applicable_unknown_product_is_422_without_settlement(cart):
             "20000-000",
             [{"product_id": "fone-xyz", "qty": 1}],
             [
-                {"method": "standard", "cost": 17.90, "eta_days": 15},
-                {"method": "express", "cost": 17.90, "eta_days": 3},
+                {"method": "standard", "cost": 48.60, "eta_days": 15},
+                {"method": "express", "cost": 48.60, "eta_days": 3},
             ],
         ),
         # mara at/above threshold: free regardless of distance.
@@ -392,8 +395,8 @@ def test_applicable_unknown_product_is_422_without_settlement(cart):
             "01310-000",
             [],
             [
-                {"method": "standard", "cost": 8.25, "eta_days": 7},
-                {"method": "express", "cost": 8.25, "eta_days": 2},
+                {"method": "standard", "cost": 15.55, "eta_days": 7},
+                {"method": "express", "cost": 15.55, "eta_days": 2},
             ],
         ),
         (
@@ -430,9 +433,9 @@ def test_shipping_formula_rows(store, postal_code, cart, expected_options):
     ("store", "postal_code", "cart"),
     [
         ("no_such_store", "01310-000", [{"product_id": "fone-xyz", "qty": 1}]),
-        ("libre_store", "99999-999", [{"product_id": "fone-xyz", "qty": 1}]),
+        ("libre_store", "99999-99", [{"product_id": "fone-xyz", "qty": 1}]),
         # mara validates the postal code even though its cost is flat.
-        ("mara_stores", "99999-999", [{"product_id": "fone-xyz", "qty": 1}]),
+        ("mara_stores", "99999-99", [{"product_id": "fone-xyz", "qty": 1}]),
         ("libre_store", "01310-000", [{"product_id": "no-such-product", "qty": 1}]),
     ],
 )
@@ -539,6 +542,8 @@ def test_aggregator_filter_uses_price_keys():
         "SOFT10",
         "CASA20",
         "JOGO20",
+        "CELULAR35",
+        "SMART5",
     ]
 
 

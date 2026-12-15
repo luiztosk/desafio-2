@@ -438,6 +438,7 @@ def test_search_timeout_never_clears_existing_draft():
         "tool": "product_catalog",
         "name": "fone",
         "brand": None,
+        "category": None,
     }
     _assert_draft_sentinel(state)
 

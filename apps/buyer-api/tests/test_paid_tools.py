@@ -111,8 +111,8 @@ def test_shipping_happy_path(stack):
     assert result["store"] == "libre_store"
     assert result["postal_code"] == "01310-000"
     assert result["options"] == [
-        {"method": "standard", "cost": 8.25, "eta_days": 7},
-        {"method": "express", "cost": 8.25, "eta_days": 2},
+        {"method": "standard", "cost": 15.55, "eta_days": 7},
+        {"method": "express", "cost": 15.55, "eta_days": 2},
     ]
     retry = _assert_dual_header_retry(stack)
     assert retry["method"] == "POST"

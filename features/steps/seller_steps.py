@@ -298,6 +298,27 @@ def response_is_200_with_resource(seller_ctx, resource):
                     "valid_until": "2027-12-31",
                     "first_purchase_only": False,
                 },
+                {
+                    "store": "libre_store",
+                    "code": "CELULAR35",
+                    "discount_pct": 35.0,
+                    "valid_until": "2027-12-31",
+                    "first_purchase_only": False,
+                },
+                {
+                    "store": "china_store",
+                    "code": "AUDIO40",
+                    "discount_pct": 40.0,
+                    "valid_until": "2027-12-31",
+                    "first_purchase_only": False,
+                },
+                {
+                    "store": "mara_stores",
+                    "code": "SMART5",
+                    "discount_pct": 5.0,
+                    "valid_until": "2027-12-31",
+                    "first_purchase_only": True,
+                },
             ]
         }
     elif resource.startswith("best_coupon"):
@@ -313,8 +334,8 @@ def response_is_200_with_resource(seller_ctx, resource):
             "store": "libre_store",
             "postal_code": "01310-000",
             "options": [
-                {"method": "standard", "cost": 8.25, "eta_days": 7},
-                {"method": "express", "cost": 8.25, "eta_days": 2},
+                {"method": "standard", "cost": 15.55, "eta_days": 7},
+                {"method": "express", "cost": 15.55, "eta_days": 2},
             ],
         }
     else:  # pragma: no cover - frozen examples name only these resources

@@ -408,6 +408,7 @@ SEARCH_MAPPED = {
     "product_id": "fone-xyz",
     "name": "Fone XYZ",
     "brand": "XYZ",
+    "category": None,
     "stores": ["libre_store", "china_store"],
 }
 
@@ -541,9 +542,24 @@ def test_filter_prices_by_store_not_found_order_and_empty():
         ({**SEARCH_ITEM, "stores": None}, {**SEARCH_MAPPED, "stores": []}),
         (
             {"product_id": "x-1", "name": "X One", "brand": "X"},
-            {"product_id": "x-1", "name": "X One", "brand": "X", "stores": []},
+            {
+                "product_id": "x-1",
+                "name": "X One",
+                "brand": "X",
+                "category": None,
+                "stores": [],
+            },
         ),
-        ({}, {"product_id": None, "name": None, "brand": None, "stores": []}),
+        (
+            {},
+            {
+                "product_id": None,
+                "name": None,
+                "brand": None,
+                "category": None,
+                "stores": [],
+            },
+        ),
         ({**SEARCH_ITEM, "stores": []}, {**SEARCH_MAPPED, "stores": []}),
     ],
 )
@@ -551,7 +567,7 @@ def test_map_search_product_whitelist_and_stores_filter(item, expected):
     result = _map_search_product(item)
 
     assert result == expected
-    assert set(result) == {"product_id", "name", "brand", "stores"}
+    assert set(result) == {"product_id", "name", "brand", "category", "stores"}
 
 
 @pytest.mark.parametrize("result", [["x"], "text", None, 42, ("a",)])
@@ -589,7 +605,13 @@ def test_map_search_result_recomputes_count_skips_non_dict_drops_extras():
     assert _map_search_result(body) == {
         "products": [
             mapped_item,
-            {"product_id": "x-1", "name": "X One", "brand": "X", "stores": []},
+            {
+                "product_id": "x-1",
+                "name": "X One",
+                "brand": "X",
+                "category": None,
+                "stores": [],
+            },
         ],
         "count": 2,
     }
@@ -628,12 +650,14 @@ def test_search_products_direct_failure_payloads_exact_echoes():
         "error": "catalog_unavailable",
         "name": "fone",
         "brand": "XYZ",
+        "category": None,
     }
     paid_none, executor_none = _paid(None)
     assert paid_none.search_products(name="fone") == {
         "error": "catalog_unavailable",
         "name": "fone",
         "brand": None,
+        "category": None,
     }
     assert executor_none.execute_calls == []
 
@@ -643,6 +667,7 @@ def test_search_products_direct_failure_payloads_exact_echoes():
         "tool": "product_catalog",
         "name": "fone",
         "brand": "XYZ",
+        "category": None,
     }
     assert timeout_executor.execute_calls == []
 
@@ -655,6 +680,7 @@ def test_search_products_direct_failure_payloads_exact_echoes():
             "error": f"unexpected_status_{status}",
             "name": "fone",
             "brand": "XYZ",
+            "category": None,
             "status": status,
         }
         assert executor.execute_calls == []
@@ -816,5 +842,6 @@ def test_wrapper_search_branch_manual_probe_mapping_and_failures():
         "tool": "product_catalog",
         "name": "fone",
         "brand": "XYZ",
+        "category": None,
     }
     assert timeout_executor.execute_calls == []

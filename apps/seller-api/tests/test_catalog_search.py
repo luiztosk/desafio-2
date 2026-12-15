@@ -82,7 +82,13 @@ def test_search_both_and_ordered_by_normalized_name(client):
 
     assert response.status_code == 200
     assert _ids(response) == [
+        "prod_5001ph192",
+        "prod_5002ph329",
+        "prod_5003ph466",
         "prod_1003el263",
+        "prod_5004ph603",
+        "prod_5005ph740",
+        "prod_5006ph877",
         "prod_1015el4v9",
         "prod_1010el5q7",
         "prod_1008el3x9",
@@ -100,7 +106,16 @@ def test_search_brand_case_insensitive_sony(client):
     response = _search(client, {"brand": "SONY"})
 
     assert response.status_code == 200
-    assert _ids(response) == ["prod_1001el482", "prod_1019el9f5"]
+    assert _ids(response) == [
+        "prod_1001el482",
+        "prod_6021au943",
+        "prod_6020au806",
+        "prod_6019au669",
+        "prod_1019el9f5",
+        "prod_6006au888",
+        "prod_6005au751",
+        "prod_6004au614",
+    ]
 
 
 def test_search_accent_insensitive_query_without_accent(client, extra_products):
@@ -122,8 +137,9 @@ def test_search_accent_insensitive_accented_query_plain_record(client, extra_pro
         {"test-plain-1": _record("Teclado Simples", "PlainBrand")},
     )
 
-    response = _search(client, {"name": "TÉCLADO"})
+    response = _search(client, {"name": "TÉCLADO", "brand": "PlainBrand"})
 
+    assert response.status_code == 200
     assert _ids(response) == ["test-plain-1"]
 
 
@@ -137,10 +153,16 @@ def test_search_mid_word_substring(client):
     response = _search(client, {"name": "alaxy"})
 
     assert set(_ids(response)) == {
+        "prod_5001ph192",
+        "prod_5002ph329",
+        "prod_5003ph466",
         "prod_1003el263",
-        "prod_1008el3x9",
-        "prod_1010el5q7",
+        "prod_5004ph603",
+        "prod_5005ph740",
+        "prod_5006ph877",
         "prod_1015el4v9",
+        "prod_1010el5q7",
+        "prod_1008el3x9",
     }
 
 
@@ -163,7 +185,7 @@ def test_search_both_absent_422_exact(client):
     response = client.get(SEARCH)
 
     assert response.status_code == 422
-    assert response.json() == {"detail": "name or brand is required"}
+    assert response.json() == {"detail": "name, brand or category is required"}
 
 
 @pytest.mark.parametrize(
@@ -181,7 +203,7 @@ def test_search_blank_params_422_exact(client, params):
     response = _search(client, params)
 
     assert response.status_code == 422
-    assert response.json() == {"detail": "name or brand is required"}
+    assert response.json() == {"detail": "name, brand or category is required"}
 
 
 def test_search_bound_exactly_ten(client, extra_products):
@@ -238,14 +260,14 @@ def test_search_exact_lean_key_set(client):
 
     assert response.status_code == 200
     for item in response.json()["products"]:
-        assert set(item) == {"product_id", "name", "brand", "stores"}
+        assert set(item) == {"product_id", "name", "brand", "category", "stores"}
 
 
 # ---------------------------------------------------------------------------
 # Regressions: routing, detail, offers
 # ---------------------------------------------------------------------------
 def test_search_route_not_swallowed_by_product_id_route(client):
-    response = _search(client, {"name": "fone"})
+    response = _search(client, {"name": "Fone XYZ"})
 
     assert response.status_code == 200
     assert "fone-xyz" in _ids(response)
@@ -409,4 +431,4 @@ def test_dynamo_search_endpoint_stores_are_strings_sorted():
     assert first["stores"] == ["china_store", "mara_stores"]
     assert all(type(store) is str for store in first["stores"])
     assert second["stores"] == ["libre_store"]
-    assert set(first) == {"product_id", "name", "brand", "stores"}
+    assert set(first) == {"product_id", "name", "brand", "category", "stores"}

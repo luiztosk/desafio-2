@@ -889,6 +889,27 @@ def test_aggregator_exact_items_after_payment_verify_settle_once():
                 "valid_until": "2027-12-31",
                 "first_purchase_only": False,
             },
+            {
+                "store": "libre_store",
+                "code": "CELULAR35",
+                "discount_pct": 35.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "china_store",
+                "code": "AUDIO40",
+                "discount_pct": 40.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "mara_stores",
+                "code": "SMART5",
+                "discount_pct": 5.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": True,
+            },
         ]
     }
     assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
@@ -899,11 +920,11 @@ def test_aggregator_exact_items_after_payment_verify_settle_once():
 @pytest.mark.parametrize(
     ("params", "expected"),
     [
-        ({"product_id": "prod_1004el730"}, ["PRIMEIRA30", "ELETRO10", "GAMER10", "SOFT10"]),
-        ({"product_id": "prod_1007el395"}, ["DESCONTO20", "CASA20", "JOGO20"]),
+        ({"product_id": "prod_1004el730"}, ["PRIMEIRA30", "ELETRO10", "GAMER10", "SOFT10", "CELULAR35"]),
+        ({"product_id": "prod_1007el395"}, ["DESCONTO20", "CASA20", "JOGO20", "SMART5"]),
         (
             {"product_id": "fone-xyz"},
-            ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"],
+            ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25", "CELULAR35", "AUDIO40", "SMART5"],
         ),
         ({"product_id": "no-such-product"}, []),
         ({"product_id": "prod_1004el730", "limit": 1}, ["PRIMEIRA30"]),
@@ -922,13 +943,13 @@ def test_aggregator_product_filter_and_composition(params, expected):
 @pytest.mark.parametrize(
     ("limit", "expected"),
     [
-        (None, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
+        (None, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25", "CELULAR35", "AUDIO40", "SMART5"]),
         (1, ["PRIMEIRA30"]),
         (2, ["PRIMEIRA30", "DESCONTO20"]),
         (0, []),
         (-1, []),
-        (100, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
-        ("abc", ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25"]),
+        (100, ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25", "CELULAR35", "AUDIO40", "SMART5"]),
+        ("abc", ["PRIMEIRA30", "DESCONTO20", "BLACK20", "ELETRO10", "GAMER10", "SOFT10", "CASA20", "JOGO20", "TECH25", "SETUP25", "CELULAR35", "AUDIO40", "SMART5"]),
     ],
 )
 def test_aggregator_limit_rows(limit, expected):
@@ -962,7 +983,7 @@ def test_aggregator_cap_twenty_with_many_coupons(monkeypatch):
 
     assert len(codes(default)) == 20
     assert codes(default)[0] == "PRIMEIRA30"
-    assert codes(default)[-1] == "FAKE09"
+    assert codes(default)[-1] == "FAKE06"
     assert codes(capped) == codes(default)
     assert codes(three) == ["PRIMEIRA30", "DESCONTO20", "BLACK20"]
 
@@ -1345,7 +1366,7 @@ def test_applicable_bad_cart_is_422_without_settlement(cart, detail):
             "libre_store",
             "01310-000",
             [{"product_id": "fone-xyz", "qty": 1}],
-            8.25,
+            15.55,
             7,
             2,
         ),
@@ -1353,7 +1374,7 @@ def test_applicable_bad_cart_is_422_without_settlement(cart, detail):
             "libre_store",
             "20000-000",
             [{"product_id": "fone-xyz", "qty": 1}],
-            29.50,
+            70.80,
             7,
             2,
         ),
@@ -1361,7 +1382,7 @@ def test_applicable_bad_cart_is_422_without_settlement(cart, detail):
             "china_store",
             "01310-000",
             [{"product_id": "fone-xyz", "qty": 1}],
-            5.15,
+            10.35,
             15,
             3,
         ),
@@ -1369,7 +1390,7 @@ def test_applicable_bad_cart_is_422_without_settlement(cart, detail):
             "china_store",
             "20000-000",
             [{"product_id": "fone-xyz", "qty": 1}],
-            17.90,
+            48.60,
             15,
             3,
         ),
@@ -1382,7 +1403,7 @@ def test_applicable_bad_cart_is_422_without_settlement(cart, detail):
             5,
             2,
         ),
-        # mara below threshold at its per-store price (125.04 < 150): flat.
+        # mara below threshold at its per-store price (125.04 < 199): flat.
         (
             "mara_stores",
             "01310-000",
@@ -1417,8 +1438,24 @@ def test_applicable_bad_cart_is_422_without_settlement(cart, detail):
             5,
             2,
         ),
+        (
+            "libre_store",
+            "30130-000",
+            [{"product_id": "fone-xyz", "qty": 1}],
+            20.75,
+            7,
+            2,
+        ),
+        (
+            "china_store",
+            "90000-000",
+            [{"product_id": "fone-xyz", "qty": 1}],
+            20.70,
+            15,
+            3,
+        ),
         # Empty cart: libre still prices by distance; mara pays flat.
-        ("libre_store", "01310-000", [], 8.25, 7, 2),
+        ("libre_store", "01310-000", [], 15.55, 7, 2),
         ("mara_stores", "01310-000", [], 20.00, 5, 2),
     ],
 )
@@ -1456,19 +1493,19 @@ def test_shipping_formula_rows(store, postal_code, cart, cost, eta_std, eta_exp)
         (
             {
                 "store": "libre_store",
-                "postal_code": "99999-999",
+                "postal_code": "99999-99",
                 "cart": [{"product_id": "fone-xyz", "qty": 1}],
             },
-            "unknown postal_code: 99999-999",
+            "CEP inválido: informe 8 dígitos (ex.: 01310-000)",
         ),
         # mara validates the postal code even though its cost is flat.
         (
             {
                 "store": "mara_stores",
-                "postal_code": "99999-999",
+                "postal_code": "99999-99",
                 "cart": [{"product_id": "fone-xyz", "qty": 1}],
             },
-            "unknown postal_code: 99999-999",
+            "CEP inválido: informe 8 dígitos (ex.: 01310-000)",
         ),
         (
             {
@@ -1478,7 +1515,7 @@ def test_shipping_formula_rows(store, postal_code, cart, cost, eta_std, eta_exp)
             },
             "unknown product_id: no-such-product",
         ),
-        ({}, "unknown postal_code: "),
+        ({}, "CEP inválido: informe 8 dígitos (ex.: 01310-000)"),
         # Missing store defaults to "" and is reported verbatim.
         (
             {
@@ -1605,7 +1642,7 @@ def test_applicable_profile_without_first_purchase_key_defaults_empty_list(
 
 
 def test_shipping_cost_rounds_to_two_decimals(monkeypatch):
-    # 8.004 + 0.05 x 5 km = 8.254 -> 8.25 at round(..., 2), 8.254 at round(..., 3).
+    # 8.004 + 0.13 x 5 km = 8.654 -> 8.65 at round(..., 2), 8.654 at round(..., 3).
     monkeypatch.setitem(main_module.SHIPPING_BASE, "libre_store", 8.004)
     client, _fake, _store = build_client()
 
@@ -1619,7 +1656,7 @@ def test_shipping_cost_rounds_to_two_decimals(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert response.json()["options"][0]["cost"] == 8.25
+    assert response.json()["options"][0]["cost"] == 8.65
 
 
 def test_adapter_verify_decoded_without_accepted_attribute_uses_argument(
@@ -2395,8 +2432,9 @@ def test_catalog_subtotal_unknown_store_raises_unknown_reference():
 
 
 def test_mara_shipping_cost_threshold_boundary():
-    assert main_module._shipping_cost("mara_stores", "01310-000", 149.99) == 20.00
-    assert main_module._shipping_cost("mara_stores", "01310-000", 150.00) == 0.00
+    assert main_module._shipping_cost("mara_stores", "01310-000", 150.00) == 20.00
+    assert main_module._shipping_cost("mara_stores", "01310-000", 198.99) == 20.00
+    assert main_module._shipping_cost("mara_stores", "01310-000", 199.00) == 0.00
 
 
 def test_coupon_eligible_min_total_boundary():

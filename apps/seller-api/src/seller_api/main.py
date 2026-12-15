@@ -44,10 +44,11 @@ from shared_python.oracle import MARA_BELOW_THRESHOLD_SHIPPING, MARA_STORES
 from sim_data.catalog import CATALOG
 from sim_data.coupons import COUPON_DB
 from sim_data.postal_code_distance import (
+    INVALID_POSTAL_CODE_DETAIL,
     MARA_STORES_FREE_SHIPPING_THRESHOLD,
-    POSTAL_CODE_DISTANCE_KM,
     SHIPPING_BASE,
     SHIPPING_COST_PER_KM,
+    postal_distance_km,
 )
 
 logger = logging.getLogger(__name__)
@@ -126,21 +127,62 @@ def _normalize_search_text(value: str) -> str:
     return " ".join(without_marks.casefold().split())
 
 
-def _normalized_name_if_match(record, name_query, brand_query):
-    normalized_name = _normalize_search_text(record["name"])
-    if name_query and name_query not in normalized_name:
-        return None
-    if brand_query and brand_query not in _normalize_search_text(record["brand"]):
-        return None
-    return normalized_name
+def _search_haystack(record) -> str:
+    parts = [
+        str(record.get("name") or ""),
+        str(record.get("brand") or ""),
+        str(record.get("category") or ""),
+        *[str(keyword) for keyword in (record.get("keywords") or [])],
+    ]
+    return _normalize_search_text(" ".join(parts))
 
 
-def _search_products(records, name, brand):
+def _name_query_matches(record, name_query) -> bool:
+    if not name_query:
+        return True
+    return name_query in _search_haystack(record)
+
+
+def _brand_query_matches(record, brand_query) -> bool:
+    if not brand_query:
+        return True
+    return brand_query in _normalize_search_text(str(record.get("brand") or ""))
+
+
+def _category_query_matches(record, category_query) -> bool:
+    if not category_query:
+        return True
+    normalized_category = _normalize_search_text(
+        str(record.get("category") or "")
+    )
+    if category_query == normalized_category:
+        return True
+    keywords = [
+        _normalize_search_text(str(keyword))
+        for keyword in (record.get("keywords") or [])
+    ]
+    return any(category_query in keyword for keyword in keywords)
+
+
+def _normalized_name_if_match(record, name_query, brand_query, category_query=""):
+    if not _name_query_matches(record, name_query):
+        return None
+    if not _brand_query_matches(record, brand_query):
+        return None
+    if not _category_query_matches(record, category_query):
+        return None
+    return _normalize_search_text(str(record.get("name") or ""))
+
+
+def _search_products(records, name, brand, category=None):
     name_query = _normalize_search_text(name) if name is not None else ""
     brand_query = _normalize_search_text(brand) if brand is not None else ""
+    category_query = _normalize_search_text(category) if category is not None else ""
     matches = []
     for product_id, record in records:
-        normalized_name = _normalized_name_if_match(record, name_query, brand_query)
+        normalized_name = _normalized_name_if_match(
+            record, name_query, brand_query, category_query
+        )
         if normalized_name is not None:
             matches.append((normalized_name, product_id, record))
     matches.sort(key=lambda entry: (entry[0], entry[1]))
@@ -149,6 +191,7 @@ def _search_products(records, name, brand):
             "product_id": product_id,
             "name": record["name"],
             "brand": record["brand"],
+            "category": record.get("category"),
             "prices_by_store": {
                 store: float(price) for store, price in record["prices_by_store"].items()
             },
@@ -166,6 +209,7 @@ def _product_record_from_item(item):
         },
         "weight_kg": float(item["weight_kg"]),
         "category": item["category"],
+        "keywords": [str(k) for k in (item.get("keywords") or [])],
     }
 
 
@@ -178,7 +222,9 @@ class CatalogSource(Protocol):
     def list_coupons(self) -> dict[str, dict]:
         """Return every coupon keyed by coupon code, in source order."""
 
-    def search_products(self, name: str | None, brand: str | None) -> list[dict[str, Any]]:
+    def search_products(
+        self, name: str | None, brand: str | None, category: str | None = None
+    ) -> list[dict[str, Any]]:
         """Return bounded fuzzy name/brand matches in search order."""
 
 
@@ -214,8 +260,10 @@ class SimDataCatalogSource:
     def list_coupons(self) -> dict[str, dict]:
         return COUPON_DB
 
-    def search_products(self, name: str | None, brand: str | None) -> list[dict[str, Any]]:
-        return _search_products(CATALOG.items(), name, brand)
+    def search_products(
+        self, name: str | None, brand: str | None, category: str | None = None
+    ) -> list[dict[str, Any]]:
+        return _search_products(CATALOG.items(), name, brand, category)
 
 
 _SIMDATA_SOURCE = SimDataCatalogSource()
@@ -284,7 +332,9 @@ class DynamoCatalogSource:
             return None
         return _product_record_from_item(item)
 
-    def search_products(self, name: str | None, brand: str | None) -> list[dict[str, Any]]:
+    def search_products(
+        self, name: str | None, brand: str | None, category: str | None = None
+    ) -> list[dict[str, Any]]:
         items: list[dict] = []
         exclusive_start_key: dict | None = None
         while True:
@@ -302,6 +352,7 @@ class DynamoCatalogSource:
             [(item["product_id"], _product_record_from_item(item)) for item in items],
             name,
             brand,
+            category,
         )
 
     def list_coupons(self) -> dict[str, dict]:
@@ -434,8 +485,10 @@ def _select_best_coupon(
     first_purchase_stores: Any,
     source: CatalogSource | None = None,
 ) -> tuple[str | None, dict | None]:
-    """Highest discount_pct wins; ties keep the source mapping order
-    (strict ``>`` replacement, never a sort — Plan 18 §2.4)."""
+    """Highest discount_pct wins; on equal pct a first-purchase-only
+    candidate replaces a non-first incumbent, otherwise the incumbent
+    (source mapping order) is kept (strict ``>`` plus the first-purchase
+    tie-break — Plan 18 §2.4, catalog-v2)."""
     resolved = _resolve_source(source)
     best_code: str | None = None
     best_coupon: dict | None = None
@@ -444,7 +497,15 @@ def _select_best_coupon(
             coupon, store, subtotal, cart, first_purchase_stores, source=resolved
         ):
             continue
-        if best_coupon is None or coupon["discount_pct"] > best_coupon["discount_pct"]:
+        if (
+            best_coupon is None
+            or coupon["discount_pct"] > best_coupon["discount_pct"]
+            or (
+                coupon["discount_pct"] == best_coupon["discount_pct"]
+                and coupon.get("first_purchase_only")
+                and not best_coupon.get("first_purchase_only")
+            )
+        ):
             best_code, best_coupon = code, coupon
     return best_code, best_coupon
 
@@ -485,8 +546,10 @@ def _applicable_resource(
 def _shipping_cost(store: str, postal_code: str, subtotal: float) -> float:
     """§2.5/F2: base + per_km x distance, method-independent; mara
     free at/above threshold, else the shared flat below-threshold cost."""
-    if postal_code not in POSTAL_CODE_DISTANCE_KM:
-        raise _UnknownReference(f"unknown postal_code: {postal_code}")
+    try:
+        distance_km = postal_distance_km(postal_code)
+    except ValueError as exc:
+        raise _UnknownReference(str(exc)) from exc
     if store == MARA_STORES:
         if subtotal >= MARA_STORES_FREE_SHIPPING_THRESHOLD:
             return 0.00
@@ -495,7 +558,7 @@ def _shipping_cost(store: str, postal_code: str, subtotal: float) -> float:
         raise _UnknownReference(f"unknown store: {store}")
     return round(
         SHIPPING_BASE[store]
-        + SHIPPING_COST_PER_KM[store] * POSTAL_CODE_DISTANCE_KM[postal_code],
+        + SHIPPING_COST_PER_KM[store] * distance_km,
         2,
     )
 
@@ -504,8 +567,10 @@ def _shipping_resource(
     body: dict, source: CatalogSource | None = None
 ) -> dict[str, Any]:
     store = body.get("store", "")
-    postal_code = body.get("postal_code", "")
+    postal_code = body.get("postal_code")
     subtotal = _catalog_subtotal(body.get("cart", []), store, source=source)
+    if postal_code is None:
+        raise _UnknownReference(INVALID_POSTAL_CODE_DETAIL)
     cost = _shipping_cost(store, postal_code, subtotal)
     return {
         "store": store,
@@ -971,13 +1036,18 @@ def create_app(
         }
 
     @app.get("/catalog/products/search", tags=["free"])
-    def search_catalog_products(name: str | None = None, brand: str | None = None) -> Any:
+    def search_catalog_products(
+        name: str | None = None,
+        brand: str | None = None,
+        category: str | None = None,
+    ) -> Any:
         name_absent = name is None or _normalize_search_text(name) == ""
         brand_absent = brand is None or _normalize_search_text(brand) == ""
-        if name_absent and brand_absent:
-            return _unprocessable("name or brand is required")
-        records = catalog_source.search_products(name, brand)
-        return {"products": [{"product_id": r["product_id"], "name": r["name"], "brand": r["brand"], "stores": sorted(r["prices_by_store"])} for r in records], "count": len(records)}
+        category_absent = category is None or _normalize_search_text(category) == ""
+        if name_absent and brand_absent and category_absent:
+            return _unprocessable("name, brand or category is required")
+        records = catalog_source.search_products(name, brand, category)
+        return {"products": [{"product_id": r["product_id"], "name": r["name"], "brand": r["brand"], "category": r.get("category"), "stores": sorted(r["prices_by_store"])} for r in records], "count": len(records)}
 
     @app.get("/catalog/products/{product_id}", tags=["free"])
     def get_catalog_product(product_id: str) -> Any:
