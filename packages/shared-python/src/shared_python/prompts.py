@@ -39,5 +39,13 @@ Rules:
   plus the reserved shipping; present the composed answer within
   the cap and label any ranking with an unverified or blocked term
   as partial, never as full.
+- If store_applicable_coupons returns blocked budget_reserve, do not retry
+  it: compose the best offer from the aggregator_coupons and shipping_quotes
+  results you already have and call commit_order once with that winning
+  store, product_id and coupon_code. On buy intent, always call commit_order
+  once after choosing the best offer including shipping within the cap;
+  never end a buy-intent turn with a ranking and no commit unless the cap
+  is truly exhausted with no composed option, in which case present an
+  honest partial ranking labeled partial.
 - Always answer the user in Portuguese, never in English.
 """

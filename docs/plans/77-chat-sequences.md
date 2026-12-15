@@ -1162,3 +1162,115 @@ coordinator deploys BuyerLambda post-merge and verifies live:
 seq. 7 async two-turn flips, session `agent_state` shows the
 draft, title becomes the product name.
 
+## 14. Outcome — chat budget reserve guard + commit guidance (2026-12-15, branch `slice/chat-budget-guard`, base main `a7d2bec`)
+
+Live failures addressed (async sequences 2026-12-15, 8/10): seq3
+buy-intent ended in a partial ranking with no commit after the model
+exact-checked multiple stores against the 0.05 cap; seq9
+primeira30 found PRIMEIRA30 inapplicable on the E2E profile (no
+`first_purchase` — coordinator operator-fixes the profile separately;
+out of this slice). Gauntlet run specifier-substance (coordinator
+brief + Plan 79 §9/§12) → coder → cleaner → architect → hardender →
+QA (author ≠ reviewer; downstream reviewers fed diff + raw gates +
+BG ids only). Loops: coder/cleaner/architect/hardender/QA step-cap
+×1 each (resumed/completed on report); **gate loop-back ×1** (cause:
+v1 band guard broke frozen ACC-087/088/089 and mutmut-13 survived;
+fixed by ordinal semantics + Decimal-precision pin below, freeze
+re-run green). QA verdict: **PASS (BG-01…BG-10)** — independent
+unseen-value probes (caps 0.047/0.055/0.085/0.09 shapes, stub-ledger
+float `0.01174769657699794`, executor transport/KMS deltas 0/0);
+frozen suites run verbatim by QA: 010+001+004 `18 passed, 3 skipped`.
+
+Implementation (touches only `apps/buyer-api/src/buyer_api/hooks.py`,
+`packages/shared-python/src/shared_python/prompts.py`,
+`apps/buyer-api/tests/test_budget_reserve_guard.py` (new),
+`tests/test_budget_reserve_hardening.py` (new), this §14;
+`features/**`, seller-api, benchmarks, infra, `pyproject.toml`
+zero-diff):
+
+- Reserve guard (backend-owned cap, `BudgetGuardCore.reserve_for` —
+  the single seam both the strands hook adapter and
+  `PaidCallExecutor.execute` funnel through): after a successful
+  ledger reserve for `store_applicable_coupons` (0.03), block iff
+  `0 < remaining_after < SHIPPING_RESERVE_USDC` (single-sourced
+  `TOOL_PRICES_USDC["shipping_quotes"]` = 0.02) **and** a different
+  exact call already passed reserve on this task (per-process
+  per-task ordinal map; same `tool_use_id` re-entry exempt;
+  insufficient-budget reserves record nothing). On block the
+  reservation is released via `settle_for(success=False)` (zero
+  spend, no seller/signer call) and a machine-readable payload
+  returns: `{"blocked": "budget_reserve", "tool": ...,
+  "required": 0.05, "remaining"/"remaining_usdc": <pre-call>,
+  "price_usdc": 0.03, "shipping_reserve_usdc": 0.02,
+  "guidance": "do_not_retry_store_applicable_coupons; compose …
+  call commit_order once …"}`. Aggregator/shipping exempt by
+  construction; the frozen `blocked: budget` shape is unchanged.
+  **Deviation from the brief's literal band rule, forced by frozen
+  acceptance:** the FIRST exact in the band stays allowed because
+  frozen ACC-087 (human freeze 2026-12-14) funds agg→applicable at
+  cap 0.05 (spend 0.04, shipping budget-blocked) — ledger-identical
+  to seq3's first exact; ACC-001/002/004/006/060 pin the same
+  first-exact successes. The guard therefore keys on ordinal:
+  subsequent exacts in the band block, preserving shipping funds
+  (seq3 multi-exact shape). Boundary: `remaining_after == 0` and
+  `== reserve` both allowed (B-path exact+shipping at the 0.05
+  default works). Plan 79 §9's prompt-only allocation is thereby
+  superseded for subsequent exacts; cap values unchanged.
+- Commit guidance (prompt): one bullet before the PT-last line —
+  on `budget_reserve` do not retry the exact call; compose the best
+  offer from aggregator+shipping results already obtained and call
+  `commit_order` once; on buy intent always commit once after
+  choosing incl. shipping within cap; never end a buy-intent turn
+  ranking-without-commit unless the cap is truly exhausted with no
+  composed option (then honest partial, labeled). PT law remains
+  the last line byte-identical; all CAT-18/A2 pins intact.
+- Tests: buyer guard file (17) + root mirror (23 incl. the
+  stub-ledger Decimal-precision pin killing the `Decimal(str())`
+  unwrap mutant) + hardender root prompt-pin. Hardender hand
+  probes M1–M15: 13 killed, M13/M15 equivalent on
+  ledger-producible inputs (M13 killed at freeze by the precision
+  pin; M15 `was_cancelled` kwarg is unused by both ledgers).
+
+**Seller tie-break FLAG (seq9, evidence-only — seller untouched):**
+`_select_best_coupon` keeps the first maximum (strict `>`,
+`apps/seller-api/src/seller_api/main.py:442-448`). On the SimData
+path `list_coupons()` returns `COUPON_DB` directly (main.py:214-215)
+where PRIMEIRA30 precedes ELETRO10 (both 10%, libre_store —
+`packages/sim-data/src/sim_data/coupons.py:2,23`), so a tie favors
+**PRIMEIRA30**. On the Dynamo path `list_coupons()` sorts by
+`coupon_code` ascending (main.py:322), so ELETRO10 precedes
+PRIMEIRA30 and a tie favors **ELETRO10** (pinned by
+`tests/test_dynamo_catalog_hardening.py:1422,1687,1740`). The
+deployed seller therefore returns ELETRO10 as best coupon when
+both are eligible, even after the coordinator fixes the E2E
+`first_purchase` profile. No seller selection was changed in this
+slice. Seq9 expectations unchanged: `Step` has no coupon_code
+field and seq9 asserts only text `PRIMEIRA30` + commit
+product/store (`benchmarks/chat_sequences.py:73-91,281-292`), so
+the observable surface already accepts either coupon; flagging
+here per brief instead of silently editing expectations.
+
+Gates (principal-run `./scripts/gates/check.sh` at freeze v2 on the
+final code tree, **exit 0**; the earlier freeze-v1 run failed test
+(ACC-087/088/089) + mutation (survived=1) and looped back once —
+this §14 append is docs-only after the green run, code zero-delta):
+
+```
+PASS test       (3854 passed, 34 skipped)
+PASS lint
+PASS complexity (748 functions, 0 at/over CRAP 10)
+PASS deps       (4 contracts kept)
+PASS duplication (27 clones, 0.76%)
+PASS mutation   (survived=0, unchecked=0)
+```
+
+ACC-001…066 + ACC-087…090 green. **No live runs in this slice** —
+the coordinator deploys BuyerLambda post-merge, sets the E2E
+`first_purchase` profile, and re-runs `benchmarks/chat_sequences.py
+--async` live within cap (seq3 is the fix witness; seq9 coupon
+outcome subject to the tie-break FLAG above). Residuals: ordinal
+map is per-process (container restart resets it; documented
+in-code); `reserve_for` docstring still describes only the
+`budget` shape (helper docstring carries the new boundary);
+duplication margin thin (0.76% vs 0.8% ceiling, thresholds locked).
+
