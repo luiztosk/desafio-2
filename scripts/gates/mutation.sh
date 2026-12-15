@@ -5,6 +5,8 @@
 # MUTATION_TIMEOUT_SECONDS (default 900).
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
+# Plan 43 §10: gates are secret-free — never let uv load a (possibly encrypted) root .env.
+export UV_NO_ENV_FILE=1
 mkdir -p scripts/gates/artifacts
 
 run_output=$(timeout "${MUTATION_TIMEOUT_SECONDS:-900}" uv run mutmut run 2>&1)

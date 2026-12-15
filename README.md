@@ -82,6 +82,17 @@ environment — run everything with `uv run …`. Do **not** use a `venv` +
 cp .env.example .env   # names only; fill in a LOCAL copy, never commit values
 ```
 
+**dotenvx preflight (operator tooling, team mode):** install the exact pin
+`npm install -g @dotenvx/dotenvx@2.38.2` (never `@latest`; if the global
+prefix is unwritable, use `npm install -g --prefix ~/.local @dotenvx/dotenvx@2.38.2`
+and put that prefix on `PATH`). Preflight: `dotenvx --version` must print
+`2.38.2`. Two modes: **team/encrypted mode** uses the wrapped forms below,
+after operator step H encrypts the real `.env` (Plan 43 §10; pilot-proven on
+dummy values only — real encryption is PENDING human); **grader/plain mode**
+is `cp .env.example .env` + plain `uv run`, unchanged. Plain forms are the
+secret-unset unsigned smoke; wrapped forms populate the secret names from
+the (encrypted) file.
+
 A `.env` file is only needed for the AWS/live flows below. The host smoke in
 this section runs with the secret env names **unset**
 (`CDP_API_KEY_ID`, `CDP_API_KEY_SECRET`, `BUYER_PRIVATE_KEY`, `FACILITATOR_URL`)
@@ -91,6 +102,12 @@ and sends **unsigned requests only** — never signed/live facilitator calls.
 
 ```bash
 uv run uvicorn seller_api.main:app --port 4021
+```
+
+Team-mode wrapped variant:
+
+```bash
+dotenvx run -- uv run --no-env-file uvicorn seller_api.main:app --port 4021
 ```
 
 This is the module-level production app: production facilitator selection
@@ -122,6 +139,16 @@ COGNITO_USER_POOL_CLIENT_ID=dummy-client \
 SELLER_API_URL=http://localhost:4021 \
 uv run uvicorn app:app --app-dir infra/runtime/buyer-api --port 8000
 ```
+
+Team-mode wrapped variant (inline dummy envs stay before `dotenvx`, so they
+win over the file):
+
+```bash
+AWS_REGION=us-east-1 COGNITO_USER_POOL_ID=dummy-pool COGNITO_USER_POOL_CLIENT_ID=dummy-client SELLER_API_URL=http://localhost:4021 dotenvx run -- uv run --no-env-file uvicorn app:app --app-dir infra/runtime/buyer-api --port 8000
+```
+
+Note: a dummy `SELLER_ADDRESS=0x000…0` may be needed locally (host gap
+recorded in Plan 43 §10.8).
 
 `infra/runtime/buyer-api/app.py` is the deployed composition root: real
 Cognito JWKS verification (`iss`/`aud`-pinned RS256 via PyJWT) plus the
@@ -166,6 +193,12 @@ uses) on the host instead of the production composition:
 ```bash
 uv run uvicorn buyer_app:app --app-dir infra/local --port 8000
 # LEDGER_BACKEND unset ⇒ in-memory ledger/stores (per-process only)
+```
+
+Team-mode wrapped variant:
+
+```bash
+dotenvx run -- uv run --no-env-file uvicorn buyer_app:app --app-dir infra/local --port 8000
 ```
 
 ```bash
@@ -311,11 +344,14 @@ The spend cap comes from DynamoDB (`task-ledger`, by `task_id`) — never from `
 uv sync
 
 # Seller tests (example; same uv run form for the other packages)
-uv run pytest apps/seller-api/tests/test_402_response.py -q
+UV_NO_ENV_FILE=1 uv run pytest apps/seller-api/tests/test_402_response.py -q
 
 # Benchmark (requires AWS credentials + Strands model)
-uv run python -m benchmarks.run   # writes benchmarks/results.json
+UV_NO_ENV_FILE=1 uv run python -m benchmarks.run   # writes benchmarks/results.json
 ```
+
+Ad-hoc forms set `UV_NO_ENV_FILE=1` so `uv` never loads a (possibly
+encrypted) root `.env` — tests/benchmarks stay secret-free.
 
 ---
 

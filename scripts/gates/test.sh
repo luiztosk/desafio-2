@@ -2,6 +2,8 @@
 # Behavior + coverage gate: pytest under coverage.py; emits JSON for the CRAP gate.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
+# Plan 43 §10: gates are secret-free — never let uv load a (possibly encrypted) root .env.
+export UV_NO_ENV_FILE=1
 mkdir -p scripts/gates/artifacts
 
 # --ignore=mutants: a prior mutation.sh run leaves mutmut's generated
