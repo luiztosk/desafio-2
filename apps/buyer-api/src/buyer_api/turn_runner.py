@@ -43,6 +43,8 @@ class TurnRequest:
     ``agent_state`` is the session record's own dict object (mutations
     persist); ``settings_snapshot`` is the fresh per-turn copy of the
     caller's settings; ``invocation_state`` never carries the cap.
+    ``history`` holds stored-shape prior-turn entries only; the current
+    message is the invocation itself and is never included in it.
     """
 
     message: str
@@ -55,6 +57,7 @@ class TurnRequest:
     settings_snapshot: AccountSettings
     progress_emitter: Any = None
     tool_trajectory: Any = None
+    history: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -265,6 +268,9 @@ class StrandsTurnRunner:
         tool_trajectory = getattr(request, "tool_trajectory", None)
         if tool_trajectory is not None:
             kwargs["tool_trajectory"] = tool_trajectory
+        history = getattr(request, "history", None)
+        if history:
+            kwargs["history"] = history
         agent = self._agent_factory(**kwargs)
         # benchmarks/run.py:90 — agent(message, invocation_state=...).
         result = agent(request.message, invocation_state=request.invocation_state)

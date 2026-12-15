@@ -23,6 +23,38 @@ from .tools import PaidTools, free_model_tools
 
 _PT_BULLET = "- Always answer the user in Portuguese, never in English."
 
+# History-feed window for prior turns. No prior entry cap existed (only
+# the 350K-char save guard in stores.py); this caps the last 50 STORED
+# entries pre-flatten, so invalid entries burn window slots -- roughly
+# 25 turns of user/assistant pairs.
+_HISTORY_FEED_LIMIT = 50
+
+
+def _messages_from_history(history: Any) -> list[dict]:
+    """Flatten stored-shape history entries to Strands message shape.
+
+    Only the last ``_HISTORY_FEED_LIMIT`` stored entries are considered
+    (pre-flatten). Non-list/tuple history yields no messages. Entries
+    survive only when they are dicts with role exactly ``"user"`` or
+    ``"assistant"`` and a string content whose ``strip()`` is non-empty;
+    the emitted text is the content verbatim (unstripped), extra keys
+    are dropped, and entries are never merged, reordered, or fabricated.
+    """
+    if not isinstance(history, (list, tuple)):
+        return []
+    messages: list[dict] = []
+    for entry in history[-_HISTORY_FEED_LIMIT:]:
+        if not isinstance(entry, dict):
+            continue
+        role = entry.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        content = entry.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        messages.append({"role": role, "content": [{"text": content}]})
+    return messages
+
 
 def _clean_segment(value: Any) -> str | None:
     if isinstance(value, str) and value.strip():
@@ -137,6 +169,7 @@ def build_agent(
     paid_tools: Any = None,
     progress: Any = None,
     tool_trajectory: Any = None,
+    history: Any = None,
 ) -> Any:
     """Build the strands Agent (strands imported lazily, here only).
 
@@ -154,6 +187,10 @@ def build_agent(
     (Plan 80 BE-1); when supplied, its strands adapter is appended
     after the budget guard and progress hook (so it observes any
     ``cancel_tool`` the budget guard set).
+    ``history`` is the optional stored-shape prior-turn history; it is
+    flattened via ``_messages_from_history`` and passed to ``Agent`` as
+    ``messages`` only when the flattened list is non-empty (omitted
+    entirely otherwise, keeping construction identical to no history).
     """
     inventory = list(paid_tools) if paid_tools is not None else []
     resolved = _resolve_profile_tools(profile, inventory)
@@ -172,22 +209,26 @@ def build_agent(
         hooks.append(create_progress_hook(progress))
     if tool_trajectory is not None:
         hooks.append(create_tool_trajectory_hook(tool_trajectory))
-    return Agent(
-        model=model,
-        tools=[
+    agent_kwargs: dict[str, Any] = {
+        "model": model,
+        "tools": [
             *free_model_tools(),
             *catalog_tools,
             *transformed,
         ],
-        system_prompt=_system_prompt_for(state),
-        hooks=hooks,
-        state=state
+        "system_prompt": _system_prompt_for(state),
+        "hooks": hooks,
+        "state": state
         or {
             "product_id": None,
             "locked_store": None,
             "coupon_code": None,
         },
-    )
+    }
+    messages = _messages_from_history(history)
+    if messages:
+        agent_kwargs["messages"] = messages
+    return Agent(**agent_kwargs)
 
 
 def invocation_state_for(

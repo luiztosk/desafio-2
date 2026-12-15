@@ -354,6 +354,7 @@ class ChatTaskWorker:
             settings_snapshot=_settings_from_record(record, cap_usdc),
             progress_emitter=self.progress_emitter,
             tool_trajectory=tool_collector,
+            history=copy.deepcopy(fresh.history),
         )
         started = self.monotonic_fn()
         try:

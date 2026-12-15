@@ -752,6 +752,7 @@ def create_app(
                 remaining_credits=remaining_credits,
             )
             user_entry = {"role": "user", "content": payload.message}
+            history_snapshot = copy.deepcopy(record.history)
             record.history.append(user_entry)
             tool_collector = ToolTrajectoryCollector()
             request = TurnRequest(
@@ -764,6 +765,7 @@ def create_app(
                 agent_state=record.agent_state,
                 settings_snapshot=snapshot,
                 tool_trajectory=tool_collector,
+                history=history_snapshot,
             )
             try:
                 outcome = turn_runner.run(request)
