@@ -25,6 +25,7 @@ import type {
   SettingsPayload,
   SessionDetailView,
   SessionsResponse,
+  WsProgressFrame,
 } from "./types";
 import { installMessageScrollerTestStubs } from "./test/messageScrollerStubs";
 import { readFileSync } from "node:fs";
@@ -53,6 +54,38 @@ vi.mock("./lib/auth", () => ({
   signInWithEmail: vi.fn(),
   confirmNewPassword: vi.fn(),
   signOutUser: vi.fn().mockResolvedValue(undefined),
+}));
+
+// Plan 67 S5c: the WS progress manager is faked so App wiring tests can
+// record lifecycle calls and emit frames through the captured
+// onProgress callback. The real manager is inert with wsUrl unset, so
+// every pre-existing test in this file stays green under this fake.
+const wsHarness = vi.hoisted(() => ({
+  createCount: 0,
+  ensureConnectedCount: 0,
+  closeCount: 0,
+  activeTaskIds: [] as Array<string | null>,
+  onProgress: null as ((frame: WsProgressFrame) => void) | null,
+}));
+
+vi.mock("./lib/chatProgressWs", () => ({
+  createChatProgressManager: vi.fn(
+    (options: { onProgress: (frame: WsProgressFrame) => void }) => {
+      wsHarness.createCount += 1;
+      wsHarness.onProgress = options.onProgress;
+      return {
+        ensureConnected: vi.fn(() => {
+          wsHarness.ensureConnectedCount += 1;
+        }),
+        close: vi.fn(() => {
+          wsHarness.closeCount += 1;
+        }),
+        setActiveTask: vi.fn((taskId: string | null) => {
+          wsHarness.activeTaskIds.push(taskId);
+        }),
+      };
+    },
+  ),
 }));
 
 installMessageScrollerTestStubs();
@@ -1554,6 +1587,254 @@ describe("App async chat polling (Plan 63 S4)", () => {
       screen.getByLabelText("Token de desenvolvimento (somente local)"),
     ).toBeTruthy();
     expect(getChatTaskMock).not.toHaveBeenCalled();
+  });
+});
+
+// Plan 67 S5c: WS progress frames only update the live thinking line
+// while sending; poll stays the ONLY terminal-outcome truth (Q12).
+// The fake manager (mocked above) records lifecycle calls and lets
+// these tests emit frames through App's captured onProgress callback.
+describe("App WS progress consumption (Plan 67 S5c)", () => {
+  const TOKEN = makeToken({ sub: "user-sub" });
+  const START_MESSAGE = "Consultando as opções de entrega...";
+
+  function frame(over: Partial<WsProgressFrame> = {}): WsProgressFrame {
+    return {
+      type: "progress",
+      seq: 1,
+      task_id: "task-1",
+      tool: "shipping_quotes",
+      phase: "start",
+      message: START_MESSAGE,
+      ts: "2026-12-15T18:00:00+00:00",
+      ...over,
+    };
+  }
+
+  function emitFrameWs(f: WsProgressFrame) {
+    act(() => {
+      wsHarness.onProgress?.(f);
+    });
+  }
+
+  async function flush(ms = 0) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    await act(async () => {});
+  }
+
+  function sendMessage(text: string) {
+    fireEvent.change(screen.getByLabelText("Mensagem"), {
+      target: { value: text },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  }
+
+  beforeEach(() => {
+    wsHarness.createCount = 0;
+    wsHarness.ensureConnectedCount = 0;
+    wsHarness.closeCount = 0;
+    wsHarness.activeTaskIds.length = 0;
+    wsHarness.onProgress = null;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("calls ensureConnected after the authenticated view mounts (dev-token path)", async () => {
+    await enterDevToken(TOKEN);
+    expect(wsHarness.createCount).toBeGreaterThanOrEqual(1);
+    expect(wsHarness.ensureConnectedCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it("renders an in-flight task frame message verbatim as the thinking text", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValue({
+      task_id: "task-1",
+      session_id: "sess-1",
+      task_status: "running",
+    });
+
+    sendMessage("quero um fone");
+    await flush(0);
+    expect(wsHarness.activeTaskIds).toContain("task-1");
+
+    emitFrameWs(frame());
+    expect(screen.getByText(START_MESSAGE)).toBeTruthy();
+    expect(screen.queryByLabelText("Pensando…")).not.toBeNull();
+  });
+
+  it("renders a blocked-phase frame verbatim, replacing the start copy, until the terminal poll clears it", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValue({
+      task_id: "task-1",
+      session_id: "sess-1",
+      task_status: "running",
+    });
+
+    sendMessage("quero um fone");
+    await flush(0);
+    emitFrameWs(frame());
+    expect(screen.getByText(START_MESSAGE)).toBeTruthy();
+
+    emitFrameWs(
+      frame({
+        seq: 2,
+        phase: "blocked",
+        message: "Não foi possível consultar as opções de entrega.",
+      }),
+    );
+    expect(
+      screen.getByText("Não foi possível consultar as opções de entrega."),
+    ).toBeTruthy();
+    expect(screen.queryByText(START_MESSAGE)).toBeNull();
+    expect(screen.queryByLabelText("Pensando…")).not.toBeNull();
+
+    // Complete the poll the same way sibling tests do so no
+    // fake-timer poll state leaks into the next test.
+    getChatTaskMock.mockResolvedValueOnce({
+      task_id: "task-1",
+      session_id: "sess-1",
+      status: "completed",
+      outcome: {
+        text: "Concluído após bloqueio.",
+        clarification: null,
+        commits: [],
+        blocked: [],
+      },
+      task_status: "completed",
+    });
+    await flush(1000);
+    expect(screen.getByText("Concluído após bloqueio.")).toBeTruthy();
+    expect(
+      screen.queryByText("Não foi possível consultar as opções de entrega."),
+    ).toBeNull();
+    expect(screen.queryByLabelText("Pensando…")).toBeNull();
+  });
+
+  it("ignores a frame for a foreign task_id (thinking line unchanged)", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValue({
+      task_id: "task-1",
+      session_id: "sess-1",
+      task_status: "running",
+    });
+
+    sendMessage("quero um fone");
+    await flush(0);
+    emitFrameWs(frame({ task_id: "other-task" }));
+    expect(screen.queryByText(START_MESSAGE)).toBeNull();
+    expect(screen.queryByLabelText("Pensando…")).not.toBeNull();
+  });
+
+  it("zero frames ever: poll completion still renders the outcome and no thinking text", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock
+      .mockResolvedValueOnce({
+        task_id: "task-1",
+        session_id: "sess-1",
+        task_status: "running",
+      })
+      .mockResolvedValueOnce({
+        task_id: "task-1",
+        session_id: "sess-1",
+        status: "completed",
+        outcome: {
+          text: "Resposta sem frames.",
+          clarification: null,
+          commits: [],
+          blocked: [],
+        },
+        task_status: "completed",
+      });
+
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    await flush(2000);
+    expect(screen.getByText("Resposta sem frames.")).toBeTruthy();
+    expect(screen.queryByText(START_MESSAGE)).toBeNull();
+    expect(screen.queryByLabelText("Pensando…")).toBeNull();
+  });
+
+  it("a terminal poll clears the thinking text (frames never outlive the turn)", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockResolvedValue({
+      task_id: "task-1",
+      session_id: "sess-1",
+      task_status: "running",
+    });
+
+    sendMessage("quero um fone");
+    await flush(0);
+    emitFrameWs(frame());
+    expect(screen.getByText(START_MESSAGE)).toBeTruthy();
+
+    getChatTaskMock.mockResolvedValueOnce({
+      task_id: "task-1",
+      session_id: "sess-1",
+      status: "completed",
+      outcome: {
+        text: "Concluído.",
+        clarification: null,
+        commits: [],
+        blocked: [],
+      },
+      task_status: "completed",
+    });
+    await flush(1000);
+    expect(screen.getByText("Concluído.")).toBeTruthy();
+    expect(screen.queryByText(START_MESSAGE)).toBeNull();
+    expect(screen.queryByLabelText("Pensando…")).toBeNull();
+  });
+
+  it("poll 401 (session-expired) closes the progress socket", async () => {
+    await enterDevToken(TOKEN);
+    vi.useFakeTimers();
+    getChatTaskMock.mockRejectedValueOnce(new ApiError(401));
+
+    sendMessage("quero um fone");
+    await flush(0);
+    emitFrameWs(frame());
+    expect(screen.getByText(START_MESSAGE)).toBeTruthy();
+
+    const closeBaseline = wsHarness.closeCount;
+    await flush(1000);
+    expect(
+      screen.getByText("Sua sessão expirou. Entre novamente."),
+    ).toBeTruthy();
+    expect(wsHarness.closeCount).toBeGreaterThan(closeBaseline);
+  });
+
+  it("sign-out closes the progress socket after a turn frame", async () => {
+    await enterDevToken(TOKEN);
+    getChatTaskMock.mockResolvedValue({
+      task_id: "task-1",
+      session_id: "sess-1",
+      task_status: "running",
+    });
+
+    sendMessage("quero um fone");
+    await waitFor(() => {
+      expect(wsHarness.activeTaskIds).toContain("task-1");
+    });
+    emitFrameWs(frame());
+    expect(screen.getByText(START_MESSAGE)).toBeTruthy();
+
+    const closeBaseline = wsHarness.closeCount;
+    const dialog = await openSheetViaWidget();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sair" }));
+    await screen.findByLabelText(
+      "Token de desenvolvimento (somente local)",
+    );
+    expect(wsHarness.closeCount).toBeGreaterThan(closeBaseline);
   });
 });
 

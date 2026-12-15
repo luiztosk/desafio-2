@@ -9,6 +9,8 @@ export interface AppConfig {
   cognitoUserPoolClientId: string | null;
   cognitoRegion: string | null;
   buyerApiBaseUrl: string | null;
+  /** WS progress endpoint base (Plan 67 S5c); null keeps WS disabled. */
+  wsUrl: string | null;
   publicSignUpEnabled: boolean;
   configured: boolean;
 }
@@ -40,6 +42,8 @@ function pickValue(
  * `configured` is true only when both pool id and client id are present.
  * `publicSignUpEnabled` is true only for the exact resolved value "true"
  * (the pool is invite-only, so the UI never renders sign-up regardless).
+ * `wsUrl` resolves from `VITE_WS_URL` the same way and never affects
+ * `configured`; unset keeps the WS progress client silently disabled.
  */
 export function resolveAppConfig(
   runtime: ConfigRecord,
@@ -61,6 +65,7 @@ export function resolveAppConfig(
     buildEnv,
     "VITE_BUYER_API_BASE_URL",
   );
+  const wsUrl = pickValue(runtime, buildEnv, "VITE_WS_URL");
   const publicSignUpEnabled =
     pickValue(runtime, buildEnv, "VITE_PUBLIC_SIGNUP_ENABLED") === "true";
 
@@ -69,6 +74,7 @@ export function resolveAppConfig(
     cognitoUserPoolClientId,
     cognitoRegion,
     buyerApiBaseUrl,
+    wsUrl,
     publicSignUpEnabled,
     configured: cognitoUserPoolId !== null && cognitoUserPoolClientId !== null,
   };

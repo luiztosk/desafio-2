@@ -203,3 +203,22 @@ export interface SessionDetailView {
   agent_state: Record<string, unknown>;
   history: HistoryEntryView[];
 }
+
+/**
+ * Worker WS progress frame (Plan 67 §14.1 wire contract, S5c): one
+ * JSON object per tool-lifecycle boundary. `message` is fixed pt-BR
+ * copy (§14.2) rendered verbatim in the thinking bubble; `tool` is
+ * machine telemetry only and is never rendered. Frames never carry
+ * the terminal outcome — poll stays the only outcome truth (Q12).
+ */
+export type WsProgressPhase = "start" | "done" | "blocked";
+
+export interface WsProgressFrame {
+  type: "progress";
+  seq: number;
+  task_id: string;
+  tool: string;
+  phase: WsProgressPhase;
+  message: string;
+  ts: string;
+}

@@ -1719,3 +1719,78 @@ pending: MAIN-coordinator merge sign-off of this §16 draft → coder implements
 risks: CDK decomposes the wsUrl composite cross-stack string to the WsApi Ref export Fn::Join (pin 3 as corrected loop-back 1); pin 3 compares env segments segment-for-segment to the BuyerWsUrl output, failed pin ≠ test edit · Fargate buyer keeps emitter Disabled (no WS env/grants there; future slice if wanted) · §16 must land after §15 at merge without renumbering
 verdict: required wsStack prop + single-sourced wsUrl (worker-only 11-key env, literal table name) + fromTableName explicit Query/DeleteItem grants in buyer-lambda.ts (kms.ts untouched, default synth unchanged) — sole new edge BuyerLambda→BuyerWs via the WsApi-Ref Fn::Join value-identical to BuyerWsUrl, no cycle
 ```
+
+## 17. S5c outcome: frontend WS progress consumption (2026-12-15)
+
+> Executed on branch `slice/async-s5c-ws-client` (TDD; loop-back
+> 1/2 after a tests-only first invocation hit its step cap). Scope
+> fence honored: `apps/web/**` + this section + Plan 63 §22 only.
+> No backend/infra/features changes, no new dependencies (native
+> `WebSocket`), no commit/push/PR/deploy by the slice.
+
+**Landed:** `lib/chatProgressWs.ts` — singleton-per-session manager
+(`createChatProgressManager`, injectable `WebSocketLike` factory for
+tests): silent no-op when `VITE_WS_URL` is unset; token resolved
+fresh per attempt through the caller's resolver (App's
+refresh-then-held-fallback); `?token=` query auth (§13.2) built by
+`buildWsUrl` (scheme-less deployed `BuyerWsUrl` gains `wss://`);
+strict pure `parseProgressFrame` (§14.1); active-task filter +
+per-task seq dedup; epoch generation guard on `close()`; reconnect
+budget frozen as: set on scheduling, cleared on successful
+`onopen`, never rescheduled on a before-open failure (one reconnect
+per post-open disconnect episode, then poll-only); no `console.*`
+anywhere and no storage access in the module, so no token or
+token-bearing URL is ever logged or persisted. Config: `wsUrl`
+resolved from `VITE_WS_URL` in `app-config.ts` (runtime wins,
+build-env fallback; `configured` unchanged), `VITE_WS_URL: ""` in
+`public/config.js` and `.env.example`, and
+`wss://*.execute-api.us-east-1.amazonaws.com` added to the
+production CSP `connect-src` (pin updated in lockstep).
+`types.ts` gains `WsProgressPhase`/`WsProgressFrame`. App wiring
+(composition root only; ChatPanel untouched, existing
+`thinkingStatusText` seam reused): manager created once via lazy
+ref init; `onProgress` writes `frame.message` verbatim into
+`thinkingText` only when it matches the in-flight task ref;
+`ensureConnected()` on entering the authenticated shell and after
+each 202 (task id known); socket closed on sign-out/session-expired
+(both funnel through `clearSession`), on new conversation, and on
+unmount; thinking text cleared at turn start and at every terminal
+poll kind, in the catch path, and in `finally` — it never outlives
+the turn. Poll and its classification are byte-untouched.
+
+**Explicit non-goals:** no token-delta streaming (flagged in
+Plan 63 §22 for a future human gate); frames never carry or decide
+the outcome (poll is terminal truth, Q12); a WS failure of any kind
+is invisible to the user (silent degrade to poll-only, no banner,
+no failed turn).
+
+**Evidence (actual run, this branch):** targeted lib suites green
+first (`chatProgressWs` 40 tests, `app-config` 7, CSP 6,
+`chatPolling` 18); `App.test.tsx` 56/56 passed (7 new S5c pins:
+authenticated ensureConnected, in-flight frame renders verbatim,
+foreign-task frame ignored, zero-frames completion, terminal poll
+clears thinking text, poll-401 closes socket, sign-out closes
+socket; the previously suspected traces-test pollution did not
+reproduce post-wiring). Full web suite: **20 files, 346 tests —
+345 passed, 1 failed**. The single failure is PRE-EXISTING on
+`origin/main` HEAD and outside this slice's fence:
+`tokens.test.ts` anti-drift ("zero raw hex") against
+`presentation/slides/assets/deck.css`, which already contains raw
+hex literals at HEAD (verified against the HEAD blob; file
+untouched here). Typecheck exit 0; build exit 0 (only the
+pre-existing >500 kB chunk warning; the `npm ci` esbuild
+install-script note did not affect the build). Bundle grep:
+test sentinel absent from `dist/assets/*.js`; the sole `token=`
+occurrence is the code's own `?token=${encodeURIComponent(...)}`
+construction. Built `dist/index.html` CSP carries the new
+`wss://*.execute-api...` connect-src source.
+
+**Handoff risks:** deploy MUST write the real `BuyerWsUrl` value
+into runtime `config.js` as `VITE_WS_URL` or WS stays silently
+disabled (poll-only, by design — no error surfaces); the token
+rides the WS URL query string per the S5a freeze (§13.2), so WS
+access logs at the API layer may contain it — accepted by the
+freeze, revisit only with a plan change; the pre-existing
+`tokens.test.ts` deck.css failure needs its own owner/slice
+(presentation tree, outside S5c fence). Principal/QA may amend
+this section.
