@@ -620,6 +620,180 @@ unchanged in substance. Tests: backend store/endpoint/worker pins and
 frontend apiClient/TracePanel/App pins updated for the explicit
 session argument, empty copy, and seeded-session setups.
 
+### B.7 Per-tool enable/disable toggles (slice/tool-toggles)
+
+Working spec for `slice/tool-toggles` (branch
+`slice/tool-toggles` @ `af932c4`). Human approval gate **PASSED**
+(relayed live human request: per-tool enable/disable toggles in
+the config panel, Free/Paid sections, paid shows price).
+`features/**` is **immutable** in this slice: **no ACC covers
+toggles and no Gherkin delta is proposed**; acceptance is this
+section plus the supplement tests in B.7.6, with frozen
+ACC-001…066 required to stay green via the pinned gates.
+
+#### B.7.1 Tool catalog (backend, single source)
+
+One backend-only catalog, in this exact order (7 tools):
+
+| # | id | kind | `price_usdc` |
+|---|---|---|---|
+| 1 | `get_checkout_context` | `free` | `null` |
+| 2 | `commit_order` | `free` | `null` |
+| 3 | `clear_product_lock` | `free` | `null` |
+| 4 | `product_catalog` | `free` | `null` |
+| 5 | `aggregator_coupons` | `paid` | `0.01` |
+| 6 | `store_applicable_coupons` | `paid` | `0.03` |
+| 7 | `shipping_quotes` | `paid` | `0.02` |
+
+- Free ids are exactly `[get_checkout_context, commit_order,
+  clear_product_lock, product_catalog]`, in that order.
+- Paid ids are the keys of `TOOL_PRICES_USDC` (`hooks.py`) in
+  dict order: `aggregator_coupons 0.01`,
+  `store_applicable_coupons 0.03`, `shipping_quotes 0.02`.
+- Prices come **only** from `TOOL_PRICES_USDC`, converted with
+  `float(Decimal)`; free tools carry `price_usdc: null`. No
+  other price literal is introduced anywhere.
+
+#### B.7.2 Settings storage (`stores.py`)
+
+- `AccountSettings` gains `disabled_tools: list[str]`, default
+  `[]` (all enabled).
+- A stored Dynamo item **absent** the field reads as `[]`
+  (backward-compatible; no migration).
+- `DynamoSettingsStore.save` persists `"disabled_tools"` in the
+  same user-settings item, as a **copy** of the list (later
+  mutation of the in-memory list never aliases the stored one).
+  `InMemorySettingsStore` semantics are unchanged besides
+  carrying the field verbatim.
+
+#### B.7.3 Normalization and validation (write path)
+
+Supplied `disabled_tools` (PUT `/settings`) are normalized
+before storing:
+
+- **Deduped and ordered by catalog order** (B.7.1), regardless
+  of supplied order or repetition.
+- **Unknown id → 422.** The `detail` names every unknown id;
+  stored settings are **unchanged** (no partial write of any
+  field in that request). A non-string entry is unknown and is
+  named via `str(entry)` in the detail.
+- Explicit `[]` = all enabled (stored as `[]`).
+- PUT `/settings` is partial-merge: an **absent** key keeps the
+  stored value; a **present** key (including `[]`) replaces it.
+  This applies to `disabled_tools` exactly as to every other
+  field. Reads (GET `/tools`, GET `/settings`) never 422:
+  stored ids outside the catalog (e.g. a retired tool in a
+  legacy item) are ignored on read.
+
+#### B.7.4 Endpoints
+
+- `GET /settings` and the PUT `/settings` echo gain
+  `disabled_tools`: the normalized list, as a copy.
+- New `GET /tools`:
+
+  - Auth: same JWT dependency + own-`sub` scoping as
+    `/settings`. Unauthenticated → **401 before any store
+    read**.
+  - Response: a **bare JSON array** (no envelope), in catalog
+    order, of objects
+    `{id, kind: "free"|"paid", price_usdc: number|null, enabled: bool}`.
+  - `enabled` = the id is **not** in the caller's normalized
+    `disabled_tools` (B.7.3 read rule).
+
+#### B.7.5 Enforcement per turn
+
+- `build_agent` gains a `disabled_tools` parameter, default
+  empty; empty (the default) yields a tool list **identical
+  to today** (byte-identical offering).
+- Filtering applies to the free trio, `product_catalog`, and
+  the paid transformed tools alike — **`commit_order` is
+  toggleable** like every other tool. A disabled tool is
+  simply not offered to the model.
+- **Order:** the disabled filter runs **after profile
+  resolution**, and a disabled id never triggers an
+  unresolved-profile error (resolution failures may only
+  surface for enabled tools). Disabling a paid profile tool
+  is therefore a valid, silent state.
+- Plumbing: `TurnRunner` passes
+  `settings_snapshot.disabled_tools`; `main._settings_snapshot`
+  copies the list; the worker's `_settings_from_record`
+  rebuilds it from the stored TASK `settings_snapshot`
+  (absent or non-list → `[]`).
+- `prompts.py` and traces are **untouched**: disabled tools
+  are not offered, so they cannot be called or traced.
+
+#### B.7.6 Acceptance supplements (exact-value tests, not ACC)
+
+Model-written supplement tests must pin, with exact values:
+
+1. **Schema:** absent field → `[]`; empty roundtrip; Dynamo
+   save/load roundtrip preserves `disabled_tools` as a copy;
+   unknown id → 422 naming the id with stored settings
+   unchanged; supplied duplicates + shuffled order store the
+   deduped, catalog-ordered list; explicit `[]` clears.
+2. **`/tools`:** exact 7-entry catalog vs `TOOL_PRICES_USDC`
+   (ids, order, kinds, `float(Decimal)` prices, free `null`);
+   `enabled` flags track the caller's `disabled_tools`;
+   unauthenticated → 401 with no store read.
+3. **Agent filter:** a disabled tool is absent from the
+   offered tools for each of free, catalog, paid, and
+   `commit_order`; default (empty) offering is identical to
+   today; disabling a paid profile tool does not raise.
+4. **Regression:** frozen ACC-001…066 stay green via the
+   pinned gates (behavior + mutation + coverage + CRAP < 10 +
+   dependencies); no `features/**` file changes.
+
+#### B.7.7 Frontend (`apps/web` only)
+
+- **Types/client:** `SettingsPayload.disabled_tools: string[]`;
+  `SettingsPatch.disabled_tools?: string[]`; new
+  `ToolInfo {id, kind, price_usdc, enabled}`; `loadTools(token)`
+  in `apiClient` performs `GET /tools`.
+- **Loading:** `useSettingsState` loads settings **and** tools
+  together on mount and on `resetEpoch`, using the same token
+  resolution as the existing settings load.
+- **Rendering:** a `"Ferramentas"` group inside the settings
+  panel with subsections `"Gratuitas"` then `"Pagas"` (grouped
+  by `kind` only). Paid row text includes
+  `US$ X,XX por uso`, formatted from `price_usdc` (2dp, comma
+  decimal separator); free rows show no price. Row label =
+  the tool `id` **verbatim**. One switch per tool:
+  `role="switch"`, `aria-label` containing the id.
+- **Toggle semantics:**
+
+  1. Optimistic flip of that row's switch.
+  2. Immediate `saveSettings({disabled_tools: <new list>})`
+     with **only** that key — other dirty fields are untouched
+     and the echo must not adopt over them. The new list is
+     in catalog order (the last `/tools` order).
+  3. Success: adopt `echo.disabled_tools` (present echo wins;
+     absent echo keeps the optimistic catalog-ordered list),
+     clear tool-dirty.
+  4. Error: rollback to the previous disabled list and route
+     through the existing `onError` path (401 → sign-in path);
+     never claim saved.
+  5. All settings controls stay disabled while
+     `loadState !== "loaded"` (existing rule) **and** while a
+     toggle save is in flight (toggles are sequential: a
+     second flip waits for the first to settle).
+  6. The existing `Salvar` flow for all other fields is
+     unchanged.
+- **No frontend-hardcoded prices or tool ids** beyond
+  rendering what `/tools` returns (grouping by `kind` is the
+  only client-side catalog knowledge).
+
+**Ambiguities resolved here (specifier, simpler
+behavior-preserving option):** (i) §B.7 is inserted after §B.6
+and before §C (the doc's structural append point), not at EOF
+after the Handoff block; (ii) disabled ids never raise
+unresolved-profile errors (B.7.5) — the only reading under
+which "filter after resolution" cannot fail a turn; (iii)
+unknown stored ids are ignored on read, rejected only on
+write (B.7.3); (iv) an echo absent `disabled_tools` keeps the
+optimistic list instead of rolling back a successful save
+(B.7.7). The coder decides only seam names and local state
+mechanics inside these semantics.
+
 ## C. Laws audit + acceptance deltas + screenshots
 
 ### C.1 Which frozen ACCs/laws each change touches

@@ -25,7 +25,12 @@ from test_per_store_presentation_hardening import (
     ScriptedTransport,
 )
 
-from buyer_api.agent import build_agent
+from buyer_api.agent import (
+    _catalog_tools_for_inventory,
+    _offered_tools,
+    _resolve_profile_tools,
+    build_agent,
+)
 from buyer_api.paid import SellerTimeoutError
 from buyer_api.tools import (
     PaidTools,
@@ -230,12 +235,90 @@ def test_store_found_filtering_does_not_mutate_internal_result():
     assert again["prices_by_store"] == {"china_store": 175.14}
 
 
-def _capture_tools(monkeypatch, profile, inventory):
+def _capture_tools(monkeypatch, profile, inventory, disabled_tools=None):
     monkeypatch.setattr("strands.Agent", FakeAgent)
     FakeAgent.instances.clear()
-    build_agent(object(), model=object(), profile=profile, paid_tools=inventory)
+    build_agent(
+        object(),
+        model=object(),
+        profile=profile,
+        paid_tools=inventory,
+        disabled_tools=disabled_tools,
+    )
     assert len(FakeAgent.instances) == 1
     return FakeAgent.instances[-1].kwargs["tools"]
+
+
+def _named_tool(name):
+    def tool():
+        return {}
+
+    tool.__name__ = name
+    return tool
+
+
+def _real_inventory():
+    paid, _executor = _paid(None)
+    return [paid.shipping_quotes, paid.aggregator_coupons, paid.store_applicable_coupons]
+
+
+@pytest.mark.parametrize("disabled_id", [*FREE, "product_catalog", *PAID])
+def test_build_agent_single_disabled_exact_offering(monkeypatch, disabled_id):
+    tools = _capture_tools(
+        monkeypatch, "all", _real_inventory(), disabled_tools=[disabled_id]
+    )
+    assert _tool_names(tools) == [
+        name for name in [*FREE, "product_catalog", *PAID] if name != disabled_id
+    ]
+
+
+@pytest.mark.parametrize(
+    "disabled,expected",
+    [
+        (None, PAID),
+        (set(), PAID),
+        ({"aggregator_coupons"}, PAID[1:]),
+        ({"store_applicable_coupons"}, [PAID[0], PAID[2]]),
+        ({"shipping_quotes"}, PAID[:2]),
+    ],
+)
+def test_resolve_profile_tools_disabled_exact(disabled, expected):
+    inventory = [_named_tool(name) for name in PAID]
+    assert [
+        tool.__name__ for tool in _resolve_profile_tools("all", inventory, disabled)
+    ] == expected
+    partial = inventory[:2]
+    assert [
+        tool.__name__
+        for tool in _resolve_profile_tools("all", partial, {"shipping_quotes"})
+    ] == PAID[:2]
+
+
+def test_catalog_tools_for_inventory_disabled_gate():
+    paid, _executor = _paid(None)
+    inventory = [paid.shipping_quotes]
+    assert _catalog_tools_for_inventory(inventory, {"product_catalog"}) == []
+    assert _tool_names(_catalog_tools_for_inventory(inventory, set())) == [
+        "product_catalog"
+    ]
+    assert _tool_names(_catalog_tools_for_inventory(inventory)) == ["product_catalog"]
+    assert _catalog_tools_for_inventory([], {"product_catalog"}) == []
+
+
+def test_offered_tools_disabled_paid_and_catalog_absent():
+    offered = _offered_tools(
+        "all", _real_inventory(), ["aggregator_coupons", "product_catalog"]
+    )
+    assert _tool_names(offered) == [*FREE, "store_applicable_coupons", "shipping_quotes"]
+
+
+def test_offered_tools_free_trio_slice_bound(monkeypatch):
+    monkeypatch.setattr(
+        "buyer_api.agent.free_model_tools",
+        lambda: [_named_tool(name) for name in [*FREE, "product_catalog"]],
+    )
+    inventory = [_named_tool(name) for name in PAID]
+    assert _tool_names(_offered_tools("all", inventory, [])) == [*FREE, *PAID]
 
 
 def test_first_owner_delegation_exactly_once(monkeypatch):

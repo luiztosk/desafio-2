@@ -42,7 +42,7 @@ from shared_python.in_memory_ledger import InMemoryLedger
 from .agent import invocation_state_for
 from .auth import CognitoAuthorizer
 from .enqueue import FailClosedTaskEnqueuer, SqsTaskEnqueuer, TaskEnqueuer
-from .hooks import BudgetGuardCore
+from .hooks import TOOL_CATALOG, TOOL_CATALOG_IDS, BudgetGuardCore
 from .invites import (
     ADMIN_GROUP,
     CognitoAdmin,
@@ -96,6 +96,10 @@ class SettingsRequest(BaseModel):
     shipping_method: Literal["pickup", "standard", "express"] | None = None
     customer_profile: dict[str, Any] = Field(default_factory=dict)
     per_turn_spending_usdc: float = Field(default=0.0, ge=0)
+    # Plan 80 §B.7.3: entries are handler-validated (unknown/non-string
+    # ids are named via str() in a 422 detail), so the field accepts any
+    # JSON list here while every other field keeps strict typing.
+    disabled_tools: list[Any] = Field(default_factory=list)
 
 
 class InviteRequest(BaseModel):
@@ -207,8 +211,9 @@ def _resolve_session(
 def _settings_snapshot(settings_store: SettingsStore, sub: str) -> AccountSettings:
     """Fresh per-turn settings copy; defaults when unset (Plan 59: 0.05 USDC).
 
-    The ``customer_profile`` dict is copied so a runner mutating the
-    snapshot can never mutate the stored settings.
+    The ``customer_profile`` dict and ``disabled_tools`` list are copied
+    (normalized to known catalog ids, Plan 80 §B.7.3 read rule) so a
+    runner mutating the snapshot can never mutate the stored settings.
     """
     stored = settings_store.get(sub)
     if stored is None:
@@ -218,7 +223,35 @@ def _settings_snapshot(settings_store: SettingsStore, sub: str) -> AccountSettin
         shipping_method=stored.shipping_method,
         customer_profile=dict(stored.customer_profile),
         per_turn_spending_usdc=float(stored.per_turn_spending_usdc),
+        disabled_tools=_catalog_ordered_disabled(stored.disabled_tools),
     )
+
+
+_CATALOG_ID_SET = frozenset(TOOL_CATALOG_IDS)
+
+
+def _catalog_ordered_disabled(values: Any) -> list[str]:
+    """Known catalog ids from ``values``, deduped, in catalog order.
+
+    Read/write normalization (Plan 80 §B.7.3): non-string entries and ids
+    outside the catalog are dropped; repetition/order collapse to the
+    catalog order. Always a fresh list.
+    """
+    known = {
+        entry
+        for entry in (values or [])
+        if isinstance(entry, str) and entry in _CATALOG_ID_SET
+    }
+    return [tool_id for tool_id in TOOL_CATALOG_IDS if tool_id in known]
+
+
+def _unknown_disabled_labels(values: Any) -> list[str]:
+    """``str(entry)`` for every supplied entry that is not a known id."""
+    return [
+        str(entry)
+        for entry in (values or [])
+        if not isinstance(entry, str) or entry not in _CATALOG_ID_SET
+    ]
 
 
 def _present_or(fields: set[str], name: str, value: Any, fallback: Any) -> Any:
@@ -251,6 +284,12 @@ def _merged_settings(
             float(payload.per_turn_spending_usdc),
             float(base.per_turn_spending_usdc),
         ),
+        disabled_tools=_present_or(
+            fields,
+            "disabled_tools",
+            _catalog_ordered_disabled(payload.disabled_tools),
+            _catalog_ordered_disabled(base.disabled_tools),
+        ),
     )
 
 
@@ -260,6 +299,7 @@ def _settings_payload(settings: AccountSettings) -> dict[str, Any]:
         "shipping_method": settings.shipping_method,
         "customer_profile": dict(settings.customer_profile),
         "per_turn_spending_usdc": float(settings.per_turn_spending_usdc),
+        "disabled_tools": _catalog_ordered_disabled(settings.disabled_tools),
     }
 
 
@@ -869,6 +909,7 @@ def create_app(
                 "shipping_method": snapshot.shipping_method,
                 "customer_profile": copy.deepcopy(dict(snapshot.customer_profile)),
                 "per_turn_spending_usdc": cap_usdc,
+                "disabled_tools": list(snapshot.disabled_tools),
             },
             "agent_state": copy.deepcopy(record.agent_state),
             "session_version": int(record.version),
@@ -929,9 +970,38 @@ def create_app(
         payload: SettingsRequest, claims: dict[str, Any] = auth_dependency
     ) -> dict[str, Any]:
         sub = _require_sub(claims)
+        # Plan 80 §B.7.3: validate disabled_tools BEFORE any store read
+        # write — unknown/non-string ids 422 naming every unknown via
+        # str(), stored settings unchanged (no partial write).
+        if "disabled_tools" in payload.model_fields_set:
+            unknown = _unknown_disabled_labels(payload.disabled_tools)
+            if unknown:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Unknown disabled_tools: {', '.join(unknown)}",
+                )
         stored = resolved_settings.get(sub)
         saved = resolved_settings.save(sub, _merged_settings(stored, payload))
         return _settings_payload(saved)
+
+    @app.get("/tools")
+    def get_tools(
+        claims: dict[str, Any] = auth_dependency,
+    ) -> list[dict[str, Any]]:
+        # Plan 80 §B.7.4: same auth dep + sub as /settings (401 before
+        # any store read); bare array in catalog order, enabled tracked
+        # against the caller's normalized disabled_tools.
+        sub = _require_sub(claims)
+        disabled = set(_settings_snapshot(resolved_settings, sub).disabled_tools)
+        return [
+            {
+                "id": tool_id,
+                "kind": kind,
+                "price_usdc": price,
+                "enabled": tool_id not in disabled,
+            }
+            for tool_id, kind, price in TOOL_CATALOG
+        ]
 
     @app.post("/admin/invites")
     def post_invite(

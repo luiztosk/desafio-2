@@ -25,6 +25,7 @@ import type {
   SettingsPayload,
   SessionDetailView,
   SessionsResponse,
+  ToolInfo,
   WsProgressFrame,
 } from "./types";
 import { installMessageScrollerTestStubs } from "./test/messageScrollerStubs";
@@ -36,6 +37,7 @@ vi.mock("./apiClient", async (importOriginal) => {
   return {
     ...actual,
     loadSettings: vi.fn(),
+    loadTools: vi.fn(),
     saveSettings: vi.fn(),
     sendChatMessage: vi.fn(),
     createChatTask: vi.fn(),
@@ -100,9 +102,11 @@ import {
   loadSession,
   loadSessions,
   loadSettings,
+  loadTools,
 } from "./apiClient";
 
 const loadSettingsMock = vi.mocked(loadSettings);
+const loadToolsMock = vi.mocked(loadTools);
 const loadSessionsMock = vi.mocked(loadSessions);
 const loadSessionMock = vi.mocked(loadSession);
 const loadOwnTracesMock = vi.mocked(loadOwnTraces);
@@ -115,7 +119,18 @@ const ECHO: SettingsPayload = {
   shipping_method: null,
   customer_profile: {},
   per_turn_spending_usdc: 0,
+  disabled_tools: [],
 };
+
+const TOOL_CATALOG: ToolInfo[] = [
+  { id: "get_checkout_context", kind: "free", price_usdc: null, enabled: true },
+  { id: "commit_order", kind: "free", price_usdc: null, enabled: true },
+  { id: "clear_product_lock", kind: "free", price_usdc: null, enabled: true },
+  { id: "product_catalog", kind: "free", price_usdc: null, enabled: true },
+  { id: "aggregator_coupons", kind: "paid", price_usdc: 0.01, enabled: true },
+  { id: "store_applicable_coupons", kind: "paid", price_usdc: 0.03, enabled: true },
+  { id: "shipping_quotes", kind: "paid", price_usdc: 0.02, enabled: true },
+];
 
 const EMPTY_DETAIL: SessionDetailView = {
   session_id: "sess-1",
@@ -174,6 +189,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   signOutUserMock.mockResolvedValue(undefined);
   loadSettingsMock.mockResolvedValue(ECHO);
+  loadToolsMock.mockResolvedValue(TOOL_CATALOG);
   loadSessionsMock.mockResolvedValue({ sessions: [], count: 0, limit: 100 });
   loadSessionMock.mockResolvedValue(EMPTY_DETAIL);
   createChatTaskMock.mockResolvedValue({
@@ -627,6 +643,7 @@ describe("App session restore (Plan 69 §D-E)", () => {
     });
     vi.clearAllMocks();
     loadSettingsMock.mockResolvedValue(ECHO);
+  loadToolsMock.mockResolvedValue(TOOL_CATALOG);
     loadSessionsMock.mockResolvedValue({
       sessions: [
         {

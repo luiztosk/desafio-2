@@ -18,6 +18,7 @@ import type {
   SessionsResponse,
   SettingsPatch,
   SettingsPayload,
+  ToolInfo,
 } from "./types";
 
 /** 0 means the fetch itself rejected (network unreachable / CORS-blocked). */
@@ -164,6 +165,11 @@ export function getChatTask(
 /** GET /settings — stored settings for the token owner (Plan 62 §6.5). */
 export function loadSettings(token: string): Promise<SettingsPayload> {
   return requestJson<SettingsPayload>("/settings", { method: "GET" }, token);
+}
+
+/** GET /tools — bare catalog array with enabled flags (Plan 80 §B.7.4). */
+export function loadTools(token: string): Promise<ToolInfo[]> {
+  return requestJson<ToolInfo[]>("/tools", { method: "GET" }, token);
 }
 
 /** PUT /settings — dirty-fields-only body; server partial-merges (§1.3). */

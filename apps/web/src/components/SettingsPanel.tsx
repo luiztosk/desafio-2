@@ -15,8 +15,13 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ApiError, loadSettings, saveSettings } from "../apiClient";
-import type { SettingsPatch, SettingsPayload, ShippingMethod } from "../types";
+import { ApiError, loadSettings, loadTools, saveSettings } from "../apiClient";
+import type {
+  SettingsPatch,
+  SettingsPayload,
+  ShippingMethod,
+  ToolInfo,
+} from "../types";
 
 // Catalog store ids (packages/sim-data catalog) -> display names verbatim.
 const STORE_OPTIONS: { id: string; displayName: string }[] = [
@@ -74,6 +79,30 @@ export function useSettingsState({
   const [loadState, setLoadState] = useState<"loading" | "loaded" | "failed">(
     "loading",
   );
+  const [tools, setTools] = useState<ToolInfo[]>([]);
+  const [disabledTools, setDisabledTools] = useState<string[]>([]);
+  const [toolsSaving, setToolsSaving] = useState(false);
+
+  const onlyStrings = (values: readonly unknown[]): string[] =>
+    values.filter((id): id is string => typeof id === "string");
+
+  // Token resolved like the save path (§D6): refresh when present/
+  // non-empty, fall back to the held token prop on any failure; the
+  // caller's attempt decides auth below.
+  const usableToken = async (): Promise<string> => {
+    let tokenToUse = token;
+    if (resolveToken) {
+      try {
+        const fresh = await resolveToken();
+        if (fresh) {
+          tokenToUse = fresh;
+        }
+      } catch {
+        // Keep the held token; the caller's attempt decides auth below.
+      }
+    }
+    return tokenToUse;
+  };
 
   const adoptEcho = (echo: SettingsPayload) => {
     setSpendInput(String(echo.per_turn_spending_usdc));
@@ -86,6 +115,11 @@ export function useSettingsState({
     setProfileDirty(false);
     setPostalCleared(false);
     setShippingCleared(false);
+    // Plan 80 §B.7.7: a present string-array echo wins; an absent field
+    // keeps the current list (optimistic toggle / legacy fixtures).
+    if (Array.isArray(echo.disabled_tools)) {
+      setDisabledTools(onlyStrings(echo.disabled_tools));
+    }
   };
 
   // Load on mount/every login (Plan 62 §6.5). Deliberately keyed on
@@ -104,29 +138,30 @@ export function useSettingsState({
     setProfileDirty(false);
     setPostalCleared(false);
     setShippingCleared(false);
+    setTools([]);
+    setDisabledTools([]);
+    setToolsSaving(false);
     setSavedMessage(null);
     setLocalError(null);
     setLoadState("loading");
     void (async () => {
       try {
-        // Token resolved exactly like the save path (§D6): refresh when
-        // present/non-empty, fall back to the held token prop.
-        let tokenToUse = token;
-        if (resolveToken) {
-          try {
-            const fresh = await resolveToken();
-            if (fresh) {
-              tokenToUse = fresh;
-            }
-          } catch {
-            // Keep the held token; the load attempt decides auth below.
-          }
-        }
-        const payload = await loadSettings(tokenToUse);
+        const tokenToUse = await usableToken();
+        const [payload, toolList] = await Promise.all([
+          loadSettings(tokenToUse),
+          loadTools(tokenToUse),
+        ]);
         if (cancelled) {
           return;
         }
+        const catalog = Array.isArray(toolList) ? toolList : [];
+        setTools(catalog);
         adoptEcho(payload);
+        if (!Array.isArray(payload?.disabled_tools)) {
+          setDisabledTools(
+            catalog.filter((tool) => !tool.enabled).map((tool) => tool.id),
+          );
+        }
         setLoadState("loaded");
       } catch (caught) {
         if (cancelled) {
@@ -169,6 +204,45 @@ export function useSettingsState({
     setShippingCleared(true);
     setShippingDirty(true);
     setSavedMessage(null);
+  };
+
+  const toggleTool = async (toolId: string) => {
+    // Sequential only (Plan 80 §B.7.7.5): a second flip waits for the
+    // first to settle; controls are disabled while toolsSaving.
+    if (toolsSaving || loadState !== "loaded") {
+      return;
+    }
+    const previous = disabledTools;
+    const flipped = previous.includes(toolId)
+      ? previous.filter((id) => id !== toolId)
+      : [...previous, toolId];
+    const catalogOrder = tools.map((tool) => tool.id);
+    const ordered = [
+      ...catalogOrder.filter((id) => flipped.includes(id)),
+      ...flipped.filter((id) => !catalogOrder.includes(id)),
+    ];
+    // Optimistic flip, then an immediate save with only this key.
+    setDisabledTools(ordered);
+    setSavedMessage(null);
+    setToolsSaving(true);
+    try {
+      const tokenToUse = await usableToken();
+      const echo = await saveSettings(tokenToUse, {
+        disabled_tools: ordered,
+      });
+      // Present echo wins; absent echo keeps the optimistic list.
+      // Other dirty fields are untouched (no adoptEcho here).
+      if (Array.isArray(echo?.disabled_tools)) {
+        setDisabledTools(onlyStrings(echo.disabled_tools));
+      }
+    } catch (caught) {
+      // Rollback + existing onError path, exactly like handleSave:
+      // never claim saved, no localError.
+      setDisabledTools(previous);
+      onError(caught instanceof ApiError ? caught : new ApiError(0));
+    } finally {
+      setToolsSaving(false);
+    }
   };
 
   const handleSave = async (event: FormEvent<HTMLFormElement>) => {
@@ -224,19 +298,7 @@ export function useSettingsState({
 
     setSaving(true);
     try {
-      // Refresh at send time (§D6): prefer the App-resolved token and
-      // fall back to the held token prop when refresh yields nothing.
-      let tokenToUse = token;
-      if (resolveToken) {
-        try {
-          const fresh = await resolveToken();
-          if (fresh) {
-            tokenToUse = fresh;
-          }
-        } catch {
-          // Keep the held token; the save attempt decides auth below.
-        }
-      }
+      const tokenToUse = await usableToken();
       const echo = await saveSettings(tokenToUse, patch);
       adoptEcho(echo);
       setSavedMessage("Configurações salvas");
@@ -268,6 +330,10 @@ export function useSettingsState({
     setSavedMessage,
     localError,
     loadState,
+    tools,
+    disabledTools,
+    toolsSaving,
+    toggleTool,
     toggleStore,
     clearPostal,
     clearShipping,
@@ -284,7 +350,30 @@ interface SettingsPanelProps {
 export default function SettingsPanel({ state }: SettingsPanelProps) {
   // Disabled until the load settles (Plan 62 §6.5): no blank form can
   // be edited or submitted over stored values before adoptEcho runs.
-  const controlsDisabled = state.loadState !== "loaded";
+  // Also disabled while a tool-toggle save is in flight (§B.7.7.5).
+  const controlsDisabled = state.loadState !== "loaded" || state.toolsSaving;
+
+  const toolRow = (tool: ToolInfo) => (
+    <div key={tool.id}>
+      <label htmlFor={`tool-${tool.id}`}>
+        <input
+          id={`tool-${tool.id}`}
+          type="checkbox"
+          role="switch"
+          aria-label={`Ferramenta ${tool.id}`}
+          checked={!state.disabledTools.includes(tool.id)}
+          disabled={controlsDisabled}
+          onChange={() => {
+            void state.toggleTool(tool.id);
+          }}
+        />{" "}
+        {tool.id}
+        {tool.kind === "paid" && tool.price_usdc != null
+          ? ` US$ ${tool.price_usdc.toFixed(2).replace(".", ",")} por uso`
+          : ""}
+      </label>
+    </div>
+  );
 
   return (
     <>
@@ -384,6 +473,14 @@ export default function SettingsPanel({ state }: SettingsPanelProps) {
             </div>
           ))}
           <p className="field-help">Ao salvar, o perfil passa a ser exatamente as lojas marcadas.</p>
+        </fieldset>
+
+        <fieldset className="field">
+          <legend>Ferramentas</legend>
+          <h3>Gratuitas</h3>
+          {state.tools.filter((tool) => tool.kind === "free").map(toolRow)}
+          <h3>Pagas</h3>
+          {state.tools.filter((tool) => tool.kind === "paid").map(toolRow)}
         </fieldset>
 
         <button

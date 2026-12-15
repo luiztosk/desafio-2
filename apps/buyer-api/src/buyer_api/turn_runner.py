@@ -293,6 +293,11 @@ class StrandsTurnRunner:
         history = getattr(request, "history", None)
         if history:
             kwargs["history"] = history
+        disabled_tools = getattr(
+            getattr(request, "settings_snapshot", None), "disabled_tools", None
+        )
+        if disabled_tools:
+            kwargs["disabled_tools"] = list(disabled_tools)
         agent = self._agent_factory(**kwargs)
         # benchmarks/run.py:90 — agent(message, invocation_state=...).
         result = agent(request.message, invocation_state=request.invocation_state)
