@@ -592,3 +592,63 @@ loops: coder RED→GREEN 1, hardender test-pin 1 (sole-integration); cleaner/arc
 pending: coordinator merge → deploy BuyerLambdaStack on top (no destroy) → smoke GET /sessions with a real token; human freeze ACC-103…107
 risks: fresh-worktree synth needs apps/web/dist placeholder (pre-existing); TS pins judged statically (mutmut is Python-only); deployed list parity remains fake-proven only until first live call (§8 R5)
 ```
+
+## 13. Session-hydrate fix outcome (gauntlet complete, principal 2026-12-15)
+
+> Sequence: specifier → coder → cleaner → architect → hardender →
+> QA (clean contexts; reviewers received diff + raw gate output
+> only). Branch `slice/session-hydrate` off main 7c8cfb8; delivery
+> commit + push + PR on QA pass per coordinator-relayed human
+> authorization (defect found by PR #130 QA); merge stays with the
+> coordinator. Frontend-only slice.
+
+**Defect (PR #130 QA record):** the hydrate untouched-check
+required `placeholderNow.label === "Nova conversa"`, but
+`createConversation()` labels the fresh placeholder
+`"Sem mensagens ainda"` — the drop-and-activate branch never fired,
+so a returning user landed on the empty welcome state with saved
+sessions listed but inactive and no chat-id row until a click.
+
+**Semantics vs this plan's text (specifier adjudication):** §D-E
+froze auto-activation — *"if the fresh placeholder is untouched
+(0 turns, no `sessionId`) it is dropped and the newest restored
+stub becomes active"* — and §D-I pins *"newest first/active"*; it
+froze detail timing as *"lazily on first select"* with *"no detail
+fetch at list time"*. This slice completes the frozen activation
+by dropping the label conjunct (untouched = id match, 0 turns, no
+`sessionId`), and **narrows the lazy pin for the single
+auto-activated newest stub**: its detail loads once at activation
+(treated as its first open, through the shared guarded loader);
+every non-active stub stays lazy-on-first-select, and a transient
+auto-open failure retries on click of the already-active stub
+(the §D-E retry path). No `features/**` change accompanies the
+narrowing; ACC-012 frontend reset leg unchanged ("Nova conversa"
+still activates a fresh conversation, lock+history cleared by the
+next send creating a new session, config survives).
+
+**Gates (principal run):** web vitest 19 files / 256 passed
+(`App.test.tsx` 40 passed incl. 4 hardender hardening tests),
+typecheck exit 0, build OK, bundle secret grep no matches;
+`./scripts/gates/check.sh` exit 0 — PASS test/lint/complexity/
+deps/duplication (0.79%, zero clones in touched files)/mutation
+(survived=0 unchecked=0; web mutants trialed by hardender:
+8 killed, M2 equivalent-unreachable, M7 masked by slate-reset
+invariant — both documented). Cleaner CLEAN (one behavior-
+preserving guard dedupe). Architect PASS (deps 4/4 kept, frozen
+zero-diff verified). QA: **PASS**, 0 bounce (ACC-115 Sheet-focus
+isolated-run flake in untouched rAF code dispositioned as
+pre-existing timing sensitivity; green in full suite and on
+isolated re-run). Screenshots before/after (login → restored
+populated chat, 1280×800 + 390×844, google-chrome headless,
+Fetch-intercepted sessions) committed under
+`apps/web/evidence/session-hydrate/` and viewed by principal + QA.
+
+```
+goal: slice/session-hydrate — restore §D-E auto-activation broken by the label mismatch; auto-open newest stub once
+acceptance: Plan 69 §D-E merge rule as narrowed above; frozen ACC zero-delta (features untouched); ACC-012 reset leg pinned
+diff: apps/web/src/App.tsx (predicate + shared loader), apps/web/src/App.test.tsx (restore legs + H1-H4), evidence/session-hydrate PNGs, this §13 — PR on slice/session-hydrate, no merge, no deploy
+gates: check.sh PASS test/lint/complexity/deps/duplication(0.79%)/mutation(survived=0 unchecked=0); web vitest 256 passed + typecheck clean + build OK
+loops: coder RED→GREEN 1; cleaner 1 resume (step cap, dedupe+verify); hardender 1 resume (M8/M10 confirmations); QA bounce 0
+pending: coordinator merge + human sign-off; AccountSheet ACC-115 rAF focus flake hardening (untouched code, follow-up)
+risks: updater side-effect pattern extended (setActiveId precedent; in-flight guard dedupes double-invoke — architect non-blocking note); duplication margin 0.79% vs 0.8% ceiling is pre-existing; eigen-scope +1 own-scope GET per sign-in with existing sessions
+```
