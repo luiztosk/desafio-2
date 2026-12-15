@@ -1,5 +1,6 @@
 """Offline tests for benchmarks/chat_sequences.py (fake transport only)."""
 
+import inspect
 import re
 import sys
 from types import SimpleNamespace
@@ -861,3 +862,555 @@ def test_fictional_and_primeira_expectations():
     assert step9.commits == "present"
     assert step9.commit_product_id == "fone-xyz"
     assert step9.commit_store == "libre_store"
+
+
+# ---------------------------------------------------------------------------
+# Plan 77 §12.6 async transport runner (A2-18..A2-22)
+# ---------------------------------------------------------------------------
+class FakeAsyncTransport:
+    """Scripted async fake: records create/poll calls, sync path records too."""
+
+    def __init__(self, created=None, polls=None, post_failure=None, poll_failures=None):
+        self.created = list(created or [])
+        self.polls = list(polls or [])
+        self.post_failure = post_failure
+        self.poll_failures = dict(poll_failures or {})
+        self.post_calls = []
+        self.poll_calls = []
+        self.sync_calls = []
+
+    def post_chat(self, session_id, message):
+        self.sync_calls.append((session_id, message))
+        return _body("ok", session_id=session_id or "sess-sync")
+
+    def post_chat_task(self, session_id, message):
+        self.post_calls.append((session_id, message))
+        if self.post_failure is not None:
+            raise self.post_failure
+        if self.created:
+            return self.created.pop(0)
+        return {
+            "task_id": "task-async",
+            "session_id": session_id or "sess-async",
+            "status": "queued",
+        }
+
+    def poll_chat_task(self, task_id):
+        call_index = len(self.poll_calls)
+        self.poll_calls.append(task_id)
+        if call_index in self.poll_failures:
+            raise self.poll_failures[call_index]
+        if self.polls:
+            return self.polls.pop(0)
+        return _poll_completed("ok")
+
+
+def _poll_completed(text="ok", session_id="sess-async"):
+    return {
+        "task_id": "task-async",
+        "session_id": session_id,
+        "status": "completed",
+        "task_status": "completed",
+        "outcome": {"text": text, "clarification": None, "commits": [], "blocked": []},
+    }
+
+
+def _poll_status(status):
+    return {"task_id": "task-async", "session_id": "sess-async", "task_status": status}
+
+
+class FakePollClock:
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def _run_async(sequence, transport, budget=10.0, interval=0.5):
+    clock = FakePollClock()
+    result = run_sequence(
+        sequence,
+        transport,
+        async_mode=True,
+        sleep=clock.sleep,
+        clock=clock.clock,
+        poll_interval=interval,
+        poll_budget=budget,
+    )
+    return result, clock
+
+
+class ScriptedAsyncClient:
+    def __init__(self, post_response=None, get_responses=None, get_error=None):
+        self.post_response = post_response
+        self.get_responses = list(get_responses or [])
+        self.get_error = get_error
+        self.post_calls = []
+        self.get_calls = []
+
+    def post(self, url, **kwargs):
+        self.post_calls.append((url, kwargs))
+        return self.post_response
+
+    def get(self, url, **kwargs):
+        self.get_calls.append((url, kwargs))
+        if self.get_error is not None:
+            raise self.get_error
+        return self.get_responses.pop(0)
+
+
+def test_async_two_turn_queued_running_completed_chains_202_session():
+    transport = FakeAsyncTransport(
+        created=[
+            {"task_id": "t1", "session_id": "sess-42", "status": "queued"},
+            {"task_id": "t2", "status": "queued"},
+        ],
+        polls=[
+            _poll_status("queued"),
+            _poll_status("running"),
+            _poll_completed("ok one", session_id="sess-42"),
+            _poll_completed("ok two"),
+        ],
+    )
+    result, clock = _run_async(_two_turn_sequence(), transport)
+    assert result.passed
+    assert result.error is None
+    assert result.step_texts == ["ok one", "ok two"]
+    assert transport.post_calls == [(None, "first"), ("sess-42", "second")]
+    assert transport.poll_calls == ["t1", "t1", "t1", "t2"]
+    assert clock.sleeps == [0.5, 0.5]
+    assert transport.sync_calls == []
+
+
+def test_async_failed_poll_task_failed_and_run_all_continues():
+    transport = FakeAsyncTransport(polls=[_poll_status("failed"), _poll_completed("ok")])
+    clock = FakePollClock()
+    results = run_all(
+        [_simple_sequence("seq-fail"), _simple_sequence("seq-ok")],
+        transport,
+        async_mode=True,
+        sleep=clock.sleep,
+        clock=clock.clock,
+        poll_interval=0.5,
+        poll_budget=10.0,
+    )
+    assert results[0].passed is False
+    assert results[0].error == "task failed"
+    assert results[0].step_texts == []
+    assert results[1].passed is True
+
+
+@pytest.mark.parametrize(
+    "poll_body",
+    [
+        {"task_id": "task-async", "session_id": "sess-async", "task_status": "running"},
+        {"task_id": "task-async", "session_id": "sess-async", "task_status": "mystery"},
+        {"task_id": "task-async", "session_id": "sess-async"},
+    ],
+)
+def test_async_polling_exhausted_after_budget(poll_body):
+    transport = FakeAsyncTransport(polls=[poll_body] * 10)
+    result, clock = _run_async(_simple_sequence(), transport, budget=2.0, interval=1.0)
+    assert result.passed is False
+    assert result.error == "task polling exhausted"
+    assert clock.sleeps == [1.0, 1.0]
+    assert len(transport.poll_calls) >= 3
+
+
+def test_async_post_http_error_label_no_token():
+    transport = FakeAsyncTransport(
+        post_failure=ChatTransportError("HTTP 503", status=503)
+    )
+    result, _clock = _run_async(_simple_sequence(), transport)
+    assert result.error == "HTTP 503"
+    assert FAKE_TOKEN not in result.error
+
+
+def test_async_poll_http_error_label():
+    transport = FakeAsyncTransport(
+        poll_failures={0: ChatTransportError("HTTP 500", status=500)}
+    )
+    result, _clock = _run_async(_simple_sequence(), transport)
+    assert result.error == "HTTP 500"
+
+
+def test_async_poll_generic_error_class_only():
+    transport = FakeAsyncTransport(
+        poll_failures={0: RuntimeError("secret-token-value")}
+    )
+    result, _clock = _run_async(_simple_sequence(), transport)
+    assert result.error == "RuntimeError"
+    assert "secret-token-value" not in result.error
+
+
+def test_async_missing_task_id_fails_without_polling():
+    transport = FakeAsyncTransport(created=[{"session_id": "s1", "status": "queued"}])
+    result, _clock = _run_async(_simple_sequence(), transport)
+    assert result.passed is False
+    assert result.error == "missing task_id"
+    assert transport.poll_calls == []
+
+
+def test_sync_default_uses_post_chat_only():
+    transport = FakeAsyncTransport()
+    result = run_sequence(_simple_sequence(), transport)
+    assert result.passed
+    assert len(transport.sync_calls) == 1
+    assert transport.post_calls == []
+
+
+def test_http_post_chat_task_202_success_url_and_payload():
+    client = ScriptedAsyncClient(
+        post_response=FakeResponse(
+            202, {"task_id": "task-9", "session_id": "sess-9", "status": "queued"}
+        )
+    )
+    transport = HttpChatTransport("https://api.example.test", FAKE_TOKEN, client=client)
+    body = transport.post_chat_task(None, "hi")
+    assert body["task_id"] == "task-9"
+    url, kwargs = client.post_calls[0]
+    assert url == "https://api.example.test/chat/tasks"
+    assert kwargs["json"] == {"message": "hi"}
+    assert kwargs["headers"] == {"Authorization": f"Bearer {FAKE_TOKEN}"}
+    assert kwargs["timeout"] == 120
+    transport.post_chat_task("sess-9", "again")
+    assert client.post_calls[1][1]["json"] == {"message": "again", "session_id": "sess-9"}
+
+
+def test_http_post_chat_task_non202_and_missing_task_id():
+    transport = HttpChatTransport(
+        "https://api.example.test",
+        FAKE_TOKEN,
+        client=ScriptedAsyncClient(post_response=FakeResponse(500, {})),
+    )
+    with pytest.raises(ChatTransportError) as excinfo:
+        transport.post_chat_task(None, "hi")
+    assert excinfo.value.status == 500
+    assert str(excinfo.value) == "HTTP 500"
+    assert FAKE_TOKEN not in str(excinfo.value)
+
+    transport2 = HttpChatTransport(
+        "https://api.example.test",
+        FAKE_TOKEN,
+        client=ScriptedAsyncClient(
+            post_response=FakeResponse(202, {"status": "queued"})
+        ),
+    )
+    with pytest.raises(ChatTransportError) as excinfo2:
+        transport2.post_chat_task(None, "hi")
+    assert str(excinfo2.value) == "missing task_id"
+
+
+def test_http_poll_chat_task_success_and_errors():
+    client = ScriptedAsyncClient(get_responses=[FakeResponse(200, _poll_completed("ok"))])
+    transport = HttpChatTransport("https://api.example.test", FAKE_TOKEN, client=client)
+    body = transport.poll_chat_task("task-9")
+    assert body["task_status"] == "completed"
+    url, kwargs = client.get_calls[0]
+    assert url == "https://api.example.test/chat/tasks/task-9"
+    assert kwargs["headers"] == {"Authorization": f"Bearer {FAKE_TOKEN}"}
+    assert kwargs["timeout"] == 120
+
+    transport503 = HttpChatTransport(
+        "https://api.example.test",
+        FAKE_TOKEN,
+        client=ScriptedAsyncClient(get_responses=[FakeResponse(503, {})]),
+    )
+    with pytest.raises(ChatTransportError) as excinfo:
+        transport503.poll_chat_task("task-9")
+    assert excinfo.value.status == 503
+
+    transport_err = HttpChatTransport(
+        "https://api.example.test",
+        FAKE_TOKEN,
+        client=ScriptedAsyncClient(get_error=TimeoutError("slow")),
+    )
+    with pytest.raises(ChatTransportError) as excinfo2:
+        transport_err.poll_chat_task("task-9")
+    assert str(excinfo2.value) == "TimeoutError"
+
+
+def _async_main_transport():
+    return FakeAsyncTransport(
+        created=[{"task_id": "task-async", "session_id": "sess-async", "status": "queued"}],
+        polls=[_poll_completed("ok")],
+    )
+
+
+def _call_main(transport, argv, env):
+    return main(
+        argv=argv,
+        env=env,
+        transport_factory=RecordingTransportFactory(transport),
+        token_provider=RecordingTokenProvider(),
+        sequences=(_simple_sequence(),),
+    )
+
+
+def test_main_async_argv_enables_async_transport():
+    transport = _async_main_transport()
+    assert _call_main(transport, ["--async"], {}) == 0
+    assert len(transport.post_calls) == 1
+    assert transport.sync_calls == []
+
+
+def test_main_async_env_enables_async_transport():
+    transport = _async_main_transport()
+    assert _call_main(transport, [], {"CHAT_SEQUENCES_ASYNC": "1"}) == 0
+    assert len(transport.post_calls) == 1
+    assert transport.sync_calls == []
+
+
+@pytest.mark.parametrize("value", ["1", "true", "True", "TRUE", "yes", " YES "])
+def test_main_async_env_truthy_variants(value):
+    transport = _async_main_transport()
+    assert _call_main(transport, [], {"CHAT_SEQUENCES_ASYNC": value}) == 0
+    assert len(transport.post_calls) == 1
+    assert transport.sync_calls == []
+
+
+@pytest.mark.parametrize("value", ["0", "false", "no", "", "  "])
+def test_main_async_env_falsy_uses_sync(value):
+    transport = FakeAsyncTransport()
+    assert _call_main(transport, [], {"CHAT_SEQUENCES_ASYNC": value}) == 0
+    assert transport.post_calls == []
+    assert len(transport.sync_calls) == 1
+
+
+def test_main_unknown_argv_token_uses_sync():
+    transport = FakeAsyncTransport()
+    assert _call_main(transport, ["--bogus"], {}) == 0
+    assert transport.post_calls == []
+    assert len(transport.sync_calls) == 1
+
+
+def test_main_explicit_argv_overrides_sys_argv(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["prog", "--async"])
+    transport = FakeAsyncTransport()
+    assert _call_main(transport, [], {}) == 0
+    assert transport.post_calls == []
+    assert len(transport.sync_calls) == 1
+
+
+def test_main_none_argv_reads_sys_argv(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["prog", "--async"])
+    transport = _async_main_transport()
+    rc = main(
+        env={},
+        transport_factory=RecordingTransportFactory(transport),
+        token_provider=RecordingTokenProvider(),
+        sequences=(_simple_sequence(),),
+    )
+    assert rc == 0
+    assert len(transport.post_calls) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "foi encontrado",
+        "não foi encontrado",
+        "o produto não foi encontrado no catálogo",
+        "FOI ENCONTRADO",
+        "não encontrado",
+        "indisponível",
+    ],
+)
+def test_not_found_pattern_foi_encontrado_variants(text):
+    assert re.search(chat_sequences._NOT_FOUND_PATTERN, text, re.IGNORECASE)
+
+
+def test_fictional_step_passes_with_foi_encontrado_sentence():
+    seq5 = _sequence_by_id(chat_sequences.SEQUENCES, "fictional-product")
+    outcome = {"text": "o produto não foi encontrado no catálogo", "commits": []}
+    assert evaluate_step(seq5.steps[0], outcome) == []
+
+
+# ---------------------------------------------------------------------------
+# Hardender round: manual-probe killers for benchmarks/chat_sequences.py.
+# This module is outside the pinned mutmut source_paths (zero generated
+# mutants — symlinked foundation scope only; see root pyproject
+# [tool.mutmut]), so each test below is verified by hand-mutating the
+# production line, observing the failure, and reverting exactly.
+# ---------------------------------------------------------------------------
+def test_async_poll_constants_and_seam_defaults_pinned():
+    assert chat_sequences.ASYNC_POLL_INTERVAL_SECONDS == 2.0
+    assert chat_sequences.ASYNC_POLL_BUDGET_SECONDS == 600.0
+    for func in (run_sequence, run_all, main):
+        params = inspect.signature(func).parameters
+        assert params["poll_interval"].default == 2.0
+        assert params["poll_budget"].default == 600.0
+        assert params["async_mode"].default is False if func is not main else (
+            "async_mode" not in params
+        )
+
+
+@pytest.mark.parametrize(
+    ("argv", "env", "expected"),
+    [
+        (["--async"], {}, True),
+        (["prog-token", "--async", "extra"], {}, True),
+        ([], {"CHAT_SEQUENCES_ASYNC": "1"}, True),
+        ([], {"CHAT_SEQUENCES_ASYNC": "yes"}, True),
+        ([], {"CHAT_SEQUENCES_ASYNC": "TRUE"}, True),
+        (["--async"], {"CHAT_SEQUENCES_ASYNC": "0"}, True),
+        ([], {}, False),
+        ([], {"CHAT_SEQUENCES_ASYNC": "0"}, False),
+        ([], {"CHAT_SEQUENCES_ASYNC": "false"}, False),
+        (["--bogus"], {"CHAT_SEQUENCES_ASYNC": "no"}, False),
+        (["--asyncx"], {}, False),
+    ],
+)
+def test_async_mode_for_argv_or_env(argv, env, expected):
+    assert chat_sequences._async_mode_for(argv, env) is expected
+
+
+def test_async_mode_for_none_argv_reads_sys_argv(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["prog", "--async"])
+    assert chat_sequences._async_mode_for(None, {}) is True
+    monkeypatch.setattr(sys, "argv", ["prog"])
+    assert chat_sequences._async_mode_for(None, {"CHAT_SEQUENCES_ASYNC": "1"}) is True
+    assert chat_sequences._async_mode_for(None, {}) is False
+
+
+def test_run_turn_body_sync_uses_post_chat_only():
+    transport = FakeAsyncTransport()
+    clock = FakePollClock()
+    body, next_session = chat_sequences._run_turn_body(
+        transport,
+        "sess-9",
+        "hi",
+        async_mode=False,
+        sleep=clock.sleep,
+        clock=clock.clock,
+        poll_interval=0.5,
+        poll_budget=10.0,
+    )
+    assert body["outcome"]["text"] == "ok"
+    assert next_session == "sess-9"
+    assert transport.sync_calls == [("sess-9", "hi")]
+    assert transport.post_calls == [] and transport.poll_calls == []
+
+
+def test_run_turn_body_async_uses_task_flow_and_202_session():
+    transport = FakeAsyncTransport(
+        created=[{"task_id": "t9", "session_id": "sess-202", "status": "queued"}],
+        polls=[_poll_completed("async ok")],
+    )
+    clock = FakePollClock()
+    body, next_session = chat_sequences._run_turn_body(
+        transport,
+        None,
+        "hi",
+        async_mode=True,
+        sleep=clock.sleep,
+        clock=clock.clock,
+        poll_interval=0.5,
+        poll_budget=10.0,
+    )
+    assert body["outcome"]["text"] == "async ok"
+    assert next_session == "sess-202"
+    assert transport.post_calls == [(None, "hi")]
+    assert transport.poll_calls == ["t9"]
+    assert transport.sync_calls == []
+
+
+def test_async_non_dict_poll_body_keeps_polling():
+    transport = FakeAsyncTransport(polls=[["not-a-dict"], _poll_completed("ok")])
+    result, clock = _run_async(_simple_sequence(), transport)
+    assert result.passed
+    assert transport.poll_calls == ["task-async", "task-async"]
+    assert clock.sleeps == [0.5]
+
+
+def test_async_completed_at_budget_deadline_still_returns_body():
+    transport = FakeAsyncTransport(
+        polls=[_poll_status("running"), _poll_status("running"), _poll_completed("ok")]
+    )
+    result, clock = _run_async(_simple_sequence(), transport, budget=2.0, interval=1.0)
+    assert result.passed
+    assert result.error is None
+    assert clock.sleeps == [1.0, 1.0]
+    assert len(transport.poll_calls) == 3
+
+
+def test_async_failed_at_budget_deadline_is_task_failed_not_exhausted():
+    transport = FakeAsyncTransport(
+        polls=[_poll_status("running"), _poll_status("running"), _poll_status("failed")]
+    )
+    result, clock = _run_async(_simple_sequence(), transport, budget=2.0, interval=1.0)
+    assert result.passed is False
+    assert result.error == "task failed"
+    assert clock.sleeps == [1.0, 1.0]
+
+
+@pytest.mark.parametrize(
+    "created", [["task-1"], None, {"task_id": ""}, {"task_id": None}, {"status": "queued"}]
+)
+def test_async_created_missing_or_empty_task_id_never_polls(created):
+    transport = FakeAsyncTransport(created=[created])
+    result, _clock = _run_async(_simple_sequence(), transport)
+    assert result.passed is False
+    assert result.error == "missing task_id"
+    assert transport.poll_calls == []
+
+
+def test_http_post_chat_task_200_is_not_accepted():
+    transport = HttpChatTransport(
+        "https://api.example.test",
+        FAKE_TOKEN,
+        client=ScriptedAsyncClient(
+            post_response=FakeResponse(200, {"task_id": "t1", "status": "completed"})
+        ),
+    )
+    with pytest.raises(ChatTransportError) as excinfo:
+        transport.post_chat_task(None, "hi")
+    assert excinfo.value.status == 200
+    assert str(excinfo.value) == "HTTP 200"
+
+
+@pytest.mark.parametrize("body", [["task-1"], "task-1", {"task_id": ""}, {"task_id": None}])
+def test_http_post_chat_task_unusable_202_body(body):
+    transport = HttpChatTransport(
+        "https://api.example.test",
+        FAKE_TOKEN,
+        client=ScriptedAsyncClient(post_response=FakeResponse(202, body)),
+    )
+    with pytest.raises(ChatTransportError) as excinfo:
+        transport.post_chat_task(None, "hi")
+    assert str(excinfo.value) == "missing task_id"
+    assert excinfo.value.status is None
+
+
+def test_http_post_chat_task_client_error_class_only():
+    transport = HttpChatTransport(
+        "https://api.example.test",
+        FAKE_TOKEN,
+        client=FakeClient(error=TimeoutError("secret-detail-value")),
+    )
+    with pytest.raises(ChatTransportError) as excinfo:
+        transport.post_chat_task(None, "hi")
+    assert str(excinfo.value) == "TimeoutError"
+    assert excinfo.value.status is None
+    assert "secret-detail" not in str(excinfo.value)
+    assert FAKE_TOKEN not in str(excinfo.value)
+
+
+def test_http_poll_chat_task_202_is_not_accepted():
+    transport = HttpChatTransport(
+        "https://api.example.test",
+        FAKE_TOKEN,
+        client=ScriptedAsyncClient(
+            get_responses=[FakeResponse(202, _poll_completed("ok"))]
+        ),
+    )
+    with pytest.raises(ChatTransportError) as excinfo:
+        transport.poll_chat_task("task-9")
+    assert excinfo.value.status == 202
+    assert str(excinfo.value) == "HTTP 202"

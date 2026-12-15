@@ -1706,26 +1706,43 @@ def test_commit_order_with_and_without_coupon():
     assert message == "Committed order: fone-xyz from libre_store"
     assert state.set_calls == [
         ("product_id", "fone-xyz"), ("locked_store", "libre_store"), ("coupon_code", None),
+        ("draft_product_id", None), ("draft_store", None), ("draft_product_name", None),
     ]
-    state2 = RecordingState()
+    state2 = RecordingState(
+        {"draft_product_id": "old-id", "draft_store": "old_store",
+         "draft_product_name": "Old Name"}
+    )
     message2 = commit_order(
         _tool_context(state=state2),
         OrderCommit(store="libre_store", product_id="fone-xyz", coupon_code="PRIMEIRA30"),
     )
     assert message2 == "Committed order: fone-xyz from libre_store with coupon PRIMEIRA30"
-    assert state2.set_calls[-1] == ("coupon_code", "PRIMEIRA30")
+    assert state2.set_calls == [
+        ("product_id", "fone-xyz"), ("locked_store", "libre_store"),
+        ("coupon_code", "PRIMEIRA30"),
+        ("draft_product_id", None), ("draft_store", None), ("draft_product_name", None),
+    ]
+    assert state2.data["draft_product_id"] is None
+    assert state2.data["draft_store"] is None
+    assert state2.data["draft_product_name"] is None
 
 
 def test_clear_product_lock_clears_only_lock_fields():
     state = RecordingState(
         {"product_id": "fone-xyz", "locked_store": "libre_store",
-         "coupon_code": "X", "history": ["keep-me"]}
+         "coupon_code": "X", "history": ["keep-me"],
+         "draft_product_id": "old-id", "draft_store": "old_store",
+         "draft_product_name": "Old Name"}
     )
     assert clear_product_lock(_tool_context(state=state)) == "Product lock cleared."
     assert state.set_calls == [
         ("product_id", None), ("locked_store", None), ("coupon_code", None),
+        ("draft_product_id", None), ("draft_store", None), ("draft_product_name", None),
     ]
     assert state.data["history"] == ["keep-me"]
+    assert state.data["draft_product_id"] is None
+    assert state.data["draft_store"] is None
+    assert state.data["draft_product_name"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -4402,6 +4419,9 @@ def test_strandsmirror_supplement_010_lock_persists_same_session_and_overwrites(
         "product_id": "fone-xyz",
         "locked_store": "libre_store",
         "coupon_code": "PRIMEIRA30",
+        "draft_product_id": None,
+        "draft_store": None,
+        "draft_product_name": None,
     }
     second = stack.client.post(
         "/chat",
@@ -4419,6 +4439,9 @@ def test_strandsmirror_supplement_010_lock_persists_same_session_and_overwrites(
         "product_id": "fone-xyz",
         "locked_store": "libre_store",
         "coupon_code": "PRIMEIRA30",
+        "draft_product_id": None,
+        "draft_store": None,
+        "draft_product_name": None,
     }
     record = stack.session_store.get(session_id)
     assert stack.runner.requests[1].agent_state == record.agent_state
@@ -4426,6 +4449,9 @@ def test_strandsmirror_supplement_010_lock_persists_same_session_and_overwrites(
         "product_id": "fone-abc",
         "locked_store": "mara_stores",
         "coupon_code": None,
+        "draft_product_id": None,
+        "draft_store": None,
+        "draft_product_name": None,
     }
     assert [entry["role"] for entry in record.history] == [
         "user",
@@ -4476,6 +4502,9 @@ def test_strandsmirror_supplement_011_clear_lock_keeps_history_and_settings():
         "product_id": None,
         "locked_store": None,
         "coupon_code": None,
+        "draft_product_id": None,
+        "draft_store": None,
+        "draft_product_name": None,
     }
     # History from before the clear is preserved verbatim (only appended to).
     assert record.history[: len(history_before_clear)] == history_before_clear
@@ -4495,6 +4524,9 @@ def test_strandsmirror_supplement_011_clear_lock_keeps_history_and_settings():
         "product_id": None,
         "locked_store": None,
         "coupon_code": None,
+        "draft_product_id": None,
+        "draft_store": None,
+        "draft_product_name": None,
     }
     # Settings are re-read fresh on the next task: postal still available.
     request3 = stack.runner.requests[-1]
@@ -6982,6 +7014,9 @@ def test_loop1_commit_order_dict_coerced_exact_state():
         ("product_id", "fone-abc"),
         ("locked_store", "mara_stores"),
         ("coupon_code", "DESCONTO20"),
+        ("draft_product_id", None),
+        ("draft_store", None),
+        ("draft_product_name", None),
     ]
     state2 = RecordingState()
     message2 = commit_order(
@@ -6993,6 +7028,9 @@ def test_loop1_commit_order_dict_coerced_exact_state():
         ("product_id", "fone-xyz"),
         ("locked_store", "china_store"),
         ("coupon_code", None),
+        ("draft_product_id", None),
+        ("draft_store", None),
+        ("draft_product_name", None),
     ]
 
 
@@ -8324,7 +8362,8 @@ from buyer_api.stores import _version_from_item as _sessmirror_version_from
 
 _SESSMIRROR_TRIO = {"product_id": None, "locked_store": None, "coupon_code": None}
 _SESSMIRROR_UPDATE = (
-    "SET agent_state = :as, history = :hist, version = :newv, updated_at = :ts"
+    "SET agent_state = :as, history = :hist, title = :title, "
+    "version = :newv, updated_at = :ts"
 )
 
 
@@ -8406,6 +8445,7 @@ class _SessMirrorTable:
                 raise _sessmirror_conditional()
             item["agent_state"] = copy.deepcopy(values[":as"])
             item["history"] = copy.deepcopy(values[":hist"])
+            item["title"] = copy.deepcopy(values[":title"])
             item["version"] = values[":newv"]
             item["updated_at"] = values[":ts"]
             return {"Attributes": copy.deepcopy(item)}
@@ -8710,8 +8750,9 @@ def test_sessmirror_dynamo_create_exact_wire_and_get_defaults():
     item = put["Item"]
     assert set(item) == {
         "pk", "sk", "schema_version", "session_id", "owner_sub",
-        "agent_state", "history", "version", "created_at", "updated_at",
+        "agent_state", "history", "title", "version", "created_at", "updated_at",
     }
+    assert item["title"] is None
     assert item["pk"] == f"SESSION#{record.session_id}"
     assert item["sk"] == "SESSION"
     assert item["schema_version"] == Decimal(1)
@@ -8826,7 +8867,7 @@ def test_sessmirror_dynamo_save_exact_wire_increment_and_cas():
     assert update["UpdateExpression"] == _SESSMIRROR_UPDATE
     assert update["ConditionExpression"] == "version = :oldv"
     values = update["ExpressionAttributeValues"]
-    assert set(values) == {":as", ":hist", ":newv", ":oldv", ":ts"}
+    assert set(values) == {":as", ":hist", ":title", ":newv", ":oldv", ":ts"}
     assert values[":newv"] == Decimal(1) and isinstance(values[":newv"], Decimal)
     assert values[":oldv"] == Decimal(0) and isinstance(values[":oldv"], Decimal)
     assert values[":ts"] == saved.updated_at
@@ -9634,6 +9675,7 @@ class _SessMirrorCombinedTable(_LedgerCompFake):
                     raise _sessmirror_conditional()
                 item["agent_state"] = copy.deepcopy(values[":as"])
                 item["history"] = copy.deepcopy(values[":hist"])
+                item["title"] = copy.deepcopy(values[":title"])
                 item["version"] = values[":newv"]
                 item["updated_at"] = values[":ts"]
                 return {"Attributes": copy.deepcopy(item)}

@@ -284,10 +284,17 @@ def _session_title(history: list) -> str:
     return "Nova conversa"
 
 
+def _session_display_title(record: SessionRecord) -> str:
+    stored = record.title
+    if isinstance(stored, str) and stored.strip():
+        return stored.strip()
+    return _session_title(record.history)
+
+
 def _session_summary(record: SessionRecord) -> dict[str, Any]:
     return {
         "session_id": record.session_id,
-        "title": _session_title(record.history),
+        "title": _session_display_title(record),
         "created_at": record.created_at,
         "updated_at": record.updated_at,
     }
@@ -994,7 +1001,7 @@ def create_app(
             raise _session_unavailable() from None
         return {
             "session_id": record.session_id,
-            "title": _session_title(record.history),
+            "title": _session_display_title(record),
             "created_at": record.created_at,
             "updated_at": record.updated_at,
             "agent_state": copy.deepcopy(record.agent_state),

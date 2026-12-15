@@ -235,6 +235,25 @@ describe("App session restore (Plan 69 §D-E)", () => {
     expect(loadSessionMock).not.toHaveBeenCalled();
   });
 
+  it("renders a stored product-name title in the session list (A2-17)", async () => {
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-prod",
+          title: "Fone XYZ",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+    expect(
+      await screen.findByRole("button", { name: /Fone XYZ/ }),
+    ).toBeTruthy();
+  });
+
   it("loads detail lazily on first select and never refetches", async () => {
     loadSessionsMock.mockResolvedValue({
       sessions: [

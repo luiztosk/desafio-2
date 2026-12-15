@@ -173,6 +173,7 @@ class SessionRecord:
     version: int = 0
     created_at: str = ""
     updated_at: str = ""
+    title: str | None = None
 
 
 class SessionStore(Protocol):
@@ -216,6 +217,7 @@ def _session_copy(
         version=record.version if version is None else version,
         created_at=record.created_at,
         updated_at=record.updated_at if updated_at is None else updated_at,
+        title=record.title,
     )
 
 
@@ -260,6 +262,7 @@ class InMemorySessionStore:
             stored = self._by_id.get(record.session_id)
             if stored is None or stored.version != record.version:
                 raise SessionVersionConflict("stale session version")
+            _sync_title_from_draft(record)
             candidate = _session_copy(
                 record,
                 stored.lock,
@@ -302,6 +305,13 @@ def _history_from_item(item: dict) -> list:
     return _from_dynamo_numbers(raw)
 
 
+def _sync_title_from_draft(record: SessionRecord) -> None:
+    state = record.agent_state
+    raw = state.get("draft_product_name") if isinstance(state, dict) else None
+    if isinstance(raw, str) and raw.strip():
+        record.title = raw.strip()
+
+
 def _version_from_item(item: dict) -> int:
     """Stored CAS version as int (never via _from_dynamo_numbers)."""
     raw = item.get("version")
@@ -313,6 +323,7 @@ def _session_from_item(item: dict, session_id: str) -> SessionRecord:
     schema_version = item.get("schema_version", Decimal(1))
     if int(schema_version) > 1:
         raise ValueError("unsupported session schema_version")
+    stored_title = item.get("title")
     return SessionRecord(
         owner_sub=item.get("owner_sub") or "",
         session_id=item.get("session_id") or session_id,
@@ -324,6 +335,7 @@ def _session_from_item(item: dict, session_id: str) -> SessionRecord:
         version=_version_from_item(item),
         created_at=item.get("created_at") or "",
         updated_at=item.get("updated_at") or "",
+        title=stored_title if isinstance(stored_title, str) else None,
     )
 
 
@@ -382,6 +394,7 @@ class DynamoSessionStore:
                 "owner_sub": record.owner_sub,
                 "agent_state": _to_dynamo_numbers(record.agent_state),
                 "history": _to_dynamo_numbers(record.history),
+                "title": record.title,
                 "version": Decimal(0),
                 "created_at": record.created_at,
                 "updated_at": record.updated_at,
@@ -444,18 +457,20 @@ class DynamoSessionStore:
         )
         if len(serialized) > SESSION_ITEM_SIZE_GUARD_CHARS:
             raise SessionItemTooLarge("session item too large")
+        _sync_title_from_draft(record)
         updated_at = _now_iso()
         try:
             self._table.update_item(
                 Key=self._key(record.session_id),
                 UpdateExpression=(
                     "SET agent_state = :as, history = :hist, "
-                    "version = :newv, updated_at = :ts"
+                    "title = :title, version = :newv, updated_at = :ts"
                 ),
                 ConditionExpression="version = :oldv",
                 ExpressionAttributeValues={
                     ":as": _to_dynamo_numbers(copy.deepcopy(record.agent_state)),
                     ":hist": _to_dynamo_numbers(copy.deepcopy(record.history)),
+                    ":title": record.title,
                     ":newv": Decimal(record.version + 1),
                     ":oldv": Decimal(record.version),
                     ":ts": updated_at,

@@ -20,6 +20,41 @@ from .hooks import create_budget_guard
 from .progress import create_progress_hook
 from .tools import PaidTools, free_model_tools
 
+_PT_BULLET = "- Always answer the user in Portuguese, never in English."
+
+
+def _clean_segment(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _draft_context_line(state: Any) -> str | None:
+    getter = getattr(state, "get", None)
+    if not callable(getter):
+        return None
+    product_id = _clean_segment(getter("draft_product_id"))
+    if product_id is None:
+        return None
+    line = f"produto atual: {product_id}"
+    name = _clean_segment(getter("draft_product_name"))
+    if name is not None:
+        line += f" ({name})"
+    store = _clean_segment(getter("draft_store"))
+    if store is not None:
+        line += f" — loja {store}"
+    return line
+
+
+def _system_prompt_for(state: Any) -> str:
+    line = _draft_context_line(state)
+    if line is None:
+        return SYSTEM_PROMPT
+    idx = SYSTEM_PROMPT.rfind(_PT_BULLET)
+    if idx < 0:
+        return SYSTEM_PROMPT
+    return SYSTEM_PROMPT[:idx] + line + "\n" + SYSTEM_PROMPT[idx:]
+
 
 def _resolve_profile_tools(profile: str, paid_tools: Any) -> list:
     """Resolve shared PROFILES entries to callables via the paid inventory.
@@ -136,7 +171,7 @@ def build_agent(
             *catalog_tools,
             *transformed,
         ],
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=_system_prompt_for(state),
         hooks=hooks,
         state=state
         or {
