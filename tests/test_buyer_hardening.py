@@ -1584,7 +1584,7 @@ def test_seller_happy_paths_dual_header_once_each():
     # DESCONTO20 15% -> 216.53 - 32.48 = 184.05 (live seller verified).
     assert app_result["subtotal_after_discount"] == 184.05
     ship = stack.tools.shipping_quotes(TASK_ID, "tu-ship", shipping_input())
-    assert ship["options"][0] == {"method": "standard", "cost": 8.25, "eta_days": 7}
+    assert ship["options"][0] == {"method": "standard", "cost": 15.55, "eta_days": 7}
     assert len(stack.seller_transport.requests) == 6
     for retry in stack.seller_transport.requests[1::2]:
         assert retry["headers"]["PAYMENT-SIGNATURE"]

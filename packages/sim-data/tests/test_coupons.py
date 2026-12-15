@@ -12,7 +12,15 @@ from sim_data.coupons import COUPON_DB
 
 CANONICAL_STORES = {"china_store", "libre_store", "mara_stores"}
 
-CATEGORIES = {"electronics", "hardware", "furniture", "software"}
+CATEGORIES = {
+    "electronics",
+    "hardware",
+    "furniture",
+    "software",
+    "phones",
+    "audio",
+    "smart_home",
+}
 
 EXPECTED_FIELD_SET = {
     "store",
@@ -35,6 +43,9 @@ def test_exact_coupon_code_set():
         "JOGO20",
         "TECH25",
         "SETUP25",
+        "CELULAR35",
+        "AUDIO40",
+        "SMART5",
     }
 
 
@@ -117,7 +128,7 @@ def test_acc043_data_leg_products_exist_with_category_relationship():
 
 def test_per_store_coupon_counts():
     counts = Counter(coupon["store"] for coupon in COUPON_DB.values())
-    assert dict(counts) == {"libre_store": 4, "mara_stores": 3, "china_store": 3}
+    assert dict(counts) == {"libre_store": 5, "mara_stores": 4, "china_store": 4}
 
 
 def test_scaleup_coupon_pins_exact():
@@ -163,3 +174,28 @@ def test_scaleup_coupon_pins_exact():
         "min_total_brl": 800.0,
         "category": "hardware",
     }
+
+
+def test_catalog_v2_coupon_pins_exact():
+    assert COUPON_DB["CELULAR35"] == {
+        "store": "libre_store",
+        "discount_pct": 35.0,
+        "first_purchase_only": False,
+        "min_total_brl": 500.0,
+        "category": "phones",
+    }
+    assert COUPON_DB["AUDIO40"] == {
+        "store": "china_store",
+        "discount_pct": 40.0,
+        "first_purchase_only": False,
+        "min_total_brl": 150.0,
+        "category": "audio",
+    }
+    assert COUPON_DB["SMART5"] == {
+        "store": "mara_stores",
+        "discount_pct": 5.0,
+        "first_purchase_only": True,
+        "min_total_brl": 100.0,
+        "category": "smart_home",
+    }
+    assert list(COUPON_DB)[-3:] == ["CELULAR35", "AUDIO40", "SMART5"]

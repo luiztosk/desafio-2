@@ -33,14 +33,17 @@ APPLICABLE = "/loja/cupons/aplicaveis"
 SHIPPING = "/entregas/cotacoes"
 
 SORTED_CODES = [
+    "AUDIO40",
     "BLACK20",
     "CASA20",
+    "CELULAR35",
     "DESCONTO20",
     "ELETRO10",
     "GAMER10",
     "JOGO20",
     "PRIMEIRA30",
     "SETUP25",
+    "SMART5",
     "SOFT10",
     "TECH25",
 ]
@@ -55,6 +58,9 @@ INSERTION_CODES = [
     "JOGO20",
     "TECH25",
     "SETUP25",
+    "CELULAR35",
+    "AUDIO40",
+    "SMART5",
 ]
 
 _counter = 0
@@ -87,6 +93,7 @@ def _product_item(product_id: str, record: dict) -> dict:
         },
         "weight_kg": Decimal(str(record["weight_kg"])),
         "category": record["category"],
+        "keywords": list(record.get("keywords") or []),
     }
 
 
@@ -443,7 +450,7 @@ def test_wire_table_param_overrides_env(monkeypatch):
     assert dynamo.scan_calls
 
 
-def test_scan_pagination_three_pages_all_coupons_sorted():
+def test_scan_pagination_four_pages_all_coupons_sorted():
     dynamo = FakeDynamoResource(page_size=4)
     client, _fake, _dynamo = build_dynamo_client(dynamo=dynamo)
 
@@ -451,10 +458,11 @@ def test_scan_pagination_three_pages_all_coupons_sorted():
 
     assert response.status_code == 200
     assert _codes(response) == SORTED_CODES
-    assert len(dynamo.scan_calls) == 3
+    assert len(dynamo.scan_calls) == 4
     assert dynamo.scan_calls[0]["has_exclusive_start_key"] is False
     assert dynamo.scan_calls[1]["ExclusiveStartKey"] == {"coupon_code": "ELETRO10"}
     assert dynamo.scan_calls[2]["ExclusiveStartKey"] == {"coupon_code": "JOGO20"}
+    assert dynamo.scan_calls[3]["ExclusiveStartKey"] == {"coupon_code": "AUDIO40"}
     assert all(call["ConsistentRead"] is True for call in dynamo.scan_calls)
     assert dynamo.table_names == ["coupons"]
     assert all("TableName" not in call for call in dynamo.scan_calls)
@@ -472,8 +480,8 @@ def test_aggregator_dynamo_all_coupons_sorted_exact_items():
     assert _codes(response) == SORTED_CODES
     assert response.json()["coupons"][0] == {
         "store": "china_store",
-        "code": "BLACK20",
-        "discount_pct": 20.0,
+        "code": "AUDIO40",
+        "discount_pct": 40.0,
         "valid_until": "2027-12-31",
         "first_purchase_only": False,
     }
@@ -488,8 +496,8 @@ def test_aggregator_dynamo_product_store_filter_sorted_subsets():
     libre_only = _get_aggregator(client, {"product_id": "prod_1004el730"})
     mara_only = _get_aggregator(client, {"product_id": "prod_1007el395"})
 
-    assert _codes(libre_only) == ["ELETRO10", "GAMER10", "PRIMEIRA30", "SOFT10"]
-    assert _codes(mara_only) == ["CASA20", "DESCONTO20", "JOGO20"]
+    assert _codes(libre_only) == ["CELULAR35", "ELETRO10", "GAMER10", "PRIMEIRA30", "SOFT10"]
+    assert _codes(mara_only) == ["CASA20", "DESCONTO20", "JOGO20", "SMART5"]
 
 
 def test_aggregator_dynamo_unknown_product_paid_200_empty_with_settle():
@@ -508,8 +516,8 @@ def test_aggregator_dynamo_unknown_product_paid_200_empty_with_settle():
     ("limit", "expected"),
     [
         (None, SORTED_CODES),
-        (1, ["BLACK20"]),
-        (2, ["BLACK20", "CASA20"]),
+        (1, ["AUDIO40"]),
+        (2, ["AUDIO40", "BLACK20"]),
         (0, []),
         (100, SORTED_CODES),
     ],
@@ -530,13 +538,13 @@ def test_aggregator_dynamo_filter_and_limit_compose_sorted():
     response = _get_aggregator(client, {"product_id": "prod_1004el730", "limit": 1})
 
     assert response.status_code == 200
-    assert _codes(response) == ["ELETRO10"]
+    assert _codes(response) == ["CELULAR35"]
 
 
 # ---------------------------------------------------------------------------
 # D7.4 Applicable over dynamo (incl. the D3 sorted-tie divergence)
 # ---------------------------------------------------------------------------
-def test_applicable_dynamo_acc029_cart_diverges_to_eletro10():
+def test_applicable_dynamo_acc029_cart_prefers_primeira30():
     client, fake, _dynamo = build_dynamo_client()
 
     response = _post_applicable(
@@ -544,10 +552,11 @@ def test_applicable_dynamo_acc029_cart_diverges_to_eletro10():
     )
 
     assert response.status_code == 200
+    # catalog-v2: first-purchase preferred on equal pct.
     assert response.json() == {
-        "best_coupon": "ELETRO10",
+        "best_coupon": "PRIMEIRA30",
         "subtotal_after_discount": 163.81,
-        "rules_applied": [],
+        "rules_applied": ["first_purchase"],
     }
     assert len(fake.verify_calls) == 1 and len(fake.settle_calls) == 1
 
@@ -670,8 +679,8 @@ def test_applicable_dynamo_unknown_product_422_pre_settle_no_scan(cart):
             "01310-000",
             [{"product_id": "fone-xyz", "qty": 1}],
             [
-                {"method": "standard", "cost": 8.25, "eta_days": 7},
-                {"method": "express", "cost": 8.25, "eta_days": 2},
+                {"method": "standard", "cost": 15.55, "eta_days": 7},
+                {"method": "express", "cost": 15.55, "eta_days": 2},
             ],
         ),
         (
@@ -679,8 +688,8 @@ def test_applicable_dynamo_unknown_product_422_pre_settle_no_scan(cart):
             "01310-000",
             [{"product_id": "fone-xyz", "qty": 1}],
             [
-                {"method": "standard", "cost": 5.15, "eta_days": 15},
-                {"method": "express", "cost": 5.15, "eta_days": 3},
+                {"method": "standard", "cost": 10.35, "eta_days": 15},
+                {"method": "express", "cost": 10.35, "eta_days": 3},
             ],
         ),
         # mara below the 150.00 threshold at its per-store price
@@ -732,15 +741,15 @@ def test_shipping_dynamo_fed_subtotal_rows(store, postal_code, cart, expected_op
         ),
         (
             "libre_store",
-            "99999-999",
+            "99999-99",
             [{"product_id": "fone-xyz", "qty": 1}],
-            "unknown postal_code: 99999-999",
+            "CEP inválido: informe 8 dígitos (ex.: 01310-000)",
         ),
         (
             "mara_stores",
-            "99999-999",
+            "99999-99",
             [{"product_id": "fone-xyz", "qty": 1}],
-            "unknown postal_code: 99999-999",
+            "CEP inválido: informe 8 dígitos (ex.: 01310-000)",
         ),
     ],
 )
@@ -847,6 +856,7 @@ def test_dynamo_get_product_normalization_types_and_shape():
         "prices_by_store",
         "weight_kg",
         "category",
+        "keywords",
     }
     assert "product_id" not in product
     # Dynamo parity: exactly the sim-data-shaped record, key order included.
@@ -906,7 +916,7 @@ def test_dynamo_list_coupons_pagination_unit():
     coupons = source.list_coupons()
 
     assert list(coupons) == SORTED_CODES
-    assert len(dynamo.scan_calls) == 4
+    assert len(dynamo.scan_calls) == 5
 
 
 def test_dynamo_construction_and_create_app_make_zero_client_calls():

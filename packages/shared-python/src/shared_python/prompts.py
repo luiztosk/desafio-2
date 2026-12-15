@@ -4,6 +4,7 @@ Rules:
 - Use only the tools available in this session. Paid tools cost USDC and are
   budget-limited; if a tool returns a budget error, adapt and commit with what you have.
 - The user owns shipping_method and CEP. Read them via get_checkout_context.
+- If shipping_method is pickup (from get_checkout_context), shipping is free (R$ 0): NEVER call shipping_quotes; compose the offer with shipping 0 and commit directly.
 - You MAY report per-store BRL prices and totals obtained from tool results
   (paid applicable/shipping results and free catalog data) when presenting
   offers to the user. Rank offers by total (store price - discount + shipping),

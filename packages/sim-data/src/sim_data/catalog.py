@@ -1,3 +1,5 @@
+from .price_derivation import derive_price_brl
+
 CATALOG: dict[str, dict] = {
     "prod_1001el482": {
         "name": "Sony PlayStation 5 Slim Digital 825GB",
@@ -728,3 +730,264 @@ CATALOG: dict[str, dict] = {
         "category": "electronics",
     },
 }
+
+# ---------------------------------------------------------------------------
+# Catalog-v2 generated entries (appended after the legacy literal above).
+# Compact bucket tables expanded line-major / variant-minor until each
+# bucket target; prices derived per store from the line anchor.
+# ---------------------------------------------------------------------------
+_V2_PHONES_LINES: list[tuple[str, str, int, float]] = [
+    ("Samsung Galaxy A07", "Samsung", 899, 0.2),
+    ("Samsung Galaxy A27", "Samsung", 1399, 0.2),
+    ("Samsung Galaxy S25 FE", "Samsung", 3499, 0.2),
+    ("Motorola Moto G55", "Motorola", 1099, 0.2),
+    ("Motorola Moto G85", "Motorola", 1599, 0.2),
+    ("Xiaomi Redmi 15", "Xiaomi", 999, 0.2),
+    ("POCO X8 Pro", "POCO", 1799, 0.2),
+    ("Realme C75", "Realme", 849, 0.2),
+    ("Infinix Note 50", "Infinix", 1199, 0.2),
+    ("Apple iPhone 17e", "Apple", 3799, 0.2),
+    ("Asus ROG Phone 9", "Asus", 5499, 0.25),
+    ("Samsung Galaxy Z Flip 7", "Samsung", 5999, 0.2),
+]
+_V2_PHONES_VARIANTS: list[str] = ["128GB", "256GB", "512GB"]
+
+_V2_AUDIO_LINES: list[tuple[str, str, int, float]] = [
+    ("JBL Tune 520BT Headset Bluetooth", "JBL", 299, 0.3),
+    ("Sony WH-CH520 Headphones Wireless", "Sony", 349, 0.25),
+    ("Bose QuietComfort Ultra Headphones", "Bose", 2299, 0.4),
+    ("Anker Soundcore Life P3 Earbuds", "Anker", 329, 0.08),
+    ("Philips TAT3216 Earbuds Wireless", "Philips", 199, 0.07),
+    ("JBL Flip 8 Caixa de Som Portatil", "JBL", 549, 0.7),
+    ("Sony SRS-XG300 Caixa de Som Bluetooth", "Sony", 1499, 3.0),
+    ("Xiaomi Redmi Buds 6 Earbuds", "Xiaomi", 249, 0.06),
+    ("Bose SoundLink Flex Speaker", "Bose", 899, 0.6),
+    ("Beats Studio Pro Headphones", "Beats", 1799, 0.35),
+    ("Amazon Echo Dot Smart Speaker", "Amazon", 449, 0.3),
+]
+_V2_AUDIO_VARIANTS: list[str] = ["Preto", "Branco", "Azul"]
+
+_V2_GAMING_PC_LINES: list[tuple[str, str, int, float]] = [
+    ("Logitech G PRO X TKL Keyboard", "Logitech", 899, 1.0),
+    ("Razer Huntsman V3 Keyboard", "Razer", 1299, 1.1),
+    ("Redragon Kumara K552 Keyboard", "Redragon", 349, 0.9),
+    ("HyperX Alloy Elite 2 Keyboard", "HyperX", 649, 1.2),
+    ("Logitech G502 X Mouse", "Logitech", 499, 0.1),
+    ("Razer Viper V3 Mouse", "Razer", 899, 0.08),
+    ("ASUS TUF Gaming 27-inch Monitor", "ASUS", 1899, 6.0),
+    ("LG UltraGear 24-inch Monitor", "LG", 1199, 4.5),
+    ("Lenovo Legion Slim 5 Notebook Gamer", "Lenovo", 5499, 2.4),
+    ("MSI Katana 15 Notebook Gamer", "MSI", 4799, 2.3),
+    ("Corsair Vengeance 16GB DDR5 Memory", "Corsair", 399, 0.05),
+    ("NVIDIA GeForce RTX 5060 Graphics Card", "NVIDIA", 2899, 1.0),
+]
+_V2_GAMING_PC_VARIANTS: list[str] = ["", "Edicao Limitada", "Pro"]
+
+_V2_SMART_HOME_LINES: list[tuple[str, str, int, float]] = [
+    ("Amazon Echo Pop Smart Speaker", "Amazon", 279, 0.3),
+    ("Amazon Echo Show 8 Smart Display", "Amazon", 749, 1.0),
+    ("Google Nest Mini Smart Speaker", "Google", 349, 0.2),
+    ("Philips Hue Kit Lampadas Inteligentes", "Philips", 499, 0.5),
+    ("Intelbras Smart Camera Wi-Fi", "Intelbras", 299, 0.3),
+    ("Xiaomi Mi Robot Vacuum S20 Robotic Vacuum", "Xiaomi", 1499, 3.5),
+    ("Samsung SmartThings Hub", "Samsung", 699, 0.4),
+    ("TP-Link Tapo Smart Plug Tomada Inteligente", "TP-Link", 149, 0.1),
+    ("Sonoff Smart Switch Interruptor Inteligente", "Sonoff", 89, 0.1),
+    ("LG WashTower Smart Washer Lavadora", "LG", 5499, 65.0),
+]
+_V2_SMART_HOME_VARIANTS: list[str] = ["Branco", "Preto", "Inox"]
+
+_V2_ACCESSORIES_LINES: list[tuple[str, str, int, float]] = [
+    ("Anker PowerCore 20000 Power Bank", "Anker", 229, 0.4),
+    ("Baseus MagSafe Charger Carregador Magnetico", "Baseus", 189, 0.2),
+    ("Samsung USB-C Cable Cabo 1m", "Samsung", 39, 0.05),
+    ("UGREEN USB-C Hub 6-em-1", "UGREEN", 299, 0.15),
+    ("Logitech MX Keys Mini Teclado", "Logitech", 799, 0.5),
+    ("Samsung Galaxy S25 Case Capa Protetora", "Samsung", 79, 0.05),
+    ("Apple iPhone 17 Case Capa de Silicone", "Apple", 149, 0.05),
+    ("JBL Carrying Case Estojo para Headphones", "JBL", 129, 0.2),
+    ("Kit Ferramentas Tech Tool Kit 32 Pecas", "Multilaser", 119, 0.8),
+    ("Suporte Notebook Stand de Aluminio", "Multilaser", 179, 0.6),
+]
+_V2_ACCESSORIES_VARIANTS: list[str] = ["", "Premium", "Compact"]
+
+_V2_STORES_ROTATION: tuple[tuple[str, ...], ...] = (
+    ("china_store", "libre_store", "mara_stores"),
+    ("china_store", "libre_store"),
+    ("libre_store", "mara_stores"),
+    ("china_store", "mara_stores"),
+)
+
+
+def _append_v2_bucket(category, digit, code, target, lines, variants):
+    seq = 0
+    for line_name, brand, anchor, weight in lines:
+        for variant in variants:
+            seq += 1
+            suffix = (seq * 137 + digit * 11) % 1000
+            product_id = f"prod_{digit}{seq:03d}{code}{suffix:03d}"
+            stores = _V2_STORES_ROTATION[(seq - 1) % 4]
+            CATALOG[product_id] = {
+                "name": f"{line_name} {variant}".strip(),
+                "brand": brand,
+                "prices_by_store": {
+                    store: derive_price_brl(store, product_id, anchor)
+                    for store in stores
+                },
+                "weight_kg": weight,
+                "category": category,
+            }
+            if seq >= target:
+                return
+
+
+_V2_BUCKETS = [
+    ("phones", 5, "ph", 34, _V2_PHONES_LINES, _V2_PHONES_VARIANTS),
+    ("audio", 6, "au", 32, _V2_AUDIO_LINES, _V2_AUDIO_VARIANTS),
+    ("gaming_pc", 7, "gp", 34, _V2_GAMING_PC_LINES, _V2_GAMING_PC_VARIANTS),
+    ("smart_home", 8, "sh", 30, _V2_SMART_HOME_LINES, _V2_SMART_HOME_VARIANTS),
+    ("accessories", 9, "ac", 30, _V2_ACCESSORIES_LINES, _V2_ACCESSORIES_VARIANTS),
+]
+for _v2_bucket in _V2_BUCKETS:
+    _append_v2_bucket(*_v2_bucket)
+
+# ---------------------------------------------------------------------------
+# Search keywords (single source): per-category keywords plus per-product
+# extras, materialized onto every catalog record below.
+# ---------------------------------------------------------------------------
+CATEGORY_KEYWORDS: dict[str, list[str]] = {
+    "electronics": [
+        "audio", "caixa de som", "camera", "celular", "console", "drone",
+        "earbud", "earbuds", "eletronico", "eletronicos", "fone",
+        "fone de ouvido", "headphone", "headphones", "headset", "ouvido",
+        "relogio inteligente", "smart tv", "smartphone", "smartfone",
+        "smartwatch", "speaker", "tablet", "televisao", "telefone", "tv",
+        "videogame",
+    ],
+    "hardware": [
+        "fonte", "fone", "fone de ouvido", "gamer", "headphone", "headset",
+        "informatica", "memoria ram", "monitor", "motherboard", "mouse",
+        "notebook gamer", "ouvido", "pc gamer", "placa de video",
+        "processador", "ssd", "teclado",
+    ],
+    "furniture": [
+        "cadeira", "cadeira de escritorio", "cadeira gamer", "chair",
+        "desk", "mesa", "monitor arm", "moveis", "suporte monitor",
+    ],
+    "software": [
+        "antivirus", "app", "assinatura", "game", "gift card", "jogo",
+        "licenca", "office", "programa", "streaming",
+    ],
+    "phones": [
+        "5g", "android", "aparelho celular", "celular", "iphone",
+        "smartphone", "smartfone", "telefone",
+    ],
+    "audio": [
+        "alto-falante", "audio", "caixa de som", "earbud", "earbuds",
+        "fone", "fone de ouvido", "headphone", "headphones", "headset",
+        "ouvido", "som", "soundbar", "speaker",
+    ],
+    "gaming_pc": [
+        "gamer", "gaming_pc", "informatica", "monitor gamer",
+        "mouse gamer", "notebook gamer", "pc gamer", "placa de video",
+        "rtx", "ryzen", "setup gamer", "teclado gamer",
+    ],
+    "smart_home": [
+        "alexa", "assistente virtual", "automacao", "camera wifi",
+        "casa inteligente", "echo", "hub", "inteligente",
+        "lampada inteligente", "robo aspirador", "smart home",
+        "smart_home",
+    ],
+    "accessories": [
+        "acessorio", "acessorios", "cabo", "cable", "capa", "carregador",
+        "case", "charger", "estojo", "hub usb", "power bank",
+        "bateria externa",
+    ],
+}
+
+PRODUCT_EXTRA_KEYWORDS: dict[str, list[str]] = {
+    # legacy phones
+    "prod_1003el263": ["phones", "smartphone", "celular", "smartfone", "telefone"],
+    "prod_1004el730": ["phones", "smartphone", "celular", "smartfone", "telefone"],
+    "prod_1008el3x9": ["phones", "smartphone", "celular", "smartfone", "telefone"],
+    "prod_1009el8m2": ["phones", "smartphone", "celular", "smartfone", "telefone"],
+    "prod_1011el9w4": ["phones", "smartphone", "celular", "smartfone", "telefone"],
+    "prod_1015el4v9": ["phones", "smartphone", "celular", "smartfone", "telefone"],
+    "prod_1016el1z6": ["phones", "smartphone", "celular", "smartfone", "telefone"],
+    "prod_1018el3d8": ["phones", "smartphone", "celular", "smartfone", "telefone"],
+    # legacy audio
+    "prod_1005el158": ["audio", "fone de ouvido", "headphone", "headset"],
+    "prod_1013el6r3": ["audio", "fone de ouvido", "headphone", "headset"],
+    "prod_1019el9f5": ["audio", "fone de ouvido", "headphone", "headset"],
+    "prod_1021el6j4": ["audio", "fone de ouvido", "headphone", "headset"],
+    "prod_1022el8s1": ["audio", "fone de ouvido", "headphone", "headset"],
+    "prod_2008hw143": ["audio", "fone de ouvido", "headphone", "headset"],
+    "prod_2019hw3h8": ["audio", "fone de ouvido", "headphone", "headset"],
+    "fone-xyz": ["audio", "fone de ouvido", "headphone", "headset"],
+    "fone-abc": ["audio", "fone de ouvido", "headphone", "headset"],
+    # TVs
+    "prod_1007el395": ["televisao", "smart tv", "tv"],
+    "prod_1014el8t5": ["televisao", "smart tv", "tv"],
+    "prod_1020el2h7": ["televisao", "smart tv", "tv"],
+    # mice
+    "prod_2005hw904": ["mouse gamer", "informatica", "gaming_pc"],
+    "prod_2006hw377": ["mouse gamer", "informatica", "gaming_pc"],
+    "prod_2015hw7z4": ["mouse gamer", "informatica", "gaming_pc"],
+    "prod_2016hw5b1": ["mouse gamer", "informatica", "gaming_pc"],
+    "prod_2024hw5s9": ["mouse gamer", "informatica", "gaming_pc"],
+    "prod_2026hw7w3": ["mouse gamer", "informatica", "gaming_pc"],
+    # monitors
+    "prod_2007hw728": ["monitor gamer", "gaming_pc", "informatica"],
+    "prod_2017hw1d9": ["monitor gamer", "gaming_pc", "informatica"],
+    "prod_2018hw6f3": ["monitor gamer", "gaming_pc", "informatica"],
+    # gaming chairs
+    "prod_3001fu562": ["cadeira gamer", "gaming_pc"],
+    "prod_3002fu918": ["cadeira gamer", "gaming_pc"],
+    "prod_3003fu274": ["cadeira gamer", "gaming_pc"],
+    "prod_3007fu8x4": ["cadeira gamer", "gaming_pc"],
+    "prod_3008fu3n7": ["cadeira gamer", "gaming_pc"],
+    "prod_3011fu8v6": ["cadeira gamer", "gaming_pc"],
+    "prod_3013fu7z3": ["cadeira gamer", "gaming_pc"],
+    "prod_3016fu6f7": ["cadeira gamer", "gaming_pc"],
+    "prod_3021fu2p1": ["cadeira gamer", "gaming_pc"],
+    "prod_3022fu5s7": ["cadeira gamer", "gaming_pc"],
+    "prod_3024fu7w9": ["cadeira gamer", "gaming_pc"],
+    # office chairs
+    "prod_3004fu689": ["cadeira de escritorio"],
+    "prod_3009fu9q5": ["cadeira de escritorio"],
+    "prod_3010fu4r2": ["cadeira de escritorio"],
+    "prod_3019fu4k8": ["cadeira de escritorio"],
+    "prod_3020fu8m5": ["cadeira de escritorio"],
+    # desks
+    "prod_3005fu831": ["mesa gamer"],
+    "prod_3012fu2x9": ["mesa gamer"],
+    "prod_3014fu5b8": ["mesa gamer"],
+    "prod_3018fu9j6": ["mesa gamer"],
+    "prod_3023fu1t3": ["mesa gamer"],
+    # monitor arms
+    "prod_3006fu257": ["suporte monitor"],
+    "prod_3015fu1d4": ["suporte monitor"],
+    # smart speakers
+    "prod_1006el624": [
+        "smart_home", "casa inteligente", "alexa", "assistente virtual",
+        "smart speaker",
+    ],
+    "prod_1023el4a9": [
+        "smart_home", "casa inteligente", "alexa", "assistente virtual",
+        "smart speaker",
+    ],
+    # consoles
+    "prod_1001el482": ["console", "videogame"],
+    "prod_1002el917": ["console", "videogame"],
+    # smartwatches
+    "prod_1010el5q7": ["smartwatch", "relogio inteligente"],
+    "prod_1017el7b2": ["smartwatch", "relogio inteligente"],
+    "prod_1024el5c6": ["smartwatch", "relogio inteligente"],
+}
+
+for _pid, _record in CATALOG.items():
+    _record["keywords"] = sorted(
+        set(CATEGORY_KEYWORDS.get(_record["category"], []))
+        | set(PRODUCT_EXTRA_KEYWORDS.get(_pid, []))
+    )
+

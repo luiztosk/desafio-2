@@ -137,6 +137,27 @@ def test_acc027_aggregator_returns_exact_coupon_items_after_payment():
                 "valid_until": "2027-12-31",
                 "first_purchase_only": False,
             },
+            {
+                "store": "libre_store",
+                "code": "CELULAR35",
+                "discount_pct": 35.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "china_store",
+                "code": "AUDIO40",
+                "discount_pct": 40.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": False,
+            },
+            {
+                "store": "mara_stores",
+                "code": "SMART5",
+                "discount_pct": 5.0,
+                "valid_until": "2027-12-31",
+                "first_purchase_only": True,
+            },
         ]
     }
     assert len(fake.verify_calls) == 1
@@ -176,8 +197,8 @@ def test_acc027_applicable_and_shipping_return_exact_resources_after_payment():
         "store": "libre_store",
         "postal_code": "01310-000",
         "options": [
-            {"method": "standard", "cost": 8.25, "eta_days": 7},
-            {"method": "express", "cost": 8.25, "eta_days": 2},
+            {"method": "standard", "cost": 15.55, "eta_days": 7},
+            {"method": "express", "cost": 15.55, "eta_days": 2},
         ],
     }
     assert len(fake.verify_calls) == 2

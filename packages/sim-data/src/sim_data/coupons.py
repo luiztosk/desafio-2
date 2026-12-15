@@ -69,4 +69,25 @@ COUPON_DB: dict[str, dict] = {
         "min_total_brl": 800.0,
         "category": "hardware",
     },
+    "CELULAR35": {
+        "store": "libre_store",
+        "discount_pct": 35.0,
+        "first_purchase_only": False,
+        "min_total_brl": 500.0,
+        "category": "phones",
+    },
+    "AUDIO40": {
+        "store": "china_store",
+        "discount_pct": 40.0,
+        "first_purchase_only": False,
+        "min_total_brl": 150.0,
+        "category": "audio",
+    },
+    "SMART5": {
+        "store": "mara_stores",
+        "discount_pct": 5.0,
+        "first_purchase_only": True,
+        "min_total_brl": 100.0,
+        "category": "smart_home",
+    },
 }

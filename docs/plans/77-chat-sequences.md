@@ -1589,3 +1589,112 @@ not replayed — text-only by design. History carries no prices
 into the commit path; `commit_order` args still derive from tool
 results/agent state.
 
+
+## 18. Outcome — catalog-v2 tonight slice (2026-12-15, branch `slice/catalog-v2-tonight`, base `a48b1a2`)
+
+Built (sim-data generation, no 160 hand literals; legacy 104 literals
+byte-identical in id/name/brand/category/prices/weight): catalog grows
+104 → 264. New buckets appended in `catalog.py` via compact
+`_V2_<B>_LINES`/`_V2_<B>_VARIANTS` tables expanded line-major /
+variant-minor to target: phones 34 (digit 5, `ph`), audio 32 (6, `au`;
+11 lines incl. Echo Dot per principal correction B), gaming_pc 34
+(7, `gp`), smart_home 30 (8, `sh`), accessories 30 (9, `ac`).
+`product_id = prod_{digit}{seq:03d}{code}{suffix:03d}`,
+`suffix=(seq*137+digit*11)%1000`; store rotation seq0-based %4:
+all-3 / (china,libre) / (libre,mara) / (china,mara); per-store prices
+via `derive_price_brl(store, product_id, anchor)`.
+
+Keywords (single source in `catalog.py`): `CATEGORY_KEYWORDS` (9
+categories incl. legacy electronics/hardware/furniture/software) +
+`PRODUCT_EXTRA_KEYWORDS` (legacy phones/audio/TVs/mice/monitors/
+chairs/desks/arms/smart speakers/consoles/smartwatches), materialized
+sorted-union onto every record; `CATEGORY_KEYWORDS` exported from
+`sim_data/__init__.py`.
+
+Search contract (seller `GET /catalog/products/search`, buyer
+`product_catalog`): name query matches the normalized haystack
+(name+brand+category+keywords, `.get`-tolerant); brand matches brand
+only; new `category` param matches exact normalized category OR
+substring of any normalized keyword; AND-combined, sort (normalized
+name, product_id), cap 10 unchanged; 422 only when name+brand+
+category all absent/empty (`"name, brand or category is required"`);
+projection `{product_id,name,brand,category,stores}`. Buyer threads
+`category` through `search_products`/`_product_catalog_search`/
+`_search_validation_error`/model wrapper (docstring: triangulate
+category+brand in one call); Dynamo items gain `keywords` via
+`_product_record_from_item`.
+
+Params/pricing changed: shipping repriced in sim-data only
+(`SHIPPING_BASE` china 9.90/libre 14.90/mara 0.00; per-km
+0.09/0.13/0.02; mara free threshold 150 → 199, below-threshold flat
+20.00 still the oracle constant; distances +30130-000:45,
++90000-000:120; `SHIPPING_TABLE` express = 2.2x standard base).
+Seller shipping stays method-independent. Coupons appended after
+SETUP25 (legacy untouched): CELULAR35 (libre 35%, phones, min 500),
+AUDIO40 (china 40%, audio, min 150), SMART5 (mara 5% first-purchase,
+smart_home, min 100) — category-exact, no existing applicable flips.
+
+Tie-break: `_select_best_coupon` — equal discount_pct replaces iff
+candidate is first-purchase-only and incumbent is not; else incumbent
+(source order) kept. Flipped dynamo pins: acc029 cart, rounding leg,
+direct source tie, applicable-resource dynamo leg (all → PRIMEIRA30,
+justification comments added). Sim-data insertion-order outcomes
+unchanged (PRIMEIRA30 already first).
+
+Pickup guard: prompt bullet after the shipping_method/CEP line;
+model `shipping_quotes` wrapper returns `{blocked:"pickup_selected",
+reason:"shipping_method_pickup", required:0.0, price_usdc:0.0, ...}`
+without delegating when `shipping_method == "pickup"` (principal
+correction A); non-pickup delegates unchanged.
+
+Flags: oracle copy-sync DEFERRED (ACC-041/042/062 data legs + ACC-006
+Background STOP-AND-FLAG) — `oracle.py` and its pins untouched, so
+sim-data (264) intentionally diverges from oracle (104) until the
+sync slice; infra Dynamo seeding of `keywords` is coordinator-owned.
+Spec §8 bare keyword acceptance (`smartfone`, `fone de ouvido`)
+ranks 44/31 by name — outside the unchanged cap-10 window; pinned
+instead via brand-triangulated queries in
+`tests/test_catalog_v2_hardening.py`.
+
+CEP fallback addendum (coordinator live diagnosis — any non-table CEP
+422'd shipping): `postal_distance_km()` in sim-data normalizes
+hyphenated/bare CEPs, prefers `POSTAL_CODE_DISTANCE_KM` table values,
+else derives `5.0 + float(int(digits[:5]) % 430)` km (deterministic
+5..434 km, no live API); invalid formats raise the user-clear detail
+`"CEP inválido: informe 8 dígitos (ex.: 01310-000)"`. Seller
+`_shipping_cost` resolves distance first (invalid → 422 for every
+store incl. mara; valid arbitrary CEPs price normally), buyer
+`shipping_quotes` wrapper relays a 422 detail as additive `"message"`.
+Oracle divergence flag extends: oracle still rejects non-table CEPs
+until the deferred copy-sync.
+
+### §18 freeze addendum — gauntlet completion (2026-12-15, principal)
+
+Aggregate run 1 (pre-review) FAILed test/complexity/mutation; loops
+per cause (max 2): test stale pin (coder, loop 1), complexity CRAP 14
+in `_normalized_name_if_match` (cleaner split into
+`_name/_brand/_category_query_matches`, cc ≤ 7; loop 2 after a
+step-cap attempt), mutation 45 survived + 37 unchecked (hardender
+root-mirror `tests/test_catalog_v2_mutation_hardening.py`; loop 2
+coder equivalent-mutant refactors in `postal_distance_km` /
+`_shipping_resource`). Architect PASS (4 import-linter contracts
+kept; `oracle.py`/`features/*.feature`/`infra/**` untouched by the
+production diff). QA BOUNCE loop 1 on ACC-027's two legs resolved by
+syncing ONLY the step-binding copies in
+`features/steps/seller_steps.py` (coupon list +3 entries; shipping
+8.25→15.55) under the coordinator ruling — `.feature` texts
+unchanged; QA re-verdict PASS (80 passed, 34 skipped; ACC-004/027/
+029/030/041/042/062 green). Seller↔oracle shipping divergence
+(006 Background base 8.00/0.05, threshold 150 vs sim-data
+14.90/0.13, threshold 199) remains the STOP-AND-FLAG re-freeze item
+for the follow-up copy-sync slice (ACC-041/042/062 + Background
+amended together with `oracle.py` literals).
+
+Aggregate rerun at freeze (`./scripts/gates/check.sh`, exit 0):
+PASS test (4351 passed, 34 skipped), PASS lint, PASS complexity,
+PASS deps, PASS duplication, PASS mutation (`survived=0
+unchecked=0`, 7853 mutants; 3 pre-existing timeouts ignored).
+No live runs/reseed in slice (coordinator reseeds Dynamo + deploys
+Seller+Buyer + witnesses search/pickup/seq9).
+
+

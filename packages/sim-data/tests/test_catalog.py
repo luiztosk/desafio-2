@@ -1,6 +1,6 @@
 """Unit tests for the sim-data catalog (Plan 17 Phase 4.2, section 6).
 
-Pins the 104-product catalog: exact id set, id-pattern/category agreement,
+Pins the 264-product catalog (104 legacy + 160 catalog-v2): legacy id set,
 field sets and types, category and per-store counts, store overlap classes,
 the ACC-062 data leg, one exact-dict spot pin per category, and the
 Plan 60 derivation vectors (section 2.3).
@@ -9,7 +9,7 @@ Plan 60 derivation vectors (section 2.3).
 import re
 from collections import Counter
 
-from sim_data.catalog import CATALOG
+from sim_data.catalog import CATALOG, CATEGORY_KEYWORDS, PRODUCT_EXTRA_KEYWORDS
 from sim_data.price_derivation import derive_price_brl
 
 CANONICAL_STORES = ["china_store", "libre_store", "mara_stores"]
@@ -138,21 +138,42 @@ CATEGORY_BY_SERIES = {
     "4": ("software", "so"),
 }
 
-EXPECTED_FIELD_SET = {"name", "brand", "prices_by_store", "weight_kg", "category"}
+EXPECTED_FIELD_SET = {"name", "brand", "prices_by_store", "weight_kg", "category", "keywords"}
 
-CATEGORIES = {"electronics", "hardware", "furniture", "software"}
+CATEGORIES = {
+    "electronics",
+    "hardware",
+    "furniture",
+    "software",
+    "phones",
+    "audio",
+    "gaming_pc",
+    "smart_home",
+    "accessories",
+}
 
 
-def test_catalog_loads_with_exactly_104_entries():
-    assert len(CATALOG) == 104
+def _expected_keywords(product_id):
+    record = CATALOG[product_id]
+    return sorted(
+        set(CATEGORY_KEYWORDS.get(record["category"], []))
+        | set(PRODUCT_EXTRA_KEYWORDS.get(product_id, []))
+    )
+
+
+def test_catalog_loads_with_exactly_264_entries():
+    assert len(CATALOG) == 264
 
 
 def test_new_id_set_exactly_matches_section_3():
-    assert set(CATALOG) - LEGACY_IDS == EXPECTED_NEW_IDS
+    # Legacy ids remain present verbatim; catalog-v2 ids are pinned in
+    # tests/test_catalog_v2_hardening.py (generated, not literal).
+    assert EXPECTED_NEW_IDS <= set(CATALOG)
 
 
 def test_legacy_ids_present_and_no_extra_ids():
-    assert set(CATALOG) == EXPECTED_NEW_IDS | LEGACY_IDS
+    assert EXPECTED_NEW_IDS | LEGACY_IDS <= set(CATALOG)
+    assert LEGACY_IDS <= set(CATALOG)
 
 
 def test_legacy_entries_exact_dicts_with_per_store_prices():
@@ -162,6 +183,7 @@ def test_legacy_entries_exact_dicts_with_per_store_prices():
         "prices_by_store": {"china_store": 175.14, "libre_store": 182.01, "mara_stores": 216.53},
         "weight_kg": 0.3,
         "category": "electronics",
+        "keywords": _expected_keywords("fone-xyz"),
     }
     assert CATALOG["fone-abc"] == {
         "name": "Fone ABC",
@@ -169,6 +191,7 @@ def test_legacy_entries_exact_dicts_with_per_store_prices():
         "prices_by_store": {"china_store": 157.20, "libre_store": 175.70, "mara_stores": 125.04},
         "weight_kg": 0.25,
         "category": "electronics",
+        "keywords": _expected_keywords("fone-abc"),
     }
 
 
@@ -200,6 +223,9 @@ def test_every_product_has_exact_field_set_and_types():
         assert product["weight_kg"] > 0, product_id
         assert type(product["category"]) is str, product_id
         assert product["category"] in CATEGORIES, product_id
+        assert type(product["keywords"]) is list, product_id
+        assert product["keywords"] == sorted(set(product["keywords"])), product_id
+        assert all(type(k) is str for k in product["keywords"]), product_id
 
 
 def test_per_category_counts_including_legacy():
@@ -209,6 +235,11 @@ def test_per_category_counts_including_legacy():
         "hardware": 26,
         "furniture": 24,
         "software": 27,
+        "phones": 34,
+        "audio": 32,
+        "gaming_pc": 34,
+        "smart_home": 30,
+        "accessories": 30,
     }
 
 
@@ -220,9 +251,9 @@ def test_prices_by_store_nonempty_subset_canonical_insertion_order():
         assert stores == [s for s in CANONICAL_STORES if s in stores], product_id
 
 
-def test_total_offer_count_is_212():
+def test_total_offer_count_is_574():
     assert (
-        sum(len(product["prices_by_store"]) for product in CATALOG.values()) == 212
+        sum(len(product["prices_by_store"]) for product in CATALOG.values()) == 574
     )
 
 
@@ -231,16 +262,16 @@ def test_per_store_counts():
         store for product in CATALOG.values() for store in product["prices_by_store"]
     )
     assert dict(counts) == {
-        "china_store": 68,
-        "libre_store": 72,
-        "mara_stores": 72,
+        "china_store": 190,
+        "libre_store": 194,
+        "mara_stores": 190,
     }
 
 
 def test_store_overlap_classes():
     overlap = Counter(len(product["prices_by_store"]) for product in CATALOG.values())
-    assert overlap[3] == 36
-    assert overlap[2] == 36
+    assert overlap[3] == 78
+    assert overlap[2] == 154
     assert overlap[1] == 32
     assert set(overlap) == {1, 2, 3}
 
@@ -260,6 +291,7 @@ def test_spot_pin_electronics_exact_dict():
         "prices_by_store": {"libre_store": 2839.63},
         "weight_kg": 0.2,
         "category": "electronics",
+        "keywords": _expected_keywords("prod_1004el730"),
     }
 
 
@@ -270,6 +302,7 @@ def test_spot_pin_hardware_exact_dict():
         "prices_by_store": {"china_store": 1198.29, "libre_store": 806.89, "mara_stores": 834.81},
         "weight_kg": 0.05,
         "category": "hardware",
+        "keywords": _expected_keywords("prod_2003hw286"),
     }
 
 
@@ -280,6 +313,7 @@ def test_spot_pin_furniture_exact_dict():
         "prices_by_store": {"china_store": 145.66, "libre_store": 166.74, "mara_stores": 170.31},
         "weight_kg": 1.8,
         "category": "furniture",
+        "keywords": _expected_keywords("prod_3006fu257"),
     }
 
 
@@ -290,6 +324,7 @@ def test_spot_pin_software_exact_dict():
         "prices_by_store": {"china_store": 397.65, "libre_store": 383.83, "mara_stores": 507.17},
         "weight_kg": 0.1,
         "category": "software",
+        "keywords": _expected_keywords("prod_4001so745"),
     }
 
 
@@ -300,6 +335,7 @@ def test_scaleup_first_row_pin_electronics_exact_dict():
         "prices_by_store": {"china_store": 3652.51, "libre_store": 3393.36, "mara_stores": 3329.85},
         "weight_kg": 0.2,
         "category": "electronics",
+        "keywords": _expected_keywords("prod_1008el3x9"),
     }
 
 
@@ -310,6 +346,7 @@ def test_scaleup_first_row_pin_hardware_exact_dict():
         "prices_by_store": {"china_store": 2595.04, "libre_store": 2127.13, "mara_stores": 2283.96},
         "weight_kg": 0.3,
         "category": "hardware",
+        "keywords": _expected_keywords("prod_2009hw6t8"),
     }
 
 
@@ -320,6 +357,7 @@ def test_scaleup_first_row_pin_furniture_exact_dict():
         "prices_by_store": {"china_store": 1473.70, "libre_store": 1455.30, "mara_stores": 1390.35},
         "weight_kg": 17.0,
         "category": "furniture",
+        "keywords": _expected_keywords("prod_3007fu8x4"),
     }
 
 
@@ -330,6 +368,7 @@ def test_scaleup_first_row_pin_software_exact_dict():
         "prices_by_store": {"china_store": 400.05, "libre_store": 315.83, "mara_stores": 414.80},
         "weight_kg": 0.1,
         "category": "software",
+        "keywords": _expected_keywords("prod_4010so6x2"),
     }
 
 

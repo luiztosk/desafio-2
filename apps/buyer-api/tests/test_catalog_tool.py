@@ -92,7 +92,7 @@ def test_catalog_wrapper_spec_name_fields_description_no_leak():
     assert "product/price-detail questions" in description
     assert "never invent prices" in description
     schema = wrapper.tool_spec["inputSchema"]["json"]
-    assert set(schema["properties"]) == {"product_id", "name", "brand", "store"}
+    assert set(schema["properties"]) == {"product_id", "name", "brand", "category", "store"}
     assert schema.get("required", []) == []
     dumped = json.dumps(wrapper.tool_spec)
     for leaked in ("tool_context", "task_id", "tool_use_id", '"inp"', "query"):
@@ -446,6 +446,7 @@ def test_dispatch_search_params_verbatim_and_mapping_whitelist(kwargs, params):
                 "product_id": "fone-xyz",
                 "name": "Fone XYZ",
                 "brand": "XYZ",
+                "category": None,
                 "stores": ["libre_store", "china_store"],
             }
         ],
@@ -549,13 +550,21 @@ def test_search_mapping_skips_non_dict_and_filters_stores():
                 "product_id": "fone-xyz",
                 "name": "Fone XYZ",
                 "brand": "XYZ",
+                "category": None,
                 "stores": ["china_store", "libre_store"],
             },
-            {"product_id": "x-1", "name": "X One", "brand": "X", "stores": []},
+            {
+                "product_id": "x-1",
+                "name": "X One",
+                "brand": "X",
+                "category": None,
+                "stores": [],
+            },
             {
                 "product_id": "x-2",
                 "name": "Fone XYZ",
                 "brand": "XYZ",
+                "category": None,
                 "stores": [],
             },
         ],
@@ -595,6 +604,7 @@ def test_search_timeout_verbatim_echoes_name_brand():
         "tool": "product_catalog",
         "name": "fone",
         "brand": "XYZ",
+        "category": None,
     }
     assert executor.execute_calls == []
 
@@ -605,6 +615,7 @@ def test_search_unavailable_and_500_verbatim_echo():
         "error": "catalog_unavailable",
         "name": "fone",
         "brand": None,
+        "category": None,
     }
     transport = _ScriptedTransport(
         response=SimpleNamespace(status_code=500, json_body={"x": 1})
@@ -614,6 +625,7 @@ def test_search_unavailable_and_500_verbatim_echo():
         "error": "unexpected_status_500",
         "name": None,
         "brand": "XYZ",
+        "category": None,
         "status": 500,
     }
 
@@ -637,6 +649,7 @@ def test_wrapper_real_stack_search_then_detail_never_spend():
                 "product_id": "fone-xyz",
                 "name": "Fone XYZ",
                 "brand": "XYZ",
+                "category": "electronics",
                 "stores": ["china_store", "libre_store", "mara_stores"],
             }
         ],
@@ -664,7 +677,7 @@ def test_no_separate_search_tool_or_query_param():
     assert "catalog_product" not in tools
     props = tools["product_catalog"].tool_spec["inputSchema"]["json"]["properties"]
     assert "query" not in props
-    assert set(props) == {"product_id", "name", "brand", "store"}
+    assert set(props) == {"product_id", "name", "brand", "category", "store"}
 
 
 # ---------------------------------------------------------------------------

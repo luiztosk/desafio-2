@@ -106,9 +106,14 @@ def _invalid_optional_field(field: str, value: Any) -> dict[str, Any] | None:
 
 
 def _search_validation_error(
-    name: Any, brand: Any, store: Any
+    name: Any, brand: Any, store: Any, category: Any = None
 ) -> dict[str, Any] | None:
-    for field, value in (("name", name), ("brand", brand), ("store", store)):
+    for field, value in (
+        ("name", name),
+        ("brand", brand),
+        ("category", category),
+        ("store", store),
+    ):
         error = _invalid_optional_field(field, value)
         if error is not None:
             return error
@@ -193,6 +198,7 @@ def _map_search_product(item: dict[str, Any]) -> dict[str, Any]:
         "product_id": item.get("product_id"),
         "name": item.get("name"),
         "brand": item.get("brand"),
+        "category": item.get("category"),
         "stores": stores,
     }
 
@@ -276,7 +282,10 @@ class PaidTools:
         return response.json_body or {}
 
     def search_products(
-        self, name: str | None = None, brand: str | None = None
+        self,
+        name: str | None = None,
+        brand: str | None = None,
+        category: str | None = None,
     ) -> dict[str, Any]:
         """Free fuzzy catalog search read for presentation (internal read).
 
@@ -292,9 +301,16 @@ class PaidTools:
             params["name"] = name
         if brand is not None:
             params["brand"] = brand
+        if category is not None:
+            params["category"] = category
         transport = getattr(self.executor, "transport", None)
         if transport is None:
-            return {"error": "catalog_unavailable", "name": name, "brand": brand}
+            return {
+                "error": "catalog_unavailable",
+                "name": name,
+                "brand": brand,
+                "category": category,
+            }
         try:
             response = transport.request(
                 "GET", "/catalog/products/search", params, None, None
@@ -305,12 +321,14 @@ class PaidTools:
                 "tool": "product_catalog",
                 "name": name,
                 "brand": brand,
+                "category": category,
             }
         if response.status_code != 200:
             return {
                 "error": f"unexpected_status_{response.status_code}",
                 "name": name,
                 "brand": brand,
+                "category": category,
                 "status": response.status_code,
             }
         return response.json_body or {}
@@ -335,12 +353,18 @@ class PaidTools:
         return _filter_prices_by_store(result, product_id, store)
 
     def _product_catalog_search(
-        self, name: str | None, brand: str | None, store: str | None
+        self,
+        name: str | None,
+        brand: str | None,
+        store: str | None,
+        category: str | None = None,
     ) -> dict[str, Any]:
-        validation_error = _search_validation_error(name, brand, store)
+        validation_error = _search_validation_error(name, brand, store, category)
         if validation_error is not None:
             return validation_error
-        return _map_search_result(self.search_products(name=name, brand=brand))
+        return _map_search_result(
+            self.search_products(name=name, brand=brand, category=category)
+        )
 
     def model_tools(self) -> dict[str, Any]:
         """Return strands-decorated model-facing wrappers for the paid trio.
@@ -410,7 +434,20 @@ class PaidTools:
             given store and destination postal code. The shipping cost is
             that store's quote for the cart.
             """
-            return paid.shipping_quotes(
+            invocation = getattr(tool_context, "invocation_state", None) or {}
+            if isinstance(invocation, dict) and invocation.get("shipping_method") == "pickup":
+                return {
+                    "blocked": "pickup_selected",
+                    "tool": "shipping_quotes",
+                    "reason": "shipping_method_pickup",
+                    "required": 0.0,
+                    "remaining": None,
+                    "remaining_usdc": None,
+                    "price_usdc": 0.0,
+                    "shipping_reserve_usdc": 0.0,
+                    "guidance": "shipping_method is pickup: freight is R$ 0; do not call shipping_quotes; commit with shipping 0.",
+                }
+            result = paid.shipping_quotes(
                 tool_context.invocation_state["task_id"],
                 tool_context.tool_use["toolUseId"],
                 ShippingQuoteInput(
@@ -419,16 +456,30 @@ class PaidTools:
                     cart=list(cart) if cart is not None else [],
                 ),
             )
+            if isinstance(result, dict) and result.get("status") == 422:
+                body = result.get("body") or {}
+                detail = body.get("detail") if isinstance(body, dict) else None
+                return {
+                    **result,
+                    "message": str(
+                        detail
+                        or "CEP inválido: informe 8 dígitos (ex.: 01310-000)"
+                    ),
+                }
+            return result
 
         @tool(context=True)
-        def product_catalog(tool_context: Any, product_id: str | None = None, name: str | None = None, brand: str | None = None, store: str | None = None) -> dict[str, Any]:
+        def product_catalog(tool_context: Any, product_id: str | None = None, name: str | None = None, brand: str | None = None, category: str | None = None, store: str | None = None) -> dict[str, Any]:
             """Call when the user asks product/price-detail questions or wants to find a
             product by name or brand.
 
             With product_id, returns free per-store catalog prices; pass store to get
             only that store's price. Without product_id, pass name and/or brand to
             search: returns a bounded match list (product_id, name, brand, stores),
-            then call again with the matching product_id for prices. If the result
+            then call again with the matching product_id for prices. Triangulate
+            in a single search call: pass category and brand together (for
+            example category="phones" with brand="Samsung") to narrow by
+            category plus brand. If the result
             reports not_found or an error, relay that honestly to the user and never
             invent prices.
             """
@@ -436,8 +487,8 @@ class PaidTools:
                 result = paid._product_catalog_detail(product_id, store)
                 _maybe_lock_draft(tool_context, result, product_id, store)
                 return result
-            if name is not None or brand is not None:
-                return paid._product_catalog_search(name, brand, store)
+            if name is not None or brand is not None or category is not None:
+                return paid._product_catalog_search(name, brand, store, category=category)
             return {"error": "validation_error", "field": "product_id"}
 
         return {
