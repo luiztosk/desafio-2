@@ -396,6 +396,22 @@ legend {
   font-size: 0.875rem;
 }
 
+.conversation-session {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.conversation-session-id {
+  font-family: var(--font-mono);
+  font-size: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
 .chat-main {
   flex: 1;
   min-width: 0;
