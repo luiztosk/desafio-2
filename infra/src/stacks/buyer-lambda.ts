@@ -347,6 +347,14 @@ export class BuyerLambdaStack extends Stack {
       integration,
       authorizer: this.authorizer,
     });
+    // Tool catalog (PR #170): same JWT authorizer; enabled flags derive
+    // from the caller's disabled_tools in the buyer app.
+    new apigwv2.HttpRoute(this, 'ToolsRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with('/tools', apigwv2.HttpMethod.GET),
+      integration,
+      authorizer: this.authorizer,
+    });
 
     this.apiUrl = this.httpApi.apiEndpoint;
 

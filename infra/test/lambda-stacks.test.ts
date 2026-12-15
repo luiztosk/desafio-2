@@ -690,7 +690,7 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
 describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
   const template = templates.buyerLambda;
 
-  it('has exactly 2 functions, 1 API, 10 routes, 1 authorizer, 1 integration', () => {
+  it('has exactly 2 functions, 1 API, 11 routes, 1 authorizer, 1 integration', () => {
     assert.equal(countOfType(template, 'AWS::Lambda::Function'), 2);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
@@ -706,6 +706,7 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
       'GET /sessions',
       'GET /sessions/{session_id}',
       'GET /settings',
+      'GET /tools',
       'GET /traces',
       'POST /admin/invites',
       'POST /chat',

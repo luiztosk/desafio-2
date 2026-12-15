@@ -274,14 +274,14 @@ describe('buyer-api stack (D6.3)', () => {
     );
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
-    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 10);
+    assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Route'), 11);
     // Sole integration: a duplicate ALB integration (even to the same
     // listener, e.g. without the explicit VpcLink) for a new route must
     // not survive the every-route listener loop below.
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Integration'), 1);
   });
 
-  it('exposes exactly GET /admin/traces, GET /chat/tasks/{task_id}, GET /sessions, GET /sessions/{session_id}, GET /settings, GET /traces, POST /admin/invites, POST /chat, POST /chat/tasks and PUT /settings (Plan 63 S2 + Plan 69 §D-H)', () => {
+  it('exposes exactly GET /admin/traces, GET /chat/tasks/{task_id}, GET /sessions, GET /sessions/{session_id}, GET /settings, GET /tools, GET /traces, POST /admin/invites, POST /chat, POST /chat/tasks and PUT /settings (Plan 63 S2 + Plan 69 §D-H + PR #170 GET /tools)', () => {
     const routeKeys = resourcesOfType(template, 'AWS::ApiGatewayV2::Route')
       .map(([, r]) => r.Properties?.RouteKey)
       .sort();
@@ -291,6 +291,7 @@ describe('buyer-api stack (D6.3)', () => {
       'GET /sessions',
       'GET /sessions/{session_id}',
       'GET /settings',
+      'GET /tools',
       'GET /traces',
       'POST /admin/invites',
       'POST /chat',
