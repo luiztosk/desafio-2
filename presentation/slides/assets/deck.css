@@ -163,11 +163,14 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* solution diagram (solution-flow PNG) + caption + legend chips.
-   Solid .g-chip marks the traces legend as shipped (split view, Plan 80). */
+/* solution diagram (solution-flow PNG) + swatch legend + footnote. */
 .solucao-diagram { width: 80%; margin: 8px auto 16px; }
 .solucao-diagram img { width: 100%; height: auto; display: block; }
-.diagram-caption { font-size: 25px; line-height: 1.4; color: var(--text-2); max-width: 65ch; }
+.legend-swatches { font-size: 19px; color: var(--text-2); margin-top: 18px; }
+.sw-item { margin-right: 28px; white-space: nowrap; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 8px; vertical-align: -2px; }
+.swatch-green { background: #2ea043; }
+.swatch-amber { background: #e8b64c; }
 .legend-chips { margin-top: 12px; }
 /* shared pill-chip surface (.g-chip = solid live/pipeline stage) */
 .g-chip {
@@ -180,10 +183,6 @@ kbd {
 .gauntlet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 32px; }
 .g-step { display: inline-flex; align-items: center; gap: 8px; }
 .g-chip.accent { border-color: var(--proof); color: var(--text); }
-/* solution-flow legend: amber = paid tools, violet = logic/decider (diagram axis,
-   distinct from the traces traffic-light chip, which stays plain .g-chip) */
-.chip-paid { border-color: #e8b64c; color: #f5d78a; }
-.chip-logic { border-color: #9a86d8; color: #d9d2f5; }
 .g-arrow { color: var(--muted); font-size: 20px; }
 
 /* gauntlet station (Como): horizontal pill graph + badges + feedback strip */
