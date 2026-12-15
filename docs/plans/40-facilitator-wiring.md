@@ -438,8 +438,8 @@ separately (B2). Smoke script is **outside mutation scope** (Plan 35
 
 ## 7. Runbook (human-run only; agents never execute live steps)
 
-1. Dry-run quote: `uv run python scripts/smoke_live_x402.py --dry-run`
-   (with `BUYER_PRIVATE_KEY` **unset** locally) — quote verbatim.
+1. Dry-run quote: `UV_NO_ENV_FILE=1 uv run python scripts/smoke_live_x402.py --dry-run`
+   (suppress-only; with `BUYER_PRIVATE_KEY` **unset** locally) — quote verbatim.
 2. Seller deploy env (public values §3.5): `SELLER_ADDRESS=
    0x965ce7380ef465177dBf3A0907C39f02Ff1A5e43`,
    `FACILITATOR_URL=https://x402.org/facilitator`; confirm
@@ -450,7 +450,7 @@ separately (B2). Smoke script is **outside mutation scope** (Plan 35
    needed for EIP-3009 settle (facilitator pays gas; Plan 38 §5.1).
    Set `BUYER_PRIVATE_KEY` (name only here), `SELLER_BASE_URL`,
    `RPC_URL=https://sepolia.base.org` in the **local** env.
-4. `uv run python scripts/smoke_live_x402.py --live` — expected exit 0
+4. `dotenvx run -- uv run --no-env-file python scripts/smoke_live_x402.py --live` — expected exit 0
    + `PAYMENT-RESPONSE` + Basescan tx (0.01, buyer→seller). Any abort
    quotes the facilitator `invalidReason` via seller logs; fail-closed
    402 is correct behaviour, not a pass. Replay check: re-send the same

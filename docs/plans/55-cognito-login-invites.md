@@ -268,8 +268,9 @@ same shape for desafio-2 (`bootstrap_cognito.py` deferred there).
 Script behavior (slice A deliverable, alongside backend tests):
 
 ```
-python scripts/bootstrap_admin.py [--dry-run] [--user-pool-id ID]
+dotenvx run -- uv run --no-env-file python scripts/bootstrap_admin.py --dry-run [--user-pool-id ID]
 # env: FIRST_ADMIN_EMAIL (required), COGNITO_USER_POOL_ID (or --user-pool-id), AWS_REGION
+# shell-export alternative: export the names in the operator shell instead of dotenvx
 ```
 
 1. Resolve pool id: `--user-pool-id` → `COGNITO_USER_POOL_ID` env →
@@ -305,7 +306,7 @@ python scripts/bootstrap_admin.py [--dry-run] [--user-pool-id ID]
 Pool-reset rerun procedure (operator runbook, recorded here so the
 reset story of §D1 is executable): redeploy `CognitoStack` (new
 pool id in outputs) → export new `COGNITO_USER_POOL_ID` → run
-`scripts/bootstrap_admin.py --dry-run` → run for real → root
+`dotenvx run -- uv run --no-env-file python scripts/bootstrap_admin.py --dry-run` → run for real → root
 receives a fresh invite email → signs in, sets password (§D6) →
 re-invites everyone else via the WebUI (§D5). Each step is
 operator-run; gates never call live Cognito (§5).

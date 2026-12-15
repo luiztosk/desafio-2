@@ -439,3 +439,262 @@ risks: public flip without audit/hook (§7); uv double-load + keyring unknowns (
 ```
 
 *Loops: 0. Pending: human decision (sequencing per §7).*
+
+## 10. Pilot spec (frozen for coder) — 2026-12-15
+
+> **Status: FROZEN FOR CODER (draft spec, §10 only; research body §0–§9
+> untouched).** Slice `slice/dotenvx-pilot`, base `main` @ `ffebd48`.
+> Human-gate evidence: coordinator-relayed override 2026-12-15 waives
+> the §7 T1 deferral ("run the T1 pilot now"); the gitleaks part of §7
+> already landed (Plan 44: `.githooks/pre-push` + `.gitleaks.toml`).
+> Final human sign-off = PR review by the coordinator; merge forbidden
+> to this slice. Secret rule: names only, never values — the root
+> `.env` (11-name inventory relayed by the principal) is never opened,
+> encrypted, printed, or committed in this slice.
+
+### 10.1 Shape (Decision 1): A-target, pilot-only implementation
+
+| Option | Plain `uv run` effect | Drift / upstream | Verdict |
+|---|---|---|---|
+| A — native encrypted `.env` tracked (`dotenvx encrypt` in place, ciphertext + public key in file) | Injects **ciphertext** unless wrapped (`dotenvx run --`) **and** uv suppressed (`--no-env-file` / `UV_NO_ENV_FILE=1`) | Single file, no dual-file drift; current upstream flow (§2) | **FROZEN target shape** |
+| B — legacy `.env.vault` committed + plaintext `.env` ignored | Plaintext `.env` still loads (works by accident) | Dual-file drift; `DOTENV_KEY` custody; upstream retired 2024-06 (§2) | **Rejected** (deviation from coordinator phrasing, below) |
+| C — no pilot | — | — | Rejected: A is workable dummy-proven (below) |
+
+This slice lands **A proven on a dummy file in scratch only**. No
+`.env.vault` is created; no encrypted `.env` is committed; the real
+worktree `.env` stays plaintext, gitignored, and untouched.
+
+### 10.2 Custody & real encryption (Decision 2): option (ii) — NO real encryption
+
+Plan 43 §6 step 1 requires a **human** custody+backup decision *before*
+encrypting real values (key loss = secret loss). An agent cannot
+transfer a generated `DOTENV_PRIVATE_KEY` into the human's password
+manager, and the key must never appear in repo/chat/PR/log/diff.
+Therefore: **(i) is rejected for this slice; (ii) is frozen.**
+
+- Coder encrypts **dummy values only**, in scratch
+  (`/tmp/kilo/dotenvx-pilot.*`), with `--custody env-keys`; the dummy
+  `.env.keys` lives and dies in scratch, never at repo root.
+- **Human step H (operator-only, pending-human, not coder work):**
+  (1) human backs up the private key (password manager /
+  passphrase-protected keys file) *before* any real encryption;
+  (2) `dotenvx encrypt --custody env-keys` on the real `.env` in the
+  main checkout; (3) **atomically** drop the `.env` ignore + commit
+  ciphertext only (see §10.7 sequencing); (4) rotate underlying
+  secrets if any plaintext ever leaked (§4); (5) gitleaks re-verified
+  (§10.5). Key *location* after H is human-known custody only; this
+  spec records names/shape, never key values.
+- **Binary difference:** acceptance item "real `.env` encrypted &
+  tracked" = **PENDING HUMAN**, never PASS in this slice. Pilot PR is
+  mergeable *as a pilot*; adoption is incomplete; the public flip
+  stays blocked until H completes + gitleaks is clean.
+
+### 10.3 Pin & placement (Decision 3): exact global npm pin, outside repo
+
+- Frozen: `npm install -g @dotenvx/dotenvx@2.38.2` (exact; never
+  `@latest`; no 3.0.0-rc), Plan 43 §6 step 0 resolved to the npm route
+  (the 2.38.2 artefact fetched in §2/§9; GitHub-binary/Sigstore route
+  was tied to 3.0-rc archives). Preflight everywhere:
+  `dotenvx --version` must print `2.38.2`.
+- **STOP/report (no pilot PASS):** if `2.38.2` is unavailable/renamed
+  in the registry at pilot time, or `--version` ≠ `2.38.2` — coder
+  stops and reports to the coordinator; never silently upgrades.
+- Root `package.json`/lockfiles **untouched** (deviation from
+  coordinator phrasing): no tracked root lockfile exists
+  (`.gitignore:34` ignores `package-lock.json`), existing devDeps are
+  loose `^`, so an exact devDep pin would have no lock backing and
+  would churn both workspaces. Reproducibility = exact version string
+  in README + this §10 outcome + fail-closed preflight. `npx`-pinned
+  invocations rejected (network-per-run, unreadable runbooks).
+
+### 10.4 Wrapping inventory (Decision 4): exact commands
+
+Frozen wrapped form (team/encrypted mode):
+`dotenvx run -- uv run --no-env-file <cmd…>` (dotenvx default:
+inherited env wins over file — inline vars still win; no `--overload`).
+
+| Surface | Disposition |
+|---|---|
+| README seller (`seller_api.main:app:4021` + runtime variant), buyer production composition (inline dummy vars preserved), buyer local shim | **WRAP**: team-mode variants added beside the existing plain commands; plain kept + labelled grader / secret-unset host smoke (unchanged semantics — wrapped form on a real file would populate `CDP_*`/`BUYER_PRIVATE_KEY`/`FACILITATOR_URL`, breaking the secret-unset smoke definition) |
+| README §0 `cp .env.example .env` | **STAY PLAIN** (grader flow); two modes documented side by side (§6 step 3) |
+| README ad-hoc `pytest`/`benchmarks.run` examples | **SUPPRESS**: `UV_NO_ENV_FILE=1 uv run …`, no wrap (secret-free by design; `benchmarks/run.py` reads no env) |
+| `scripts/smoke_live_x402.py` (Plan 40 §7) | `--live` (step 4): **WRAP**. `--dry-run` (step 1): **SUPPRESS-ONLY** `UV_NO_ENV_FILE=1 uv run …` with secret names unset — wrapping would inject `BUYER_PRIVATE_KEY` and trip the script's dry-run refusal |
+| `scripts/bootstrap_admin.py` (Plan 55 §D4) | **WRAP** documented dry-run form (`dotenvx run -- uv run --no-env-file python scripts/bootstrap_admin.py --dry-run`); class-(a) `os.environ` reader + shell-export alternative noted; human-run only, never executed live by coder |
+| Gates `test/lint/complexity/deps/mutation.sh` | **SUPPRESS, no wrap**: add `export UV_NO_ENV_FILE=1` + Plan-43-§10 comment to each (covers test's 3 and mutation's 2 `uv run` lines); `check.sh` untouched (aggregator inherits child env); `duplication.sh` **untouched** (npx/jscpd, no uv) |
+| Tests reading real env (e.g. `SELLER_ADDRESS` fallback) | No code change; protected by gate suppression + ad-hoc suppression docs (§1.2 class a) |
+| Web (`npm run dev --prefix apps/web`) | **STAY PLAIN, untouched**: Vite loads `apps/web/.env*` in its own scope; root `.env` not consumed; `VITE_*` public-by-design |
+| Compose (`infra/local/`) | **STAY, untouched**: class (c) hardcoded dummy envs, no `env_file`/interpolation; deliberately secret-free (§3) |
+| CDK + seed script (`infra/**`) | **STAY, untouched**: class (d) Secrets Manager already correct; seed reads table names only |
+
+### 10.5 Gitleaks (Decision 5): default NO config change
+
+Expectation: unchanged `.gitleaks.toml` (defaults + Plan 44's two
+anchored entries) passes; committed ciphertext is not expected to
+trip it. Coder verifies at pinned gitleaks 8.30.1 (exact subcommand
+confirmed via `--help`, recorded): (a) full-history scan of the slice
+branch, `gitleaks git -c .gitleaks.toml --redact=100 --log-opts="--all" .`
+(form as verified); (b) scan of the scratch dummy-encrypted file.
+Rule: if (b) trips **only** on ciphertext shape, coder does **not**
+edit `.gitleaks.toml` in this slice — records a blocker for step H,
+where any allowlist needs human approval, anchored literal patterns
+only (Plan 44 precedent; e.g. anchored `^DOTENV-CIPHERTEXT-` start if
+proven), never paths/broad regex. Missing binary already fails
+closed via the pre-push hook.
+
+### 10.6 Binary acceptance checklist (Decision 6)
+
+Coder records name/shape/exit-code evidence only (never values, never
+`dotenvx get` output) in a §10.8 outcome append. PASS requires P0–P8:
+
+- **P0 Pin:** installed `--version` == `2.38.2`, else STOP (§10.3).
+- **P1 Dummy encrypt (scratch):** `--custody env-keys` on a dummy
+  `.env` (fictitious names incl. a sensitive-shaped dummy); per-name
+  ciphertext-shape booleans all true; dummy `.env.keys` exists in
+  scratch only; repo-root `.env`/`.env.keys` untouched.
+- **P2 uv precedence matrix (scratch, booleans only):**
+  `dotenvx run -- uv run --no-env-file python -c …` injects dummy =
+  true; same **without** `--no-env-file` result recorded (poisoned or
+  not — proves necessity either way); `UV_NO_ENV_FILE=1 uv run …`
+  alone → dummy name absent = true.
+- **P3 Keyring reachability:** `secret-tool` presence recorded in
+  **both** agent bash and fish shells (present/absent either way =
+  PASS if recorded; baseline at research: absent). Env-keys on
+  2.38.x proceeds regardless; 3.0 keyring decided later, not here.
+- **P4 Worktree glob:** Agent Manager `.env.*` behaviour for
+  `.env.keys` recorded as COPIED / NOT-COPIED (empirical, sentinel
+  dummy name only) **or** UNPROVEN-ASSUME-COPIED (`.kilo/README.md`
+  `.env.*` pattern evidence + conservative assumption adopted).
+  Silence = FAIL.
+- **P5 Gates:** full `scripts/gates/check.sh` exit 0 in the slice
+  worktree with suppression edits; plus, in a scratch git worktree
+  with the dummy encrypted `.env` present at its root, the
+  env-reading test file (`tests/test_seller_hardening.py`) under
+  `UV_NO_ENV_FILE=1 uv run pytest …` exit 0 (ciphertext-poisoning
+  proof; real `.env` never moved to achieve this).
+- **P6 Documented flows, dummy only:** wrapped forms against the
+  scratch dummy file (`dotenvx run -f <scratch> -- …`): seller
+  `GET /offers` → 200; buyer production `POST /chat` unauthenticated
+  → 401; shim `Bearer local-token` chat → 200. HTTP codes only.
+  Web/compose/CDK execution **not required** (untouched; diff proof).
+- **P7 Gitleaks:** §10.5 (a)+(b) exit 0 with `.gitleaks.toml`
+  unchanged, **or** ciphertext-only trip recorded as H-blocker.
+- **P8 Diff hygiene:** `git diff ffebd48` touches only §10.7 paths;
+  no secret values (shape-checked: sentinel-pattern grep over diff =
+  empty); `git check-ignore` proves `.env` and `.env.keys*` both
+  ignored; `docs/README.md` and `infra/` diffs empty (CDK zero-delta
+  by empty `git diff ffebd48 -- infra/`; optional `cdk synth` exit
+  recorded if run, never deploy); `dotenvx protect` noted as an
+  operator-machine step with its removal path recorded by name (§8.6),
+  **not** installed/executed by the coder (global git-config change).
+- **PENDING HUMAN (not PASS):** real encryption = step H (§10.2).
+
+### 10.7 Touch lists (Decision 7) + deviations
+
+**Coder touches (exact paths, minimal hunks only):**
+`.gitignore` (add `.env.keys*` adjacent to `.env` line; **keep
+`.env` and `.env.cdk` ignored** — dropping `.env` is step H, atomic
+with committing ciphertext; never drop it here) · `README.md`
+(host-native team/grader modes, pin preflight, operator wrapped
+forms, ad-hoc suppression) · `.env.example` (add
+`E2E_TEST_USERNAME=` + `E2E_TEST_PASSWORD=` empty/name-only lines —
+present in the real inventory, absent from the example; all values
+stay fictitious/empty) · `docs/plans/40-facilitator-wiring.md` (§7
+steps 1+4 only) · `docs/plans/55-cognito-login-invites.md` (§D4
+invocation snippet only) · `scripts/gates/{test,lint,complexity,deps,mutation}.sh`
+(`UV_NO_ENV_FILE=1` export + comment) ·
+`docs/plans/43-dotenvx-research.md` (§10.8 outcome append only).
+
+**Do-not-touch:** `docs/README.md` (concurrent doc-sweep slice owns
+it — path-disjointness) · `features/**` · `infra/**` (templates,
+runtime entrypoints, compose) · `apps/**`, `packages/**`, `tests/**`,
+`benchmarks/**` (no code changes) · root `package.json` + all
+lockfiles · `.gitleaks.toml`, `.githooks/**` · real `.env` /
+`.env.keys` values · `AGENTS.md`, ADRs, Kilo config, challenge file.
+
+**Deviations flagged:** (1) Coordinator ".env.vault committed"
+rejected → shape A per §10.1 (upstream-retired legacy). (2)
+Coordinator "root package.json/lock pin" rejected → global pin per
+§10.3 (no tracked root lock). (3) Coordinator omission of §6 steps
+3/4 **reinstated**: wrapping inventory (§10.4) + gate suppression
+(P5) are in-scope. (4) Plan 43 §7 T1 deferral waived by relayed
+human override 2026-12-15; gitleaks already landed (Plan 44).
+(5) §6 step 2 gitignore-drop deferred to step H (§10.2/§10.7) —
+timing deviation, safety rationale recorded. (6) §6 step 0 route
+left open → resolved npm-global (§10.3). (7) §6 step 7 `dotenvx
+protect` deferred to operator machine at H, not coder-executed.
+
+### 10.8 Pilot exit criteria, rollback, must-not-claim
+
+**Exit:** P0–P8 PASS (P7 alternative = recorded H-blocker) + full
+gates green + PENDING-HUMAN item stated; then PR (coordinator review
+= human sign-off; no merge by this slice). **Rollback (pilot):**
+revert README/Plan 40/Plan 55 wrapped forms, remove the five
+`UV_NO_ENV_FILE=1` exports and the `.gitignore` `.env.keys*` line,
+delete scratch dir — no repo ciphertext exists to revert (H-stage
+rollback per §6: decrypt, restore ignores, unwrap, unset protect).
+
+**What this PR must not claim:** that real secrets are encrypted; that
+the repo is safe to flip public; that custody/backup is done; that
+`cdk synth` was required/run if it was not; that keyring works on
+this machine unless P3 proved it. The only permitted claim is:
+**"dummy-proven pilot; real `.env` encryption pending human step."**
+
+#### 10.8.1 Pilot outcome append (2026-12-15)
+
+Recorded evidence (names/shapes/exit codes only; dummy values only):
+
+| Probe | Outcome |
+|---|---|
+| P0 | PASS-deviation: global install EACCES → `npm install -g --prefix ~/.local @dotenvx/dotenvx@2.38.2`; --version=2.38.2. |
+| P1 | PASS-deviation: `--custody` flag absent in 2.38.2 (unknown option, exit 1); plain encrypt exit 0 via .env.keys default; shape prefix `encrypted:` (not DOTENV-CIPHERTEXT-); .env.keys landed at cwd once, moved to scratch unread, root verified absent; dummy values only. |
+| P2 | PASS: (a) wrapped+--no-env-file present=true ciphertext=false; (b) without flag ALSO true/false (necessity unproven in this setup); (c) UV_NO_ENV_FILE=1 alone dummy-absent=true. |
+| P3 | PASS-recorded: secret-tool absent bash+fish. |
+| P4 | UNPROVEN-ASSUME-COPIED (.kilo/README.md:459-461 .env.* glob). |
+| P6 | seller 200 PASS; buyer-prod 401 PASS with deviations (dummy inline SELLER_ADDRESS zero-address needed; mangum==0.22.0 only in Dockerfile → ephemeral `uv run --with mangum==0.22.0 python -m uvicorn` used); shim 401 FAIL-pre-existing (Plan55 token_use pin auth.py:69-74 vs shim local_verify_fn infra/local/buyer_app.py:19; principal unwrapped control also 401 {"detail":"Invalid token"} — not wrapper-caused; fix out of scope infra/** do-not-touch). |
+| P5/P7 | PRINCIPAL-RUN PENDING — gauntlet_main runs ./scripts/gates/check.sh + gitleaks full-history after coder handoff; NOT claimed here. |
+
+Deviations: npm prefix (`--prefix ~/.local` after global EACCES);
+`/tmp/kilo` denied → in-worktree scratch deleted at P8; `--custody` absent
+in 2.38.2; `encrypted:` shape (not DOTENV-CIPHERTEXT-); `.env.keys` landed
+at cwd once, moved to scratch unread, root verified absent; uv-flag
+necessity unproven in this setup; mangum==0.22.0 only in Dockerfile
+(ephemeral `uv run --with mangum==0.22.0 python -m uvicorn` used); shim
+pre-existing 401 (not wrapper-caused).
+
+**PENDING HUMAN:** step H — real `.env` encryption by the operator; not
+done in this pilot. **Must not claim:** that real secrets are encrypted,
+that the repo is safe to flip public, or that custody/backup is done. The
+only permitted claim is: **"dummy-proven pilot; real `.env` encryption
+pending human step."**
+
+#### 10.8.2 Principal-run P5/P7 evidence (2026-12-15)
+
+Run by `gauntlet_main` on the final tree (after cleaner/architect/hardender):
+
+- **P5 full gates:** `./scripts/gates/check.sh` exit 0 — summary verbatim:
+  `PASS test / PASS lint / PASS complexity / PASS deps / PASS duplication /
+  PASS mutation`; mutation detail `survived=0 unchecked=0`.
+- **P5 poisoning leg** (scratch worktree @ `ffebd48`, dummy encrypted `.env`
+  at root, scratch removed after): explicit `uv run --env-file .env` loads
+  ciphertext (`present=true ciphertext=true` — poisoning pathway real);
+  under `UV_NO_ENV_FILE=1`: `SELLER_ADDRESS` absent, module-level seller
+  `/offers` → 200 with `seller_is_zero_address=true`,
+  `seller_is_ciphertext=false`; `pytest tests/test_seller_hardening.py::
+  test_module_level_app_offers_seller test_create_app_seller_resolution_
+  env_explicit_default` → `2 passed`, exit 0. Note: uv auto-load control in
+  the nested scratch worktree did not load the file (`present=false`
+  without suppression) — recorded honestly; explicit/suppressed forms are
+  the proven legs.
+- **P7 gitleaks:** full-history
+  `gitleaks git -c .gitleaks.toml --redact=100 --log-opts="--all" .` →
+  `no leaks found`, exit 0 (160 commits). Dummy scan: encrypted `.env`
+  clean; only the dummy `.env.keys` trips `generic-api-key` (correct —
+  private-key files must flag; that file is gitignored and never committed).
+  `.gitleaks.toml` unchanged.
+- **P8 (principal re-check):** diff = the 11 §10.7 paths only;
+  `git diff ffebd48 -- infra/ docs/README.md` empty; no root `.env.keys`;
+  scratch dirs removed.
+
+Downstream verdicts before this run: cleaner PASS (1-line README wording
+fix; jscpd 0 clones on touched scope), architect PASS (`lint-imports` exit
+0, 4 contracts kept), hardender PASS no-mutable-surface (zero `.py` hunks).
