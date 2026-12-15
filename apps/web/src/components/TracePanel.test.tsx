@@ -788,9 +788,9 @@ describe("TracePanel split CSS pins (Plan 80 FE-2)", () => {
     expect(
       stylesCss.indexOf(".app-shell:has(> .app-main--split)"),
     ).toBeLessThan(media767Start);
-    expect(
-      ruleBlock(".app-shell:has(> .app-main--split)"),
-    ).toContain("padding-inline: calc(var(--space-md) * 0.25)");
+    const splitShell = ruleBlock(".app-shell:has(> .app-main--split)");
+    expect(splitShell).toContain("max-width: none");
+    expect(splitShell).toContain("padding-inline: calc(var(--space-md) * 0.25)");
   });
 
   it("pins the split-open shell margin recovery inside the 900px block", () => {
@@ -806,6 +806,7 @@ describe("TracePanel split CSS pins (Plan 80 FE-2)", () => {
   it("pins closed-split shell margins unchanged and the :has() scope count", () => {
     const baseShell = ruleBlock(".app-shell");
     expect(baseShell).toContain("max-width: 1440px");
+    expect(baseShell).not.toContain("max-width: none");
     expect(baseShell).toContain("padding: var(--space-md)");
     const mediaStart = stylesCss.indexOf("@media (max-width: 900px)");
     expect(mediaStart).toBeGreaterThan(-1);

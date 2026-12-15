@@ -845,8 +845,11 @@ legend {
    padding-inline (var(--space-md), .app-shell above) is the page side
    margin; .app-main--split cannot reach its ancestor shell, so :has()
    scopes the reduction to the open split only — closed shell unchanged.
-   25% of the base token per side. */
+   25% of the base token per side. Also lifts the 1440px cap in split-open
+   (max-width: none) so ultrawide viewports use the full width; below
+   1440px the cap is inert because the shell is already viewport-bound. */
 .app-shell:has(> .app-main--split) {
+  max-width: none;
   padding-inline: calc(var(--space-md) * 0.25);
 }
 
