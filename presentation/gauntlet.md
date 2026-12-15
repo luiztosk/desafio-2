@@ -26,8 +26,10 @@ and on `push` to `main`; its header states mutation/complexity/
 duplication are deliberately excluded (slow; the local aggregate
 remains the truth); no credentials, no deploy step;
 `presentation/assets/` holds `README.md`, the pajama still +
-`uncle-bob-pajamas-source.md`, the green-blue diagram assets
-(`green-blue-simplified.mmd`/`.png`), and `checks-2026-12-14/` +
+`uncle-bob-pajamas-source.md`, the turn-cycle diagram assets
+(`turn-cycle.mmd`/`.png`: green = free resolve, amber = paid compare,
+violet = logic/fork, inside one neutral dashed "one turn" box), and
+`checks-2026-12-14/` +
 `checks-2026-12-15/` (slide-check screenshots). Catalog remains v1
 (fone-xyz, 104 products / 10 coupons) — catalog v2 is paused/not landed;
 traces split view + widget-as-header are now live (Plan 80, PRs #138/#139/#142),
@@ -141,12 +143,13 @@ Timing frame from `presentation/script.md`: **6:00 presentation + 1:00
 questions**; Solution station **1:20–3:20 (2 min)**; Resultado
 **3:20–6:20 (3 min) = 90s live demo + 90s KPI numbers — these must not be
 displaced**. Funding rule: the Solution gauntlet beat (~40s) is paid for by
-tightening the generic Solution expansion (compress nodes 1–4 walkthrough,
+tightening the generic Solution expansion (compress the turn-cycle
+walkthrough (green resolve → violet fork → amber compare),
 drop one price-list repetition), so the section still ends at 3:20 and the
 total stays 6:00. The Q&A beat lives in the questions minute / appendix and
 costs the main clock nothing.
 
-### Beat A — Solution section, ~40s (insert at ~2:40, inside Solution 1:20–3:20, right after the x402 node-3/4 walkthrough and before the PRIMEIRA30 concrete example; tighten the preceding generic expansion to fund it)
+### Beat A — Solution section, ~40s (insert at ~2:40, inside Solution 1:20–3:20, right after the turn-cycle diagram walkthrough and before the PRIMEIRA30 concrete example; tighten the preceding generic expansion to fund it)
 
 - [~10s] Display the gauntlet diagram (§2 ASCII/mermaid) or the pajama still (§4) as the visual.
 - Spoken (pt-BR): "E quem garante que o código escrito por agentes presta? Não sou eu lendo linha a linha."
@@ -155,7 +158,7 @@ costs the main clock nothing.
   *(Gloss: "Before coding, a human freezes the acceptance criteria; afterwards each judge is a different agent: duplication and CRAP, dependencies, mutation — and final QA only sees the diff, raw gate output and the frozen criteria. At most two loop-backs per cause; then it escalates to the human.")*
 - Spoken (pt-BR): "O coder não roda os próprios juízes — testes, não reviews. E quem assina no fim sou eu."
   *(Gloss: "The coder doesn't run its own judges — tests, not reviews. And who signs at the end is me.")*
-- [Cue] Cut the generic price-list repetition in node 3 (~10s) and one transition phrase (~30s total saved elsewhere in Solution) so Solution still closes at 3:20; anchor phrase "fail-closed" and the PRIMEIRA30 example stay untouched.
+- [Cue] Cut the generic price-list repetition in the paid-compare step (~10s) and one transition phrase (~30s total saved elsewhere in Solution) so Solution still closes at 3:20; anchor phrase "fail-closed" and the PRIMEIRA30 example stay untouched.
 
 ### Beat B — Q&A appendix, ~30–40s (insert in the 1:00 questions minute, triggered by "how do you trust agent-written code?"; does not displace demo/KPI)
 

@@ -162,23 +162,27 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* solution diagram (green/blue simplified PNG) + caption + live legend.
+/* solution diagram (turn-cycle PNG) + caption + legend chips.
    Solid .g-chip marks the traces legend as shipped (split view, Plan 80). */
 .solucao-diagram { width: 80%; margin: 8px auto 16px; }
 .solucao-diagram img { width: 100%; height: auto; display: block; }
 .diagram-caption { font-size: 25px; line-height: 1.4; color: var(--text-2); max-width: 65ch; }
 .legend-chips { margin-top: 12px; }
 /* shared pill-chip surface (.g-chip = solid live/pipeline stage) */
-.g-chip { background: var(--card); border-radius: 999px; padding: 8px 16px; }
+.g-chip {
+  background: var(--card); border-radius: 999px; padding: 8px 16px;
+  border: 1px solid var(--line);
+  font-size: 20px; line-height: 1.3; color: var(--text-2);
+}
 
 /* gauntlet stage strip (pipeline chips, deck-native) */
 .gauntlet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 32px; }
 .g-step { display: inline-flex; align-items: center; gap: 8px; }
-.g-chip {
-  border: 1px solid var(--line);
-  font-size: 20px; line-height: 1.3; color: var(--text-2);
-}
 .g-chip.accent { border-color: var(--proof); color: var(--text); }
+/* turn-cycle legend: amber = paid tools, violet = logic/fork (diagram axis,
+   distinct from the traces traffic-light chip, which stays plain .g-chip) */
+.chip-paid { border-color: #e8b64c; color: #f5d78a; }
+.chip-logic { border-color: #9a86d8; color: #d9d2f5; }
 .g-arrow { color: var(--muted); font-size: 20px; }
 
 /* KPI bars: flat fills only (no gradient in data ink, §5.4). Baseline bar is
@@ -236,12 +240,17 @@ kbd {
 .frag.shown { opacity: 1; transform: none; }
 body.no-motion .frag { transition: none; }
 
-/* code excerpt (mutation station): header path + language-tagged block;
-   the single .hit line is the deck-wide accent for changed/mutated lines */
+/* code excerpt (mutation stations): header path + language-tagged block */
 .excerpt { margin-top: 24px; background: var(--card); border: 1px solid var(--line); border-radius: var(--cmp-deck-card-radius); padding: 24px; }
 .excerpt .path { font-family: var(--mono); font-size: 16px; color: var(--muted); margin-bottom: 12px; }
 .excerpt pre { font-family: var(--mono); font-size: 16px; line-height: 1.5; white-space: pre; color: var(--text-2); }
-.excerpt .hit { display: block; background: var(--cmp-deck-accent-surface); border-left: 4px solid var(--proof); padding-left: 12px; }
+/* mutation-point highlights: green = operator/constant mutmut may rewrite;
+   red = the surviving mutant's flipped operator (Mutação II) */
+.excerpt .mp { color: #3fb68b; font-weight: 700; }
+.excerpt .mp-bad { color: #f26d6d; background: #38120f; box-shadow: inset 3px 0 0 #f26d6d; font-weight: 700; padding: 0 4px; }
+/* mutation stations only: tighter excerpt so the 12-line signer block fits the frame */
+.carrier-code .excerpt { padding: 16px 20px; }
+.carrier-code .excerpt pre { font-size: 14px; line-height: 1.45; }
 
 /* overview */
 .overview { text-align: center; }

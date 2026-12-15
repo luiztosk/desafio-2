@@ -22,8 +22,8 @@ language); this file and `gauntlet.md` are English (repo rule).
   A slide is an index card, never a document page (wall-of-text slides
   fail the caps above by construction).
 - 7-minute timebox, fixed beats: problema 1′ → solução 2′ →
-  resultado 3′ → perguntas 1′. Reserve beats (economia, segurança,
-  mutação) live in perguntas / appendix time and must not displace
+  resultado 3′ → perguntas 1′. Reserve beats (como, mutação,
+  segurança) live in perguntas / appendix time and must not displace
   the demo or KPI beats.
 - Overflow remedy is always subtraction: cut words, or move the
   content into `data-notes` / `script.md` / appendix. Never squeeze
@@ -51,9 +51,11 @@ language); this file and `gauntlet.md` are English (repo rule).
   glanceable; one changed line and its immediate context only. Omissions
   inside an excerpt are a single ellipsis-only line — never blank
   lines, comments, or "..." inline fragments.
-- The changed / mutated line uses ONE accent style, identical
-  deck-wide (currently `.excerpt .hit`: accent surface + proof-colour
-  left border). Exactly one accented line per excerpt.
+- Mutation points use ONE accent scheme on gray base code, identical
+  deck-wide: `.excerpt .mp` (green, bold) wraps only the tokens
+  mutmut may rewrite (comparisons, constants, operators), token by
+  token — never whole lines. `.excerpt .mp-bad` (red on dark red)
+  marks only the single surviving mutant's flipped token.
 - Verify excerpt text **and** line numbers against the current tree
   at edit time by reading the source file. Never copy an excerpt from
   a plan doc, a PR body, or memory without re-reading the source.
@@ -84,7 +86,7 @@ language); this file and `gauntlet.md` are English (repo rule).
   bundled chromium (`chromium_headless_shell-*` under
   `~/.cache/ms-playwright/`).
 - Fragment stations: reveal all fragments before capture, or design
-  the station fragment-free (the mutation station is frag-free).
+  the station fragment-free (the mutation stations are frag-free).
 - Never skip screenshots silently. If a shot cannot be produced,
   record the blocker honestly in the PR body with what was tried.
 
@@ -102,8 +104,9 @@ language); this file and `gauntlet.md` are English (repo rule).
 - [ ] Each changed station: one claim, ≤6 bullets, ≤85 visible
       tokens counted with the §1 method (report the count).
 - [ ] Every excerpt: `path:line-range` header, language tag,
-      ≤12 lines (≤4 for mutation/change excerpts), single `.hit` line,
-      re-read from the live tree.
+      ≤12 lines (≤4 for mutation/change excerpts), `.mp` green on
+      mutation points only (`.mp-bad` red only for a surviving
+      mutant token), re-read from the live tree.
 - [ ] Every changed slide screenshotted from repo-root serving,
       each image viewed, defects fixed and re-shot until clean;
       binary/version/viewport/URL/date recorded.
