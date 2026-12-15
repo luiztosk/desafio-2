@@ -90,34 +90,42 @@
     </section>
 
     <!-- 4 · COMO / GAUNTLET -->
-    <section class="step station wide" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
-             data-notes="Como (reserva · perguntas de confiança, antes de Mutação) — não desloca demo nem KPI. Pipeline: especificador escreve a spec, humano congela o aceite, codificador implementa + testes focados, limpeza (duplicação/CRAP), arquiteto (dependências), mutações (hardender), QA em contexto limpo (só diff + saída crua dos gates + aceite congelado — nunca o resumo do autor), coordenador faz merge/deploy. Porquê: autor ≠ revisor; aceite congelado antes do código; gate vermelho volta, máx. 2 voltas por causa e depois escala ao humano; gates fixados são a verdade, resumo de modelo não. Honesto (D4): a separação vale por contexto limpo + dono exclusivo de cada gate a jusante, não por negação mecânica de permissão em subagentes (sondada e falsificada — gauntlet.md §2). Mutação: 764 → 3.944 mortos (Plan 74 §2, último total registrado PR #92), 0 sobreviventes/não verificados; ledger 110 → 0/0. Tokens de construção (linha mono): telemetria relatada pelo apresentador em 2026-12-15 via OpenRouter (2,5B de entrada, 95% cache, 20M de saída; Ember 1.1 · DeepSeek V4.1 Flash · GLM-5.3 Flash) — não derivável do repo.">
+    <section class="step station wide gauntlet-station" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
+             data-notes="Como (reserva · perguntas de confiança, antes de Mutação) — não desloca demo nem KPI. Caminhar pelos estágios em inglês, de cima para baixo: Specifier escreve a spec; Human freezes — o humano congela o aceite antes do código; Coder implementa + testes focados; Cleaner (duplicação/CRAP); Architect (dependências); Hardender (mutação); QA clean em contexto limpo — só vê diff + saída crua dos gates + aceite congelado, nunca o resumo do autor. Corredor polonês: autor ≠ revisor, cada juiz é outro agente e o loop-back volta ao dono, máx. 2 voltas por causa e depois escala ao humano. Merge só pelo coordinator (humano) com gates verdes; gates fixados são a verdade, resumo de modelo não. Honesto (D4): a separação vale por contexto limpo + dono exclusivo de cada gate a jusante, não por negação mecânica de permissão em subagentes (sondada e falsificada — gauntlet.md §2).">
       <p class="kicker">Como · o gauntlet</p>
-      <h2>Quem fez ≠ quem julga.</h2>
-      <div class="gauntlet-strip" aria-label="Estágios do pipeline">
-        <span class="g-step"><span class="g-chip">Especificador</span><span class="g-arrow" aria-hidden="true">→</span></span>
-        <span class="g-step"><span class="g-chip accent">Congela (humano)</span><span class="g-arrow" aria-hidden="true">→</span></span>
-        <span class="g-step"><span class="g-chip">Codificador</span><span class="g-arrow" aria-hidden="true">→</span></span>
-        <span class="g-step"><span class="g-chip">Limpeza</span><span class="g-arrow" aria-hidden="true">→</span></span>
-        <span class="g-step"><span class="g-chip">Arquiteto</span><span class="g-arrow" aria-hidden="true">→</span></span>
-        <span class="g-step"><span class="g-chip">Mutações</span><span class="g-arrow" aria-hidden="true">→</span></span>
-        <span class="g-step"><span class="g-chip">QA limpo</span><span class="g-arrow" aria-hidden="true">→</span></span>
-        <span class="g-chip">Merge (coordenador)</span>
+      <h2>Gauntlet, o <em>Corredor Polonês</em></h2>
+      <div class="gauntlet-cols">
+        <div>
+          <div class="stage-merge-row">
+            <ol class="stage-list">
+              <li>Specifier</li>
+              <li class="human-gate">Human freezes</li>
+              <li>Coder</li>
+              <li>Cleaner</li>
+              <li>Architect</li>
+              <li>Hardender</li>
+              <li>QA clean</li>
+            </ol>
+            <div class="merge-side">
+              <span class="g-chip accent">Merge (coordinator)</span>
+              <p class="small">↺ fecha o loop<br>loop-back máx. 2 → volta ao dono</p>
+            </div>
+          </div>
+          <ul class="checks">
+            <li><strong>Autor ≠ revisor</strong> — juiz vê só diff + gates.</li>
+            <li><strong>Aceite congelado antes do código</strong>; gate vermelho volta.</li>
+            <li><strong>Merge só com gates verdes</strong>.</li>
+          </ul>
+        </div>
+        <img class="gauntlet-img" src="../assets/running-the-gauntlet.jpeg" alt="Gravura antiga em preto e branco de um corredor humano em fila">
       </div>
-      <p class="mono small">construção: 2,5B entrada (95% cache) · 20M saída — Ember 1.1 · DeepSeek V4.1 Flash · GLM-5.3 Flash @ OpenRouter</p>
-      <ul class="checks">
-        <li><strong>Autor ≠ revisor</strong> — juiz vê só diff + gates.</li>
-        <li><strong>Aceite congelado antes do código</strong>; gate vermelho volta (máx. 2).</li>
-        <li><strong>Merge só com gates verdes</strong>.</li>
-      </ul>
-      <p class="footnote">764 → 3.944 mutantes mortos · 0 sobreviventes · ledger 110 → 0/0.</p>
     </section>
 
     <!-- 5 · MUTAÇÃO I / OPERADORES -->
     <section class="step station wide carrier-code" data-x="9450" data-y="-240" data-rotate="-2" data-scale="1.15"
              data-notes="Mutação I (reserva · perguntas de confiança) — não desloca demo nem KPI. A função _signature_from_der recusa fail-loud: range de r/s, low-s, e só emite assinatura se a recuperação cair exatamente no payer. Os pontos verdes são onde o mutmut pode mexer — comparações, constantes e operadores; mutar qualquer um muda a recusa. Nessa função sobreviveram 25 mutantes, inclusive o _29 (== vira != na comparação do payer). Detalhe: docs/plans/74-mutation-metrics.md §3.2. Frases faladas: presentation/script.md §Mutação (slide 1).">
       <p class="kicker">Como · mutação (1/2)</p>
-      <h2>Todo operador é um <em>suspeito</em>.</h2>
+      <h2>Operadores, expressões, constantes</h2>
       <div class="excerpt">
         <p class="path">buyer-api/src/buyer_api/signer.py — _signature_from_der (condensado)</p>
         <pre><code class="language-python">def _signature_from_der(der, digest, payer):
@@ -140,7 +148,7 @@
     <section class="step station wide carrier-code" data-x="9950" data-y="260" data-rotate="1" data-scale="1.1"
              data-notes="Mutação II (reserva · perguntas de confiança) — não desloca demo nem KPI. O mutante _29 troca == por !=: com payer=0xAAA… e recovered=0xBBB…, a condição mutada aceita a chave errada. O teste antigo passava porque não assertava a recusa — lacuna de coleta e lacuna de asserção (Plan 74 §3.2). O hardender endureceu o teste (tests/test_buyer_hardening.py:645-652): mensagem exata do payer (_PAYER_MISMATCH_MSG) e nenhuma assinatura emitida; escopo 59/59, mutante morto, gate 0/0. Honesto: o facilitador do seller reverifica o ecrecover e rejeita — fundos intactos; o que quebra é o contrato de integridade. Frases faladas: presentation/script.md §Mutação (slide 2).">
       <p class="kicker">Como · mutação (2/2)</p>
-      <h2>O teste antigo estava <em>cego</em>.</h2>
+      <h2>Quais testes escrever?</h2>
       <div class="excerpt">
         <p class="path">o mutante que sobreviveu (_29)</p>
         <pre><code class="language-python">if not (<span class="mp">1 &lt;=</span> r <span class="mp">&lt;</span> _SECP256K1_N <span class="mp">and</span> <span class="mp">1 &lt;=</span> s <span class="mp">&lt;</span> _SECP256K1_N):
@@ -167,29 +175,44 @@ if recovered … <span class="mp-bad">!=</span> payer.lower():</code></pre>
       <p class="kicker">Confiança</p>
       <h2>Fail-closed <em>por desenho</em>.</h2>
       <ul class="checks">
-        <li class="frag"><strong>401 sem token</strong> — nenhuma tarefa criada, nenhuma compra iniciada.</li>
-        <li class="frag"><strong>Teto inviolável</strong> — com teto de 0,03 e 0,03 já gastos, a consulta de 0,02 é bloqueada <em>antes</em> da assinatura, mesmo se o chat pedir para gastar.</li>
-        <li class="frag"><strong>Zero segredos no navegador</strong> — chaves só em runtime/Secrets Manager; push bloqueado se vazar (gitleaks).</li>
-        <li class="frag"><strong>Sem pagamento válido, sem recurso</strong> — verificação precede entrega, sempre.</li>
+        <li><strong>401 sem token</strong> — nenhuma tarefa criada, nenhuma compra iniciada.</li>
+        <li><strong>Teto inviolável</strong> — com teto de 0,03 e 0,03 já gastos, a consulta de 0,02 é bloqueada <em>antes</em> da assinatura, mesmo se o chat pedir para gastar.</li>
+        <li><strong>Zero segredos no navegador</strong> — chaves só em runtime/Secrets Manager; push bloqueado se vazar (gitleaks).</li>
+        <li><strong>Sem pagamento válido, sem recurso</strong> — verificação precede entrega, sempre.</li>
       </ul>
     </section>
 
-    <!-- 8 · ROI -->
+    <!-- 8 · ROI-1 / CÓDIGO -->
     <section class="step station" data-x="11350" data-y="120" data-rotate="1" data-scale="1.1"
-             data-notes="ROI (fechamento; números de execução do Plan 53, salvo construção). Rodar: US$ 0,060 por jornada, margem ≈95% na Lambda; com o modelo (≈US$ 0,021/jornada, MID) ≈60%. Breakeven ≈39 jornadas/mês (Lambda ≈US$ 2,20 fixo) vs ≈965 (Fargate+ALB ≈US$ 55). CDP: 1.000 liquidações/mês grátis, depois US$ 0,001/tx flat com gas embutido (snapshot de gas em Plan 53). Construção: 2,5B tokens de entrada (95% cache) e 20M de saída via OpenRouter (Ember 1.1 · DeepSeek V4.1 Flash · GLM-5.3 Flash) — telemetria relatada pelo apresentador em 2026-12-15, não derivável do repo; benchmark completo ≈ US$ 0,23 (Plan 51). Terminar com a visão: cada consulta de informação vira um micropagamento auditável — o agente negocia, a cadeia liquida, o teto protege.">
-      <p class="kicker">ROI</p>
-      <h2>Rodar custa centavos. <em>Construir</em> se paga rápido.</h2>
-      <div class="cols">
-        <div class="card"><h3>Construir</h3><p>2,5B tokens de entrada · 95% cache · 20M de saída (OpenRouter: Ember 1.1, DeepSeek V4.1 Flash, GLM-5.3 Flash). Benchmark completo ≈ US$ 0,23.</p></div>
+             data-notes="ROI-1 (código; fechamento em duas partes — esta é a parte 1). Tabela de preços presenter-supplied: snapshot OpenRouter relatado pelo apresentador em 2026-12-15 (não está no repo; verificar antes de uso externo). A telemetria real de construção é 2,5B de entrada (95% cache) e 20M de saída; a tabela é o contrafactual «e se pagássemos a API?» sobre a base declarada (2B cacheadas · 90M sem cache · 3M de saída) — não confundir as duas bases. Suíte de benchmark completa ≈ US$ 0,23 (Plan 51).">
+      <p class="kicker">ROI · código</p>
+      <h2>E se pagássemos a API?</h2>
+      <div class="card"><h3>Código</h3><p>2,5B de entrada (95% cacheado) · 20M de saída. Suíte de benchmark completa ≈ US$ 0,23.</p></div>
+      <table class="roi-table">
+        <tr><th>Modelo</th><th class="num">Cache/1M</th><th class="num">Entrada/1M</th><th class="num">Saída/1M</th><th class="cost">Custo est.</th></tr>
+        <tr><td>DeepSeek V4.1 Flash</td><td class="num">$0,001</td><td class="num">$0,02</td><td class="num">$0,20</td><td class="cost">$4,40</td></tr>
+        <tr><td>Muse Ember 1.1</td><td class="num">$0,002</td><td class="num">$0,07</td><td class="num">$0,35</td><td class="cost">$11,35</td></tr>
+        <tr><td>GLM 5.3 Flash</td><td class="num">$0,0075</td><td class="num">$0,0375</td><td class="num">$0,125</td><td class="cost">$18,75 (padrão: $37,50–47,38)</td></tr>
+        <tr><td>Claude Haiku 5.5</td><td class="num">$0,01</td><td class="num">$0,10</td><td class="num">$0,50</td><td class="cost">$30,50 (+ escrita de cache)</td></tr>
+      </table>
+      <p class="small mono">base: 2B cacheadas · 90M sem cache · 3M de saída — OpenRouter</p>
+    </section>
+
+    <!-- 9 · ROI-2 / OPERAÇÃO -->
+    <section class="step station" data-x="13000" data-y="300" data-rotate="-1" data-scale="1.1"
+             data-notes="ROI-2 (operação; fechamento — parte 2 de 2). Números de execução do Plan 53: rodar US$ 0,060 por jornada, margem ≈95% na Lambda; com o modelo (≈US$ 0,021/jornada, MID) ≈60%. Breakeven ≈39 jornadas/mês (Lambda ≈US$ 2,20 fixo) vs ≈965 (Fargate+ALB ≈US$ 55). CDP: 1.000 liquidações/mês grátis, depois US$ 0,001/tx flat com gas embutido (snapshot de gas em Plan 53). Próximo passo de produção: signer KMS e mainnet precificada; login convite-only já no ar. Terminar com a visão: cada consulta de informação vira um micropagamento auditável — o agente negocia, a cadeia liquida, o teto protege.">
+      <p class="kicker">ROI · operação</p>
+      <h2>Rodar custa centavos. Se paga rápido.</h2>
+      <div class="cols two">
         <div class="card"><h3>Rodar</h3><p>US$ 0,060 por jornada — margem ≈95% (Lambda); com o modelo (≈US$ 0,021/jornada, MID) ≈60%.</p></div>
         <div class="card"><h3>Retorno</h3><p>Breakeven ≈39 jornadas/mês (Lambda ≈US$ 2,20 fixo) vs ≈965 (Fargate+ALB ≈US$ 55).</p></div>
       </div>
       <p class="footnote">Próximo passo de produção: signer KMS e mainnet precificada — o login convite-only já está no ar.</p>
     </section>
 
-    <!-- 9 · OVERVIEW / closing map -->
-    <section class="step station overview" data-x="5700" data-y="0" data-rotate="0" data-scale="3.6"
-             data-notes="Mapa final: recuar para mostrar a jornada inteira (10 estações; Como #/5 entra antes de Mutação #/6–7 (reserva/perguntas), ROI #/9 fechamento, sem deslocar demo nem KPI). Perguntas (1 min): ter à mão — breakeven (39 jornadas/mês), tx e6ff…a88e, custo do benchmark (US$ 0,23), e o plano B (vídeo/capturas) caso a demo ao vivo falhe.">
+    <!-- 10 · OVERVIEW / closing map -->
+    <section class="step station overview" data-x="6600" data-y="0" data-rotate="0" data-scale="3.9"
+             data-notes="Mapa final: recuar para mostrar a jornada inteira (11 estações; Como #/5 entra antes de Mutação #/6–7 (reserva/perguntas), ROI #/9–10 fechamento, sem deslocar demo nem KPI). Perguntas (1 min): ter à mão — breakeven (39 jornadas/mês), tx e6ff…a88e, custo do benchmark (US$ 0,23), e o plano B (vídeo/capturas) caso a demo ao vivo falhe.">
       <p class="kicker">A jornada completa</p>
       <h2 class="map-title">Problema → Solução → Resultado → Como → ROI</h2>
       <p class="sub">Obrigado. Perguntas?</p>

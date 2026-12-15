@@ -28,7 +28,8 @@ remains the truth); no credentials, no deploy step;
 `presentation/assets/` holds `README.md`, the pajama still +
 `uncle-bob-pajamas-source.md`, the turn-cycle diagram assets
 (`turn-cycle.mmd`/`.png`: green = free resolve, amber = paid compare,
-violet = logic/fork, inside one neutral dashed "one turn" box), and
+violet = logic/fork, inside one neutral dashed "one turn" box),
+`running-the-gauntlet.jpeg` (B&W engraving portrait on the Como station), and
 `checks-2026-12-14/` + `checks-2026-12-15/` (slide-check screenshots).
 Catalog v2 seeded (`sim_data`: 264 products / 13 coupons; oracle pricing
 snapshot: 104 products / 10 coupons, fone-xyz);
