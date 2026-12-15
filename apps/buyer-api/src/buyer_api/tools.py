@@ -58,6 +58,12 @@ def get_checkout_context(tool_context: Any) -> dict[str, Any]:
     }
 
 
+def _clear_draft(state: Any) -> None:
+    state.set("draft_product_id", None)
+    state.set("draft_store", None)
+    state.set("draft_product_name", None)
+
+
 def commit_order(tool_context: Any, commit: OrderCommit) -> str:
     """Commit the final purchase decision.
 
@@ -74,6 +80,7 @@ def commit_order(tool_context: Any, commit: OrderCommit) -> str:
     state.set("product_id", commit.product_id)
     state.set("locked_store", commit.store)
     state.set("coupon_code", commit.coupon_code)
+    _clear_draft(state)
     return f"Committed order: {commit.product_id} from {commit.store}" + (
         f" with coupon {commit.coupon_code}" if commit.coupon_code else ""
     )
@@ -85,6 +92,7 @@ def clear_product_lock(tool_context: Any) -> str:
     state.set("product_id", None)
     state.set("locked_store", None)
     state.set("coupon_code", None)
+    _clear_draft(state)
     return "Product lock cleared."
 
 
@@ -102,6 +110,57 @@ def _search_validation_error(
         if error is not None:
             return error
     return None
+
+
+def _stripped_name(result: Any) -> str | None:
+    if not isinstance(result, dict):
+        return None
+    name = result.get("name")
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    return None
+
+
+def _should_lock_draft(result: Any, store: Any) -> bool:
+    """Plan 77 §12.2 lock predicate: detail success only."""
+    if not isinstance(result, dict):
+        return False
+    if "error" in result or "blocked" in result:
+        return False
+    prices = result.get("prices_by_store")
+    if isinstance(prices, dict):
+        return store is None or store in prices
+    if store is not None:
+        return False
+    return _stripped_name(result) is not None
+
+
+def _state_set(state: Any, key: str, value: Any) -> None:
+    setter = getattr(state, "set", None)
+    if callable(setter):
+        setter(key, value)
+    else:
+        state[key] = value
+
+
+def _maybe_lock_draft(
+    tool_context: Any, result: Any, product_id: Any, store: Any
+) -> None:
+    """Best-effort draft lock: no agent/state -> skip silently."""
+    if not _should_lock_draft(result, store):
+        return
+    agent = getattr(tool_context, "agent", None)
+    if agent is None:
+        return
+    state = getattr(agent, "state", None)
+    if state is None:
+        return
+    try:
+        _state_set(state, "draft_product_id", product_id)
+        _state_set(state, "draft_store", store)
+        _state_set(state, "draft_product_name", _stripped_name(result))
+    except Exception:  # noqa: BLE001  (best-effort lock; never raise)
+        return
 
 
 def _filter_prices_by_store(
@@ -371,7 +430,9 @@ class PaidTools:
             invent prices.
             """
             if product_id is not None:
-                return paid._product_catalog_detail(product_id, store)
+                result = paid._product_catalog_detail(product_id, store)
+                _maybe_lock_draft(tool_context, result, product_id, store)
+                return result
             if name is not None or brand is not None:
                 return paid._product_catalog_search(name, brand, store)
             return {"error": "validation_error", "field": "product_id"}

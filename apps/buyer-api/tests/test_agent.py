@@ -340,7 +340,7 @@ def test_build_agent_construction(monkeypatch):
     assert isinstance(kwargs["model"], BedrockModel)
     assert kwargs["model"].get_config()["model_id"] == "fake-model-x"
     assert kwargs["model"].get_config()["temperature"] == 0
-    assert kwargs["system_prompt"] is SYSTEM_PROMPT
+    assert kwargs["system_prompt"] == SYSTEM_PROMPT
     assert len(kwargs["hooks"]) == 1
     assert isinstance(kwargs["hooks"][0], LazyBudgetGuard)
     assert _names_of(kwargs["tools"]) == [

@@ -487,6 +487,9 @@ def test_commit_order_dict_and_ordercommit_both_ways():
         "product_id": "fone-xyz",
         "locked_store": "libre_store",
         "coupon_code": "PRIMEIRA30",
+        "draft_product_id": None,
+        "draft_store": None,
+        "draft_product_name": None,
     }
     ctx2 = SimpleNamespace(agent=SimpleNamespace(state=_FakeState()))
     message2 = commit_order(
@@ -497,6 +500,9 @@ def test_commit_order_dict_and_ordercommit_both_ways():
         "product_id": "fone-abc",
         "locked_store": "mara_stores",
         "coupon_code": None,
+        "draft_product_id": None,
+        "draft_store": None,
+        "draft_product_name": None,
     }
 
 

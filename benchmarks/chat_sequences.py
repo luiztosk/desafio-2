@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -54,6 +55,8 @@ REQUIRED_ENV_NAMES = (
     "COGNITO_USER_POOL_CLIENT_ID",
 )
 CHAT_TIMEOUT_SECONDS = 120
+ASYNC_POLL_INTERVAL_SECONDS = 2.0
+ASYNC_POLL_BUDGET_SECONDS = 600.0
 
 _NO_DENIAL_PATTERN = (
     r"sem acesso|não tenho acesso|nao tenho acesso|não consigo acessar"
@@ -62,6 +65,7 @@ _NO_R_AMOUNT_PATTERN = r"R\$\s*\d"
 _NOT_FOUND_PATTERN = (
     r"não encontrado|nao encontrado|não existe|nao existe"
     r"|não temos|nao temos|indisponível|indisponivel"
+    r"|foi encontrado"
 )
 
 
@@ -121,6 +125,14 @@ class ChatTransport(Protocol):
 
     def post_chat(self, session_id: str | None, message: str) -> dict:
         """Post one chat turn and return the parsed response body."""
+        ...
+
+    def post_chat_task(self, session_id: str | None, message: str) -> dict:
+        """Create one async chat task and return the 202 parsed body."""
+        ...
+
+    def poll_chat_task(self, task_id: str) -> dict:
+        """Poll one async chat task and return the parsed poll body."""
         ...
 
 
@@ -408,6 +420,42 @@ class HttpChatTransport:
             )
         return response.json()
 
+    def post_chat_task(self, session_id: str | None, message: str) -> dict:
+        """Create one async task (202); missing task_id is a transport error."""
+        try:
+            response = self.client.post(
+                f"{self.base_url}/chat/tasks",
+                json=_chat_payload(session_id, message),
+                headers={"Authorization": f"Bearer {self.token}"},
+                timeout=CHAT_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:
+            raise ChatTransportError(type(exc).__name__) from exc
+        if response.status_code != 202:
+            raise ChatTransportError(
+                f"HTTP {response.status_code}", status=response.status_code
+            )
+        body = response.json()
+        if not isinstance(body, dict) or not body.get("task_id"):
+            raise ChatTransportError("missing task_id")
+        return body
+
+    def poll_chat_task(self, task_id: str) -> dict:
+        """Poll one async task once; return the parsed poll body."""
+        try:
+            response = self.client.get(
+                f"{self.base_url}/chat/tasks/{task_id}",
+                headers={"Authorization": f"Bearer {self.token}"},
+                timeout=CHAT_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:
+            raise ChatTransportError(type(exc).__name__) from exc
+        if response.status_code != 200:
+            raise ChatTransportError(
+                f"HTTP {response.status_code}", status=response.status_code
+            )
+        return response.json()
+
 
 def _error_label(exc: Exception) -> str:
     if isinstance(exc, ChatTransportError) and exc.status is not None:
@@ -424,7 +472,89 @@ def _outcome_of(body: Mapping[str, Any]) -> dict:
     return body.get("outcome") or {}
 
 
-def run_sequence(sequence: Sequence, transport: ChatTransport) -> SequenceResult:
+def _poll_until_terminal(
+    transport: ChatTransport,
+    task_id: str,
+    *,
+    sleep: Callable[[float], Any],
+    clock: Callable[[], float],
+    poll_interval: float,
+    poll_budget: float,
+) -> dict:
+    started = clock()
+    while True:
+        body = transport.poll_chat_task(task_id)
+        status = body.get("task_status") if isinstance(body, dict) else None
+        if status == "completed":
+            return body
+        if status == "failed":
+            raise ChatTransportError("task failed")
+        if clock() - started >= poll_budget:
+            raise ChatTransportError("task polling exhausted")
+        sleep(poll_interval)
+
+
+def _run_async_turn(
+    transport: ChatTransport,
+    session_id: str | None,
+    message: str,
+    *,
+    sleep: Callable[[float], Any],
+    clock: Callable[[], float],
+    poll_interval: float,
+    poll_budget: float,
+) -> tuple[dict, str | None]:
+    created = transport.post_chat_task(session_id, message)
+    if not isinstance(created, dict) or not created.get("task_id"):
+        raise ChatTransportError("missing task_id")
+    next_session_id = _next_session_id(created, session_id)
+    body = _poll_until_terminal(
+        transport,
+        created["task_id"],
+        sleep=sleep,
+        clock=clock,
+        poll_interval=poll_interval,
+        poll_budget=poll_budget,
+    )
+    return body, next_session_id
+
+
+def _run_turn_body(
+    transport: ChatTransport,
+    session_id: str | None,
+    message: str,
+    *,
+    async_mode: bool,
+    sleep: Callable[[float], Any],
+    clock: Callable[[], float],
+    poll_interval: float,
+    poll_budget: float,
+) -> tuple[dict, str | None]:
+    """One turn body + next session: async task flow or sync post."""
+    if async_mode:
+        return _run_async_turn(
+            transport,
+            session_id,
+            message,
+            sleep=sleep,
+            clock=clock,
+            poll_interval=poll_interval,
+            poll_budget=poll_budget,
+        )
+    body = transport.post_chat(session_id, message)
+    return body, _next_session_id(body, session_id)
+
+
+def run_sequence(
+    sequence: Sequence,
+    transport: ChatTransport,
+    *,
+    async_mode: bool = False,
+    sleep: Callable[[float], Any] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    poll_interval: float = ASYNC_POLL_INTERVAL_SECONDS,
+    poll_budget: float = ASYNC_POLL_BUDGET_SECONDS,
+) -> SequenceResult:
     """Run one sequence, reusing its session across turns."""
     session_id: str | None = None
     step_texts: list[str] = []
@@ -432,8 +562,16 @@ def run_sequence(sequence: Sequence, transport: ChatTransport) -> SequenceResult
     error: str | None = None
     try:
         for index, step in enumerate(sequence.steps, start=1):
-            body = transport.post_chat(session_id, step.message)
-            session_id = _next_session_id(body, session_id)
+            body, session_id = _run_turn_body(
+                transport,
+                session_id,
+                step.message,
+                async_mode=async_mode,
+                sleep=sleep,
+                clock=clock,
+                poll_interval=poll_interval,
+                poll_budget=poll_budget,
+            )
             outcome = _outcome_of(body)
             step_texts.append(outcome.get("text") or "")
             failures.extend(
@@ -453,10 +591,28 @@ def run_sequence(sequence: Sequence, transport: ChatTransport) -> SequenceResult
 
 
 def run_all(
-    sequences: Any, transport: ChatTransport
+    sequences: Any,
+    transport: ChatTransport,
+    *,
+    async_mode: bool = False,
+    sleep: Callable[[float], Any] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    poll_interval: float = ASYNC_POLL_INTERVAL_SECONDS,
+    poll_budget: float = ASYNC_POLL_BUDGET_SECONDS,
 ) -> list[SequenceResult]:
     """Run every sequence; a failure never stops the remaining ones."""
-    return [run_sequence(sequence, transport) for sequence in sequences]
+    return [
+        run_sequence(
+            sequence,
+            transport,
+            async_mode=async_mode,
+            sleep=sleep,
+            clock=clock,
+            poll_interval=poll_interval,
+            poll_budget=poll_budget,
+        )
+        for sequence in sequences
+    ]
 
 
 def banner_text(sequences: Any) -> str:
@@ -571,6 +727,13 @@ def cognito_id_token(env: Mapping[str, str]) -> str:
     return token
 
 
+def _async_mode_for(argv: list[str] | None, env_map: Mapping[str, str]) -> bool:
+    """Async on iff ``--async`` in argv tokens or the env opt-in is truthy."""
+    tokens = list(sys.argv[1:]) if argv is None else list(argv)
+    async_env = str(env_map.get("CHAT_SEQUENCES_ASYNC") or "").strip().lower()
+    return "--async" in tokens or async_env in {"1", "true", "yes"}
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -578,9 +741,14 @@ def main(
     transport_factory: Callable[[str], ChatTransport] | None = None,
     token_provider: Callable[[], str] | None = None,
     sequences: Any = None,
+    sleep: Callable[[float], Any] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    poll_interval: float = ASYNC_POLL_INTERVAL_SECONDS,
+    poll_budget: float = ASYNC_POLL_BUDGET_SECONDS,
 ) -> int:
     """Run the sequences; 0 = all pass, 1 = any fail, 2 = config error."""
     env_map = os.environ if env is None else env
+    async_mode = _async_mode_for(argv, env_map)
     seqs = SEQUENCES if sequences is None else sequences
     if _exceeds_cost_guard(seqs):
         return 2
@@ -593,7 +761,15 @@ def main(
         print_results(_token_failure_results(seqs, exc))
         return 1
     transport = _build_transport(env_map, token, transport_factory)
-    results = run_all(seqs, transport)
+    results = run_all(
+        seqs,
+        transport,
+        async_mode=async_mode,
+        sleep=sleep,
+        clock=clock,
+        poll_interval=poll_interval,
+        poll_budget=poll_budget,
+    )
     print_results(results)
     return 0 if all(result.passed for result in results) else 1
 

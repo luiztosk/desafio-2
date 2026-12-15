@@ -364,3 +364,24 @@ pending: coordinator merges PR; later presentation slice may lift §7 lines into
 risks: fuzzy-search wording vs detail-only reality (ASM-2) · default-cap arithmetic starves fork-A shipping (§4) · OUTCOME/D/C are modelled, not coded branches (§5)
 headline: green finds the product for free, blue spends one turn's cap where the comparison changes, success recycles the session into the next product, failure loops before blue or admits the limit honestly — and "Nova conversa" resets lock+history (config survives) from any point
 ```
+
+## 9. ASM-6 correction (2026-12-15, Plan 77 §12.9)
+
+ASM-6 is closed by the Plan 77 §12 budget discipline; the Fork A/Fork B
+diagram semantics above are corrected as follows. The backend remains
+prompt discipline under an unchanged hard guard — no backend cap change.
+
+- **Fork B (store already chosen and selling the product):** call
+  `store_applicable_coupons` for that store plus `shipping_quotes` only;
+  never call `aggregator_coupons` on that path (0.03 + 0.02 = 0.05 USDC).
+- **Fork A (no store chosen, or the chosen store does not sell the
+  product):** call `aggregator_coupons` first (0.01 USDC), reserve
+  0.02 USDC of shipping per finalist, and call
+  `store_applicable_coupons` per store only when the remaining budget
+  still covers that call (0.03 USDC) plus the reserved shipping. The
+  gate is `remaining >= 0.03 + 0.02 × n_finalists` after the aggregator
+  reservation; at the default 0.05 USDC per-turn cap the A path is
+  therefore aggregator-only unless the user raises the cap.
+- **Convergence:** the composed answer is presented within the cap;
+  any ranking carrying an unverified or blocked term is labeled
+  partial, never presented as full.

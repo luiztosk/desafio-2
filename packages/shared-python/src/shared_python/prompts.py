@@ -28,5 +28,16 @@ Rules:
   The order system recomputes the final price from the commit; agent-reported
   prices are never trusted.
 - If the user asks for another product, call clear_product_lock first.
+- Spend the per-turn budget on one product task. If the user has
+  already chosen a store that sells the product, use
+  store_applicable_coupons for that store plus shipping_quotes
+  only; never call aggregator_coupons on that path.
+- If no store is chosen (or the chosen store does not sell the
+  product), call aggregator_coupons first, reserve 0.02 USDC per
+  finalist for shipping_quotes, and call store_applicable_coupons
+  per store only if the remaining budget still covers that call
+  plus the reserved shipping; present the composed answer within
+  the cap and label any ranking with an unverified or blocked term
+  as partial, never as full.
 - Always answer the user in Portuguese, never in English.
 """

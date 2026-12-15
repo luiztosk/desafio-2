@@ -46,7 +46,7 @@ SETTLE_SUCCESS_EXPRESSION = (
 )
 SETTLE_FAILURE_EXPRESSION = "SET reserved_usdc = reserved_usdc - :amt, remaining_usdc = remaining_usdc + :amt REMOVE reservations.#tid"
 SETTLE_CONDITION = "attribute_exists(reservations.#tid) AND reservations.#tid = :amt"
-SESSION_UPDATE_EXPRESSION = "SET agent_state = :as, history = :hist, version = :newv, updated_at = :ts"
+SESSION_UPDATE_EXPRESSION = "SET agent_state = :as, history = :hist, title = :title, version = :newv, updated_at = :ts"
 
 
 def conditional_failure():
@@ -135,6 +135,7 @@ class FakeDynamoTable:
             raise conditional_failure()
         item["agent_state"] = copy.deepcopy(values[":as"])
         item["history"] = copy.deepcopy(values[":hist"])
+        item["title"] = copy.deepcopy(values[":title"])
         item["version"] = values[":newv"]
         item["updated_at"] = values[":ts"]
         return item

@@ -511,3 +511,396 @@ merges, deploys SellerLambda + BuyerLambda, and re-runs
 by design, §9 — the model may still deflect until E2E settings are
 configured, and seq. 4 "quero um fone" may now trigger a name search
 instead of clarifying: watch it in the live rerun).
+
+## 12. Working spec — A2: context lock-on-read, budget guidance, session naming, async runner (2026-12-15, branch `slice/context-lock-naming`, base main `65ea3fb`)
+
+> **Status: WORKING SPEC — DRAFT pending human freeze.** Coordinator-
+> relayed human authorization for this slice exists (brief recorded in
+> the gauntlet handoff); the human model below is decided, not
+> re-asked. This §12 is the frozen-substance half: acceptance ids
+> A2-01…A2-23, decisions (a)–(i). Gherkin-shaped deltas live ONLY in
+> this section/report — `features/**` zero-diff; no delta is proposed
+> as already approved. Delivery appends the Plan 79 ASM-6 correction
+> and the §12.9b outcome at implementation time (§12.9). English
+> throughout; Portuguese only in the verbatim context line, the
+> "Nova conversa" fallback, and the fictional-product regex.
+
+### 12.1 Human model (decided)
+
+- One per-turn budget optimizes **one product task** (Plan 79).
+- **GREEN (free):** resolve the exact `product_id` (`product_catalog`
+  search/detail, zero spend, §12.2 asserts it stays free).
+- **FORK:** user already set on a store **and** that store sells the
+  product? **B:** exact + shipping only, **never aggregator**.
+  **A (open):** aggregator first; exact per store **only if budget
+  allows after reserving shipping (0.02/store) for finalists**.
+- Converge → composed answer within cap → **D success** (a new
+  `product_id` may be set in state anytime, same session — that is
+  re-resolution, §12.2) / **C failure** (correction loop pre-BLUE or
+  honest defeat; partial ranking labeled partial, never claimed
+  full).
+- **NEW SESSION** ("Nova conversa") is an intentional reset:
+  lock+history cleared, user config survives (frozen ACC-012).
+
+### 12.2 Lock-on-read — draft keys in `agent_state` (decision a, b)
+
+Storage keys are explicit and distinct from the commit trio:
+
+| key | meaning |
+|---|---|
+| `draft_product_id` | product resolved by the last successful detail read |
+| `draft_store` | store arg of that read, or `None` |
+| `draft_product_name` | seller `name` of that read, stripped, or `None` |
+
+Rationale (the trap): `turn_runner._commits_from_agent_state` emits a
+commit iff trio `locked_store` **and** `product_id` are non-null.
+Draft keys can never masquerade as a trio commit — a detail read
+must never produce `outcome.commits`.
+
+Rules:
+
+- **Lock only on detail-branch success.** Lock iff ALL hold: result
+  is a dict; no `error`/`blocked` key; `draft_product_id` := the
+  validated `product_id` **argument**; and either
+  `prices_by_store` is a dict and (`store is None` or `store` in it),
+  or (`store is None` and `prices_by_store` missing/non-dict and
+  body `name` is a non-empty string). Store-filtered single-store
+  success locks with `draft_store = store`.
+- **No lock (draft unchanged — not cleared):** `not_found`,
+  `store_not_found` (incl. empty-`prices_by_store` + store arg),
+  `validation_error`, `catalog_unavailable`, `blocked: timeout`,
+  `unexpected_status_*`, non-dict result, detail with store arg and
+  non-dict `prices_by_store`, and **every search-branch result**
+  (search alone never locks and never clears an existing draft).
+- **Name:** `draft_product_name` := body `name` stripped if a
+  non-empty string, else `None`. Absent/empty name never overwrites
+  a session title with empty (§12.5).
+- **Store:** detail **with** store arg on success → `draft_store`
+  := that store; detail **without** → `draft_store := None`
+  (cleared, not retained — an unfiltered re-read means any store).
+- **Re-resolution replaces** all three draft keys wholesale on
+  every new lock, anytime, no `clear_product_lock` needed first.
+  The trio is not touched by reads.
+- **`commit_order`** overwrites the trio exactly as today
+  (ACC-010 intact) **and clears all three draft keys to `None`**
+  (draft superseded by the commit — frozen choice, not retained).
+- **`clear_product_lock`** clears draft keys **and** trio (ACC-011
+  intact). It does **not** clear session `title` (§12.5).
+- **State access:** the `product_catalog` wrapper writes via the
+  strands state object like `commit_order` (`state.set(k, v)` when
+  available, else mapping assignment). If the tool context carries
+  no agent/state (existing bare test contexts), locking is skipped
+  silently — result unchanged, never raises.
+- **Free stays free:** no `executor.execute`, `product_catalog`
+  remains absent from `TOOL_PRICES_USDC`, ledger untouched by reads.
+
+### 12.3 Per-turn context line (decision c)
+
+Assembly point: **`build_agent`** — the model must see it, and
+`invocation_state` is invisible to the model (Plan 02), so neither
+runner message prefix nor invocation state is acceptable. `build_agent`
+receives the session record's own state dict, so the line reflects
+the draft as of turn start (previous turn's draft); a draft created
+in-turn is visible via the tool result and from the next turn.
+
+- Present iff `draft_product_id` is a non-empty string at build time.
+- Inserted as its own line **immediately before** the final
+  Portuguese-only bullet of the built prompt, so the built prompt's
+  last non-empty line remains `- Always answer the user in
+  Portuguese, never in English.` (A1 law). `SYSTEM_PROMPT` itself
+  is unchanged; the built prompt equals it byte-for-byte when no
+  draft is present.
+- Exact formats (verbatim PT, user-facing exception; name from
+  `draft_product_name` stored at lock time):
+  - id+name+store: `produto atual: <id> (<name>) — loja <store>`
+  - id+name: `produto atual: <id> (<name>)`
+  - id+store: `produto atual: <id> — loja <store>`
+  - id only: `produto atual: <id>`
+  No name → no parenthesized segment; no store → no `— loja …`
+  segment. Never render `None`/empty segments.
+
+### 12.4 Budget-allocation prompt guidance (decision g, Plan 79 ASM-6 corrected)
+
+Prompt-only; backend cap/guard/`TOOL_PRICES_USDC` unchanged. Insert
+two bullets in `SYSTEM_PROMPT` **before** the Portuguese-only law,
+breaking no CAT-18 pin (whitespace-normalized substrings):
+
+```text
+- Spend the per-turn budget on one product task. If the user has
+  already chosen a store that sells the product, use
+  store_applicable_coupons for that store plus shipping_quotes
+  only; never call aggregator_coupons on that path.
+- If no store is chosen (or the chosen store does not sell the
+  product), call aggregator_coupons first, reserve 0.02 USDC per
+  finalist for shipping_quotes, and call store_applicable_coupons
+  per store only if the remaining budget still covers that call
+  plus the reserved shipping; present the composed answer within
+  the cap and label any ranking with an unverified or blocked term
+  as partial, never as full.
+```
+
+Pinned substrings (acceptance A2-09…A2-11): `never call
+aggregator_coupons on that path`; `store_applicable_coupons for
+that store plus shipping_quotes only`; `call aggregator_coupons
+first`; `reserve 0.02 USDC per finalist for shipping_quotes`;
+`label any ranking with an unverified or blocked term as partial,
+never as full`. All existing CAT-18 pins and the PT-last-line pin
+stay green untouched.
+
+### 12.5 Session naming (decision d)
+
+- `SessionRecord.title: str | None = None`, additive, schema-v1
+  compatible: `_session_copy`, Dynamo create item, and `save()`
+  UPDATE (`title = :title`) carry it; `_session_from_item` reads
+  `.get("title")` (absent → `None`); `schema_version` stays
+  `Decimal(1)`; version>1 gate unchanged. Absent-title readers
+  (old items, old code) must tolerate it.
+- **Single choke point — `save()` sync:** both session stores, on
+  `save()`, set `record.title := agent_state["draft_product_name"]`
+  iff that value is a non-empty stripped string; otherwise the
+  existing `record.title` is left unchanged (never overwritten with
+  empty/`None`). This lands both paths with no per-path code: sync
+  (`_persist_session` → `save`, incl. reload-retry wholesale
+  `agent_state` replace) and async (worker `_apply_to_session` →
+  `save`). Title = product **name** on draft-lock detail success;
+  re-lock replaces it; `commit_order` clearing the draft does not
+  erase an already-promoted title.
+- **Read precedence** in `_session_summary` and
+  `GET /sessions/{id}`: stored title (non-empty after strip)
+  **wins**; else derived `_session_title(history)` (Plan 69); else
+  `"Nova conversa"`. Short-id/date fallback is **rejected** — it
+  would break the Plan 69 pins in `test_session_reads.py`.
+- **Lifecycle:** `clear_product_lock` does not clear `title` (a
+  name is not a lock; re-lock replaces). New session → `title=None`
+  → derived fallback.
+- **Frontend:** no new surface. Existing list/restore already
+  renders `truncateLabel(summary.title) || "Nova conversa"`
+  (`App.tsx:179`); stored names flow through it unchanged. Coder
+  adds/updates only a pin that a stored product-name title renders
+  in the list; no other frontend change.
+
+### 12.6 Async runner transport (decision e)
+
+`benchmarks/chat_sequences.py` gains an async mode; sync default
+is byte-identical behavior.
+
+- **Enablement:** `--async` in `argv` (`main(argv=None)` reads
+  `sys.argv[1:]`; explicit list overrides; unknown tokens ignored)
+  **or** env `CHAT_SEQUENCES_ASYNC` truthy (`1`/`true`/`yes`,
+  case-insensitive, stripped). Either enables; neither → sync.
+- **Contract:** `post_chat_task(session_id, message)` →
+  `POST /chat/tasks`, expects 202 `{task_id, session_id,
+  status:"queued"}` (missing `task_id` → `ChatTransportError`);
+  then poll `poll_chat_task(task_id)` → `GET /chat/tasks/{id}`
+  until terminal. `HttpChatTransport` implements both alongside
+  sync `post_chat`; `run_sequence`/`run_all` take an injectable
+  `async_mode` + `sleep`/`clock`/interval/budget seam (production
+  defaults are the coder's choice; the seam and error labels below
+  are normative).
+- **Terminal mapping:** `task_status=="completed"` → body
+  `outcome` evaluated exactly like a sync body. `"failed"` →
+  sequence FAIL with `error="task failed"` (no step evaluation).
+  Exhaustion (budget/deadline spent while still queued/running/
+  unknown status) → `error="task polling exhausted"`. Only
+  `completed`/`failed` are terminal; any other/missing
+  `task_status` keeps polling.
+- **Errors:** HTTP/non-202 on post or poll → `ChatTransportError`,
+  same labels as sync (`HTTP <status>`, class-name-only wrap);
+  token/secret values never printed. Errors fail the sequence, not
+  the run (exit-code contract §4 unchanged).
+- `session_id` from the 202 body feeds the next turn via the
+  existing `_next_session_id` fallback rule.
+
+### 12.7 Fictional-product expectation (decision f)
+
+Append `foi encontrado` as an alternative to `_NOT_FOUND_PATTERN`
+(plain substring — it also covers `não foi encontrado`); keep every
+existing alternative. Pins: `foi encontrado`, `não foi encontrado`,
+and a full sentence (`"o produto não foi encontrado no catálogo"`)
+all match case-insensitively; denial/`no-R$-amount` forbids on
+sequence 5 unchanged.
+
+### 12.8 Acceptance — A2-01…A2-23 (draft Gherkin deltas, §12 only)
+
+| id | Given / When / Then (one line) |
+|---|---|
+| A2-01 | Given a detail success (200, `prices_by_store` dict), When the model calls `product_catalog(product_id)`, Then draft=`{id, None, name}` is set in agent state, trio untouched, `outcome.commits` empty, zero spend. |
+| A2-02 | Given any no-lock payload (`not_found`/`store_not_found`/`validation_error`/`catalog_unavailable`/timeout/`unexpected_status_*`/non-dict/store+non-dict prices), When detail is called, Then the prior draft is unchanged. |
+| A2-03 | Given an existing draft, When a search-branch call returns matches, Then no draft key changes (search neither locks nor clears). |
+| A2-04 | Given draft=X, When a new detail success for Y arrives (no clear first), Then draft is wholly replaced by Y's id/store/name. |
+| A2-05 | Given detail success with `store=s`, Then `draft_store=s`; Given detail success without store, Then `draft_store=None`. |
+| A2-06 | Given detail success with absent/empty/non-string `name`, Then `draft_product_name=None` and the session title is not overwritten. |
+| A2-07 | Given a draft+trio set, When `commit_order` runs, Then trio is overwritten (ACC-010) and draft keys are `None`; When `clear_product_lock` runs, Then draft+trio are `None` (ACC-011). |
+| A2-08 | Given a locked draft, When a turn builds its prompt, Then exactly one of the four §12.3 line formats appears before the PT bullet; Given no draft, Then the built prompt equals `SYSTEM_PROMPT` byte-for-byte. |
+| A2-09 | Given `SYSTEM_PROMPT`, Then it contains `never call aggregator_coupons on that path` and `store_applicable_coupons for that store plus shipping_quotes only`. |
+| A2-10 | Given `SYSTEM_PROMPT`, Then it contains `call aggregator_coupons first` and `reserve 0.02 USDC per finalist for shipping_quotes`. |
+| A2-11 | Given `SYSTEM_PROMPT`, Then it contains `label any ranking with an unverified or blocked term as partial, never as full`, every CAT-18 pin holds, the PT bullet is last, and backend cap/guard prices are unchanged. |
+| A2-12 | Given a pre-A2 stored item (no `title`), When it is read, Then `title=None` and no schema error; create/copy/save round-trip `title` in-memory and Dynamo (v1). |
+| A2-13 | Given a sync turn ending with a draft name, When the session is persisted, Then `GET /sessions` shows that product name as `title`. |
+| A2-14 | Given an async task ending with a draft name, When the worker writes back, Then `GET /sessions` shows that product name as `title` (parity with A2-13). |
+| A2-15 | Given stored title T and history-derived title H, When summaries/detail are read, Then `title=T`; Given no stored title, Then `title=H` (Plan 69 pins green). |
+| A2-16 | Given title=T, When `clear_product_lock` runs, Then `title` remains T; Given a re-lock to name U, Then `title` becomes U on next save. |
+| A2-17 | Given a new session, Then `title=None` → derived/`"Nova conversa"` fallback; frontend list renders the stored name via the existing label path. |
+| A2-18 | Given `--async` argv or truthy `CHAT_SEQUENCES_ASYNC`, When `main()` runs, Then async transport is used; Given neither, Then sync `POST /chat` behavior is byte-identical. |
+| A2-19 | Given fake polls queued→running→completed, When a 2-turn sequence runs async, Then the 202 `session_id` chains turns and the completed `outcome` is evaluated like sync. |
+| A2-20 | Given a poll returning `task_status=failed`, When the sequence runs, Then it FAILs with `error="task failed"` and remaining sequences still run. |
+| A2-21 | Given polls never reaching terminal within budget, When polling exhausts, Then the sequence FAILs with `error="task polling exhausted"`. |
+| A2-22 | Given HTTP errors on post/poll in async mode, When raised, Then labels match sync (`HTTP <status>`/class-only) and no token value is printed. |
+| A2-23 | Given outcome texts `foi encontrado` / `não foi encontrado`, When sequence 5 is evaluated, Then the not-found expectation passes; existing alternatives unchanged. |
+
+### 12.9 Frozen-feature impact, Plan 79 correction, outcome placeholder (decisions g, h)
+
+- **Frozen impact:** ACC-001…066 stay green; ACC-010/011/012
+  wording is compatible because the draft is additive session
+  state and trio/new-session semantics are untouched;
+  `features/**` zero-diff in this slice. Any future Gherkin change
+  requires explicit human freeze review (this §12 proposes deltas
+  only).
+- **Plan 79 ASM-6 correction (dated append at delivery, substance
+  frozen here):** ASM-6 is closed as follows. Fork B never calls
+  the aggregator: the exact endpoint returns the best applicable
+  coupons for that store+cart by definition, so an aggregator call
+  on B is redundant paid spend. Fork A reserves shipping before
+  exact checks: after `aggregator_coupons` (0.01), an exact call
+  (0.03) for a store is allowed only if the remaining budget still
+  covers it **plus** 0.02 per finalist for `shipping_quotes`
+  (`remaining >= 0.03 + 0.02 × n_finalists` after that
+  reservation); otherwise skip exact checks and quote shipping on
+  aggregator finalists. At the default 0.05 cap this yields
+  aggregator-only on A. Converged answers stay within cap;
+  unverified/blocked terms are labeled partial, never full.
+  Backend allocation remains model/prompt discipline under the
+  hard guard — no backend cap change.
+- **Files at delivery:** `apps/buyer-api/**` (tools/agent/stores/
+  main-reads/worker-parity via `save()`), `prompts.py` bullets,
+  `benchmarks/chat_sequences.py` + tests, buyer/frontend pin tests,
+  Plan 79 dated append, this §12.9b. `features/**`, `infra/**`,
+  `benchmarks/run.py`, `pyproject.toml` zero-diff.
+
+#### 12.9b Outcome (2026-12-15, branch `slice/context-lock-naming`, base main `65ea3fb`)
+
+Gauntlet run specifier → coder → cleaner → architect → hardender →
+QA (author ≠ reviewer; downstream reviewers fed diff + raw gates +
+A2 ids only). Loops: specifier step-cap ×1, coder step-cap ×2,
+cleaner step-cap ×1 (+ complexity extraction `main` cc 11→8),
+hardender step-cap ×1 (+ stale-pin fix loop ×3 inside stats
+collection), mutation ×1 (12 survivors killed via root-mirror tests;
+6/6 manual probes for mutmut blind spots: nested wrapper lock call,
+benchmarks async path ×4, prompt substring ×1 — prod restored
+byte-identical after each probe). Architect: PASS (deps 4/4 KEPT;
+save()-sync layering tension recorded non-blocking). QA verdict:
+see PR body (independent PASS required before merge).
+
+Implementation (touches only `apps/buyer-api/**`,
+`packages/shared-python/src/shared_python/prompts.py`,
+`apps/web/src/App.test.tsx` (test-only pin),
+`benchmarks/chat_sequences.py` + tests, `tests/**`, Plan 79 dated
+append, this §12; `features/**`, `infra/**`, `pyproject.toml`,
+`benchmarks/run.py`, seller-api zero-diff):
+
+- Lock-on-read: `product_catalog` detail success (exact §12.2
+  predicate; search never locks) writes `draft_product_id` /
+  `draft_store` / `draft_product_name` via agent state (best-effort
+  `.set` else mapping; bare contexts skip silently). Draft keys are
+  disjoint from the commit trio — a read can never masquerade as
+  `outcome.commits`. `commit_order` clears draft + overwrites trio
+  (ACC-010); `clear_product_lock` clears draft+trio, keeps history,
+  config, and session title (ACC-011). Read stays free (absent from
+  `TOOL_PRICES_USDC`, no `executor.execute`, ledger untouched).
+- Context line: `build_agent` splices `produto atual: <id> (<name>)
+  — loja <store>` (segment-omitting variants) immediately before
+  the PT-only bullet; no draft → prompt byte-identical to
+  `SYSTEM_PROMPT`; PT law stays last in the built prompt.
+- Budget guidance: two `SYSTEM_PROMPT` bullets — chosen-store path
+  exact+shipping only, never aggregator; open path aggregator
+  first, reserve 0.02/finalist shipping, exact only if the cap
+  covers call + reserved shipping; partial labeled partial. Plan 79
+  ASM-6 dated correction appended (§9 there). Backend cap/guard
+  unchanged.
+- Naming: `SessionRecord.title` (additive, schema v1; absent-title
+  items tolerated). `save()` choke-point in both stores promotes a
+  non-empty stripped `draft_product_name` (never empty-overwrite),
+  covering sync and async write-back. Reads prefer stored title,
+  else derived first-user-message title (Plan 69 pins intact).
+  Frontend already renders `summary.title` via
+  `truncateLabel || "Nova conversa"`; test-only pin added, no prod
+  change (short-id/date fallback rejected — breaks Plan 69 pins).
+- Runner async: `--async` argv token or `CHAT_SEQUENCES_ASYNC`
+  (`1`/`true`/`yes`) → `POST /chat/tasks` (202) + poll to terminal;
+  `completed` evaluated like sync, `failed` → `task failed`,
+  exhaustion → `task polling exhausted`; sync default unchanged.
+  `_NOT_FOUND_PATTERN` gains `foi encontrado`.
+
+Gates (principal-run; mutation gate re-run standalone on the identical
+tree after the aggregate run's mutation leg was lost to a harness
+restart — same tree, `survived=0 unchecked=0`):
+
+```
+PASS test       (3638 passed, 29 skipped)
+PASS lint
+PASS complexity (743 functions, 0 at/over CRAP 10)
+PASS deps       (4 contracts kept)
+PASS duplication (28 clones, 0.78%)
+PASS mutation   (survived=0, unchecked=0)
+```
+
+ACC-001…066 green (`features/` 80 passed, 29 skipped in the gate's
+test leg). **No live runs in this slice** — the coordinator deploys
+BuyerLambda and re-runs `benchmarks/chat_sequences.py --async` live
+within the <$0.10 cap (sync coupon-turn Lambda 29000ms timeouts were
+the false-fail class this transport fixes). Live LLM fork discipline
+remains prompt-only until that rerun evidences it (§12.11).
+
+### 12.10 Tests and mutation-sensitive branches (decision i)
+
+- **Lock:** each A2-01…A2-07 payload class (success unfiltered/
+  filtered, every no-lock class, search-untouched, replace,
+  store set/clear, name absent/empty/non-string, commit-clears-
+  draft, clear-clears-draft+trio); bare-context (no agent/state)
+  no-raise pin; zero-spend pin (no `executor.execute`, ledger
+  unchanged, absent from `TOOL_PRICES_USDC`).
+- **Context line:** all four formats, absent-draft byte-identity,
+  built-prompt PT-last-line, in-turn draft visible next turn.
+  Update the `system_prompt is SYSTEM_PROMPT` identity pin to
+  equality-when-no-draft (coder test touch, noted §12.11).
+- **Prompt:** the five §12.4 substrings (whitespace-normalized),
+  all CAT-18 pins, PT-last-line, cap/guard prices unchanged.
+- **Title:** default `None`; InMemory+Dynamo round-trip incl.
+  `save()` UPDATE and create item; absent-title old-item tolerance;
+  sync path (A2-13) and async write-back path (A2-14) promotion;
+  precedence (A2-15) incl. all Plan 69 derived pins; clear-survives
+  (A2-16); new-session fallback (A2-17); frontend list pin.
+- **Async runner (fake transport, offline):** flag and env
+  enablement + sync-default identity; queued→running→completed
+  lifecycle with session chaining; `failed` → `task failed`;
+  exhaustion/unknown-status → `task polling exhausted`; HTTP
+  post/poll errors class-only with no token leak; missing
+  `task_id` in 202 body.
+- **Regex:** `foi encontrado`, `não foi encontrado`, full-sentence
+  pin; existing alternatives still match.
+- **Mutation-sensitive branches for the hardender:** draft-vs-trio
+  key names (masquerade mutant), each no-lock guard, store
+  set-vs-clear inversion, name-empty title guard, `save()`-sync
+  direction (promote-only, never erase), precedence order,
+  commit-clears-draft vs retain, context-line segment omission,
+  async terminal set {completed, failed} only, both error labels,
+  `foi encontrado` substring presence.
+
+### 12.11 Risks
+
+- `test_agent.py` asserts `system_prompt is SYSTEM_PROMPT`
+  (identity): `build_agent` splicing must relax it to
+  equality-when-no-draft without weakening the CAT pins.
+- Dynamo `save()` gains `title` in the CAS UPDATE expression —
+  version-conflict/retry paths (incl. `_persist_session` reload)
+  must stay green; a title-only regression test is required.
+- Bare tool contexts in existing catalog tests carry no
+  agent/state: the wrapper's best-effort lock guard (§12.2) is
+  load-bearing; removing it breaks CAT-01…23 fixtures.
+- Built-prompt splice order (§12.3) is pinned so a future prompt
+  edit cannot silently demote the PT-only law from last position.
+- Live LLM behavior remains unproven offline (§9): fork-B exact-
+  only and A2 reserve-shipping are prompt discipline under the
+  hard guard until a live `chat_sequences.py` rerun evidences
+  them; seq. 4 may now search instead of clarifying (watch live).
+
