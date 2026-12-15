@@ -91,31 +91,26 @@
 
     <!-- 4 · COMO / GAUNTLET -->
     <section class="step station wide gauntlet-station" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
-             data-notes="Como (reserva · perguntas de confiança, antes de Mutação) — não desloca demo nem KPI. Caminhar pelos estágios em inglês, de cima para baixo: Specifier escreve a spec; Human freezes — o humano congela o aceite antes do código; Coder implementa + testes focados; Cleaner (duplicação/CRAP); Architect (dependências); Hardender (mutação); QA clean em contexto limpo — só vê diff + saída crua dos gates + aceite congelado, nunca o resumo do autor. Corredor polonês: autor ≠ revisor, cada juiz é outro agente e o loop-back volta ao dono, máx. 2 voltas por causa e depois escala ao humano. Merge só pelo coordinator (humano) com gates verdes; gates fixados são a verdade, resumo de modelo não. Honesto (D4): a separação vale por contexto limpo + dono exclusivo de cada gate a jusante, não por negação mecânica de permissão em subagentes (sondada e falsificada — gauntlet.md §2).">
+             data-notes="Como (reserva · perguntas de confiança, antes de Mutação) — não desloca demo nem KPI. Caminhar pelo grafo, esquerda→direita: Specifier (spec + deltas Gherkin) → Human freeze (humano congela o aceite) → Coder (TDD + testes focados; não roda os próprios juízes) → Cleaner (duplicação + CRAP + dead code; dono do CRAP: complexity.sh via radon cc × coverage, CRAP = cc²·(1−cov)³+cc, teto <10 (ADR 0005), só splits que preservam comportamento — coder tem crap* negado) → Architect (direção de dependências, report-only) → Hardender (mutmut: dono do gate de mutação via mutation.sh; survivors morrem por pins só-de-testes, fix de produção volta ao Coder; PASS = survived=0 E unchecked=0 — cleaner pode espiar contadores, nunca roda) → QA clean-context (último papel; não roda CRAP nem mutmut: verifica o aceite congelado via interfaces públicas, recebe só diff + saída crua dos gates) → (PASS) Human sign-off. Bounce-backs tracejados voltam ao Coder (CRAP≥10/clones, survivors, bounce do QA), máx. 2 voltas por causa e depois escala ao humano. gauntlet_main roda o agregado check.sh nos freeze points (os dois números lado a lado; posse continua Cleaner/Hardender). Merge (coordinator) fecha o loop, só com gates verdes. Corredor polonês: autor ≠ revisor em cada estação. Honesto (D4): a separação vale por contexto limpo + dono exclusivo de cada gate a jusante.">
       <p class="kicker">Como · o gauntlet</p>
       <h2>Gauntlet, o <em>Corredor Polonês</em></h2>
       <div class="gauntlet-cols">
-        <div>
-          <div class="stage-merge-row">
-            <ol class="stage-list">
-              <li>Specifier</li>
-              <li class="human-gate">Human freezes</li>
-              <li>Coder</li>
-              <li>Cleaner</li>
-              <li>Architect</li>
-              <li>Hardender</li>
-              <li>QA clean</li>
-            </ol>
-            <div class="merge-side">
-              <span class="g-chip accent">Merge (coordinator)</span>
-              <p class="small">↺ fecha o loop<br>loop-back máx. 2 → volta ao dono</p>
-            </div>
+        <div class="gauntlet-graph">
+          <ol class="pill-flow">
+            <li class="pill"><span class="pill-name">Specifier</span><span class="pill-sub">spec + Gherkin deltas</span></li>
+            <li class="pill human"><span class="pill-name">Human freeze</span></li>
+            <li class="pill"><span class="pill-name">Coder</span><span class="pill-sub">TDD + focused tests</span></li>
+            <li class="pill"><span class="pill-name">Cleaner</span><span class="pill-sub">duplication + CRAP + dead code</span><span class="pill-badge badge-crap">CRAP &lt; 10</span></li>
+            <li class="pill"><span class="pill-name">Architect</span><span class="pill-sub">deps direction, report-only</span></li>
+            <li class="pill"><span class="pill-name">Hardender</span><span class="pill-sub">mutmut survivor killing</span><span class="pill-badge badge-mut">mutmut → survived=0</span></li>
+            <li class="pill"><span class="pill-name">QA clean-context</span><span class="pill-sub">frozen acceptance</span></li>
+            <li class="pill human"><span class="pill-name">Human sign-off</span><span class="pill-sub">PASS</span></li>
+          </ol>
+          <p class="feedback-strip">CRAP≥10 · clones ↺ Coder — survivors ↺ Coder — bounce ↺ Coder</p>
+          <div class="merge-row">
+            <span class="g-chip accent merge-pill">Merge (coordinator)</span>
+            <p class="small merge-note">↺ fecha o loop<br>loop-back máx. 2</p>
           </div>
-          <ul class="checks">
-            <li><strong>Autor ≠ revisor</strong> — juiz vê só diff + gates.</li>
-            <li><strong>Aceite congelado antes do código</strong>; gate vermelho volta.</li>
-            <li><strong>Merge só com gates verdes</strong>.</li>
-          </ul>
         </div>
         <img class="gauntlet-img" src="../assets/running-the-gauntlet.jpeg" alt="Gravura antiga em preto e branco de um corredor humano em fila">
       </div>
