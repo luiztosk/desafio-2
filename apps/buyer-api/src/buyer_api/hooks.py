@@ -29,6 +29,19 @@ TOOL_PRICES_USDC: dict[str, Decimal] = {
     "shipping_quotes": Decimal("0.02"),
 }
 
+# Shipping headroom the exact applicable-coupons call must not strand:
+# single-sourced from the shipping price so the two can never drift.
+SHIPPING_RESERVE_USDC = TOOL_PRICES_USDC["shipping_quotes"]
+
+# Only the exact call is guarded; aggregator/shipping stay exempt.
+RESERVE_GUARDED_TOOLS = frozenset({"store_applicable_coupons"})
+
+RESERVE_GUIDANCE = (
+    "do_not_retry_store_applicable_coupons; compose the best offer from "
+    "aggregator_coupons and shipping_quotes results already obtained and "
+    "call commit_order once with the winning store, product_id and coupon_code"
+)
+
 QUOTA_CANCEL_REASON = "Monthly usage limit reached. Update limits in User Details."
 
 
@@ -37,6 +50,8 @@ class BudgetGuardCore:
 
     def __init__(self, ledger: Any) -> None:
         self.ledger = ledger
+        # Per-process map (Lambda container/short-lived test stacks); keyed by task_id, entries are small.
+        self._exact_reserved: dict[str, set[str]] = {}
 
     # --- invocation-level quota (monthly credits) -------------------------
 
@@ -81,7 +96,54 @@ class BudgetGuardCore:
                 "required": float(price),
                 "remaining": float(remaining),
             }
+        blocked = self._reserve_guard_block(
+            tool_name, task_id, tool_use_id, price, remaining
+        )
+        if blocked is not None:
+            return blocked
+        if tool_name in RESERVE_GUARDED_TOOLS:
+            self._exact_reserved.setdefault(task_id, set()).add(tool_use_id)
         return {"reserved": True, "price": float(price), "remaining": float(remaining)}
+
+    def _reserve_guard_block(
+        self,
+        tool_name: str,
+        task_id: str,
+        tool_use_id: str,
+        price: Decimal,
+        remaining: float,
+    ) -> dict[str, Any] | None:
+        """Block a guarded reserve that would strand < the shipping reserve.
+
+        Boundary: the FIRST exact in the band stays ALLOWED (frozen
+        ACC-087 funds agg->applicable at cap 0.05, spend 0.04, shipping
+        budget-blocked; ACC-001/002/004/006/060 also pin first-exact
+        successes, incl. remaining_after == 0). SUBSEQUENT exacts in the
+        band (different tool_use_id, a prior exact already allowed this
+        task) block+release to preserve shipping (live seq3 multi-exact).
+        """
+        if tool_name not in RESERVE_GUARDED_TOOLS:
+            return None
+        remaining_after = Decimal(str(remaining))
+        if not (Decimal(0) < remaining_after < SHIPPING_RESERVE_USDC):
+            return None
+        recorded = self._exact_reserved.get(task_id, set())
+        if tool_use_id in recorded:
+            return None
+        if not recorded:
+            return None
+        self.settle_for(tool_name, task_id, tool_use_id, success=False)
+        remaining_before = remaining_after + price
+        return {
+            "blocked": "budget_reserve",
+            "tool": tool_name,
+            "required": float(price + SHIPPING_RESERVE_USDC),
+            "remaining": float(remaining_before),
+            "remaining_usdc": float(remaining_before),
+            "price_usdc": float(price),
+            "shipping_reserve_usdc": float(SHIPPING_RESERVE_USDC),
+            "guidance": RESERVE_GUIDANCE,
+        }
 
     # --- settle or release after the call ---------------------------------
 
