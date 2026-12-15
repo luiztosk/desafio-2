@@ -304,10 +304,17 @@ def test_prompt_budget_reserve_guidance_pins():
         "never end a buy-intent turn with a ranking and no commit",
         "honest partial ranking labeled partial",
         "never call aggregator_coupons on that path",
+        "Final step on buy intent: after composing the best offer (including shipping when quoted, or the best partial offer when a paid tool was blocked), call commit_order exactly once with the winning store, product_id and coupon_code (or null) BEFORE your final answer text",
+        "Blocked-but-composed still commits; label the presentation partial",
+        "Commit nothing on non-buy turns, or when the cap is truly exhausted with no composed option (label any ranking partial)",
     ]:
         assert needle in text, needle
 
 
 def test_prompt_portuguese_bullet_stays_last_nonempty_line():
+    assert (
+        SYSTEM_PROMPT.count("- Always answer the user in Portuguese, never in English.")
+        == 1
+    )
     non_empty = [line for line in SYSTEM_PROMPT.splitlines() if line.strip()]
     assert non_empty[-1] == "- Always answer the user in Portuguese, never in English."

@@ -206,6 +206,44 @@ def test_free_tool_specs_names_and_no_context_param():
         assert "tool_context" not in dumped
 
 
+def test_commit_order_spec_surface_trigger_example_and_schema_unchanged():
+    # Spec-surface probe only: proves the model-facing description and
+    # schema reach the registry through the real build_agent. It does NOT
+    # prove a live model will choose to call commit_order; live seq3/seq9
+    # post-deploy is the witness for that choice.
+    _stack, agent = _build()
+    specs = {spec["name"]: spec for spec in agent.tool_registry.get_all_tool_specs()}
+    spec = specs["commit_order"]
+    description = " ".join(spec["description"].split())
+    lowered = description.lower()
+    for needle in [
+        "call this when the user wants to buy",
+        "about to present the winning offer",
+        "before your final text answer, not after it",
+        "exactly once",
+        "most recent tool results for this product/store",
+        "never from the example",
+        "no applicable coupon",
+        "coupon_code: null",
+        "never include prices or shipping",
+        "do not call it for price-only questions",
+        "greetings",
+        "clarification",
+        "no composed offer",
+        "after it returns, write your final answer",
+    ]:
+        assert needle in lowered, needle
+    for example_value in ("libre_store", "fone-xyz", "PRIMEIRA30"):
+        assert example_value in description, example_value
+    assert "model_dump" not in lowered
+    assert "coerced" not in lowered
+    schema = spec["inputSchema"]["json"]
+    assert schema["required"] == ["commit"]
+    inner = schema["$defs"]["OrderCommit"]
+    assert set(inner["properties"]) == {"store", "product_id", "coupon_code"}
+    assert inner["required"] == ["store", "product_id"]
+
+
 # ---------------------------------------------------------------------------
 # PaidTools internal Python API preserved + wrapper server-side sourcing
 # ---------------------------------------------------------------------------
@@ -280,8 +318,11 @@ def test_paid_model_tools_keys_and_specs():
 
 # ---------------------------------------------------------------------------
 # REG-04: mocked-model loop executes commit_order end-to-end
+# Scripted probe: proves plumbing (dict input, state trio) only, not live
+# model choice to call commit_order.
 # ---------------------------------------------------------------------------
-def test_mocked_loop_commit_order_end_to_end():
+@pytest.mark.parametrize("coupon_code", ["PRIMEIRA30", None])
+def test_mocked_loop_commit_order_end_to_end(coupon_code):
     stack = make_stack()
     model = _ScriptedModel(
         [
@@ -292,7 +333,7 @@ def test_mocked_loop_commit_order_end_to_end():
                     "commit": {
                         "store": "libre_store",
                         "product_id": "fone-xyz",
-                        "coupon_code": "PRIMEIRA30",
+                        "coupon_code": coupon_code,
                     }
                 },
             ),
@@ -308,7 +349,7 @@ def test_mocked_loop_commit_order_end_to_end():
     )
     assert agent.state.get("product_id") == "fone-xyz"
     assert agent.state.get("locked_store") == "libre_store"
-    assert agent.state.get("coupon_code") == "PRIMEIRA30"
+    assert agent.state.get("coupon_code") == coupon_code
     assert "<function_calls>" not in str(result)
     assert model.calls == 2
 

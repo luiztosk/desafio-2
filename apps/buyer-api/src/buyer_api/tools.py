@@ -64,15 +64,18 @@ def _clear_draft(state: Any) -> None:
     state.set("draft_product_name", None)
 
 
+# The strands loop may pass ``commit`` as a plain dict, so dict input is
+# normalized to OrderCommit below; direct OrderCommit callers unaffected.
 def commit_order(tool_context: Any, commit: OrderCommit) -> str:
-    """Commit the final purchase decision.
-
-    Call this tool LAST, once. Records store, product_id, and coupon_code in
-    agent.state for the evaluator to inspect. Prices and shipping are computed
-    by the checkout oracle from commit + invocation_state — never reported here.
-    (strands loop passes ``commit`` as a plain dict after pydantic
-    ``model_dump()`` validation, so dict input is coerced here; direct
-    ``OrderCommit`` callers are unaffected).
+    """Call this when the user wants to buy and you are about to present the
+    winning offer — BEFORE your final text answer, not after it. Call it
+    exactly once, with values copied from your most recent tool results for
+    this product/store (never from the example below). Example:
+    commit={"store": "libre_store", "product_id": "fone-xyz",
+    "coupon_code": "PRIMEIRA30"}. If your results confirm no applicable
+    coupon, use coupon_code: null. Never include prices or shipping. Do not
+    call it for price-only questions, greetings, clarification, or when you
+    have no composed offer; after it returns, write your final answer text.
     """
     if isinstance(commit, dict):
         commit = OrderCommit(**commit)
