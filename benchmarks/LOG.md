@@ -1,0 +1,40 @@
+# Benchmark pico — run log (Plan 82)
+
+Append-only record of pico run attempts (one entry per attempt). The
+live first run is principal-owned post-gates; entries are written from
+`benchmarks/pico.py::render_log_entry` output. Actual token usage is
+never metered in-process; actual USD is filled from Bedrock console
+readback by the operator — never fabricated.
+
+Entry template:
+
+```
+## YYYY-MM-DD — pico-s — <COMPLETE|PARTIAL|BLOCKED>
+- date: YYYY-MM-DD | commit: <short> | model: <profile id> | config: <12-hex sha256 of canonical {tier, arms, cap, model_id, case names}>
+- projected_usd: <per arm> | actual tokens: not metered in-process | actual_usd: <readback|pending>
+- x402_usdc (simulated test-USDC, separate from AWS): total <…> | per paid turn <…>
+- aws_inference_usd: projected <per arm vs $0.10 cap> | actual: not metered in-process / pending console readback
+- headline: Z R$… (commit …, score …) | AB R$… (diff −R$…, commit …, score …) | FULL R$… (diff −R$…, commit …, score …) | denom>0: S 10/10, M 19/20 (excluded counted)
+- no_commit_failures: Z [<case ids>] (n) | AB [<case ids>] (n) | FULL [<case ids>] (n)
+- notes: <waivers, aborts, console readback>
+```
+
+Notes
+
+- AB-best oracle construction (principal-approved): believed-argmin
+  store + oracle-applicable-or-None code at that store; uniqueness on
+  per-store believed totals. See `benchmarks/pico.py` docstring.
+- Quota shortfalls (flavour floors, M product repeats) are recorded as
+  waiver notes in `benchmarks/pico_cases.py` oracle tables; the
+  divergence floors (Plan 82 §3.2) are hard and never waived.
+- `pico-m` is defined-not-run until an explicit human/coordinator go
+  (`run_pico("pico-m", go=True)`); refusal is pinned by PICO-010.
+
+## 2026-12-15 — pico-s — BLOCKED
+- date: 2026-12-15 | commit: f602f52 | model: anthropic.claude-haiku-4-5 | config: 59317a81c748
+- projected_usd: z-no-paid $0.0720 | ab-agg-ship $0.0900 | full $0.0960 | actual tokens: not metered in-process | actual_usd: pending console readback
+- x402_usdc (simulated test-USDC, separate from AWS): Z total $0.0000 (per paid turn —) | AB total $0.0000 (per paid turn —) | FULL total $0.0000 (per paid turn —)
+- aws_inference_usd: projected z-no-paid $0.0720 | ab-agg-ship $0.0900 | full $0.0960 vs $0.10 cap | actual: not metered in-process / pending console readback
+- headline: BLOCKED — NoCredentialsError: Unable to locate credentials (0 case-runs attempted, $0 spent)
+- no_commit_failures: unattempted (0 runs) — BLOCKED before first case-run; no per-case failures recorded (cases were never attempted, not failed)
+- notes: Principal-executed first attempt 2026-12-15 (§8 model-unavailable branch): `python -m pico pico-s --results results_pico_s.json` from benchmarks/ exited BLOCKED `NoCredentialsError: Unable to locate credentials`; completed_case_runs 0, zero model calls, $0 spent, no results_pico_s.json written (correct per §8). Credentials absent in worktree env: no AWS_* env vars, no ~/.aws/credentials, worktree .env carries wallet/CDP keys only (no AWS/Bedrock keys; values not read). Commit f602f52 is the pre-slice base; config hash 59317a81c748 pins the pico tree (tier/arms/cap/model/case names). Unblock: operator rerun `python -m pico pico-s --results results_pico_s.json` from benchmarks/ with Bedrock credentials for the global Haiku profile. pico-m NOT run. Actual USD pending console readback (no calls made).
