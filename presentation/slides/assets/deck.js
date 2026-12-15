@@ -1,8 +1,9 @@
 /* Zooming-canvas deck engine (impress-style, zero dependencies, offline-safe).
    Steps carry data-x/data-y/data-rotate/data-scale; the camera applies the
    inverse transform on #world. Fragments (.frag) step before advancing.
-   Keys: Space/→/PageDown next · ←/PageUp back · O overview · S speaker notes ·
-   Home first · End last. Hash routing: #/<index>. */
+   Keys: Space/→/PageDown/Wheel↓ next · ←/PageUp/Wheel↑ back · O overview ·
+   S speaker notes · Home first · End last. Mouse clicks do not advance.
+   Hash routing: #/<index>. */
 (function () {
   "use strict";
   var world = document.getElementById("world");
@@ -111,10 +112,18 @@
     else if (e.key === "s" || e.key === "S") notes.hidden = !notes.hidden;
   });
 
-  document.getElementById("viewport").addEventListener("click", function (e) {
-    if (e.target.closest("#notes")) return;
-    next();
-  });
+  var lastWheelAt = 0;
+  document.addEventListener("wheel", function (e) {
+    if (!notes.hidden) return;
+    var d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (e.deltaMode === 1) d = d * 16;
+    if (Math.abs(d) < 24) return;
+    var now = Date.now();
+    if (now - lastWheelAt < 650) return;
+    lastWheelAt = now;
+    if (d > 0) next(); else prev();
+    e.preventDefault();
+  }, { passive: false });
 
   var touchX = null;
   document.addEventListener("touchstart", function (e) { touchX = e.changedTouches[0].clientX; }, { passive: true });
