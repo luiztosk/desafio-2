@@ -17,12 +17,12 @@ Notas completas vivem em cada slide (`data-notes`, tecla `S`).
 
 ## 1:20–3:20 · Solução (2 min)
 
-Percorrer os 4 nós, um clique por nó:
+Caminhar pelo diagrama verde/azul (estação sem fragmentos):
 
-1. Conversa em linguagem natural ("preciso de um fone até 14h, menor custo final").
-2. **Antes de assinar qualquer coisa**, o sistema confere saldo + teto. O chat não pode aumentá-lo.
-3. Consulta paga via x402: servidor responde 402 → agente assina (EIP-712) → retry recebe o recurso. Preços públicos: 0,01 / 0,02 / 0,03 USDC.
-4. Liquidação: facilitador CDP submete em cadeia e paga US$ 0,01 → seller em USDC (Base Sepolia).
+- Verde, sem gastar nada, resolve o produto exato; depois o azul gasta só onde muda a comparação — loja fixa vai direto ao exato, aberta compara todas com cupom e frete; convergem e a resposta sai dentro do orçamento do turno. Acertou: mostra o resultado e pode começar outro produto na mesma sessão; errou: volta antes do azul ou admite o limite sem inventar ranking.
+- **Antes de assinar qualquer coisa**, o sistema confere saldo + teto. O chat não pode aumentá-lo.
+- Consulta paga via x402: 402 → assina (EIP-712) → retry recebe; o facilitador CDP liquida US$ 0,01 ao seller (Base Sepolia).
+- Em desenho, ainda não construído: traces ao lado do chat, por turno, com verde grátis, amarelo pago e vermelho erro.
 - Frase-âncora: "Sem pagamento válido, o recurso nunca é entregue — fail-closed."
 - Exemplo concreto: "O mesmo fone: loja A etiqueta R$ 200; com PRIMEIRA30 cai para R$ 175 antes do frete" (caso real dos benchmarks: 208,25 → 188,25).
 
@@ -43,12 +43,19 @@ Reserve 90s para demo, 90s para números:
 - Margem por chamada paga: 90–97% a preços atuais.
 - Fonte completa: `docs/plans/53-unit-economics.md`.
 
+## Gauntlet (reserva · antes de Mutação)
+
+- Uma frase: "Quem fez não julga o próprio código: aceite congelado por humano antes do código, gates determinísticos fixados são a verdade, e volta no máximo 2 vezes pelo mesmo motivo."
+- Caminhar pelos chips: especificador → humano congela → codificador → limpeza → arquiteto → mutações → QA limpo (só diff + gates crus) → coordenador faz merge só com gates verdes.
+- Gatilho: reserva/perguntas — não desloca demo (90s) nem KPI (90s). Detalhe: `presentation/gauntlet.md`.
+
 ## Mutação (reserva · perguntas de confiança)
 
 - Tendência: o ledger começou com 110 mutantes que nenhum teste coletado alcançava; 75 testes depois, 0/0 — e os 5 equivalentes viraram decisão humana + refactor, não afrouxamento. Repo: 764 → 3.944 mutantes mortos, sobreviventes 0.
 - Frase para dizer: "Esta comparação é a única coisa entre a assinatura de uma chave errada e um cabeçalho de pagamento que afirma ser nosso — e, por uma fatia, o teste de mutação provou que nenhum teste que o gate realmente executa estava olhando para esta linha."
 - Limite honesto: o facilitador do seller reverifica o ecrecover contra o `from`, rejeita a prova forjada; fundos não se movem nesse caminho. O que quebra é o contrato de integridade exatamente na fronteira que cria a autorização, silenciosamente, numa "limpeza" de um caractere.
 - Gatilho: reserva/perguntas — não desloca demo (90s) nem KPI (90s); entra com "como confiam no código dos agentes?" ou tempo sobrando. Detalhe: `docs/plans/74-mutation-metrics.md` §3.2, `presentation/gauntlet.md`.
+- [GIF amanhã: mutante atravessa → teste novo mata]
 
 ## Perguntas prováveis (1 min + sobra)
 
@@ -58,6 +65,7 @@ Reserve 90s para demo, 90s para números:
 - "Por que Lambda e não ECS?" → SCP da conta educacional nega ELB/CloudFront; stacks Fargate seguem no repo para contas sem restrição (Plan 52).
 - "Isso é lucro?" → Aos preços atuais, sim acima de ~39 jornadas/mês; detalhe no Plan 53.
 - "O que falta para produção?" → Login Cognito na UI (Plan 55, em desenho), signer KMS, simulação mainnet com preço de equilíbrio.
+- "Estado perdido entre turnos?" → Causa: isolamento por cópia do `AgentState` (Plan 77 §13) — corrigido com sincronização de volta ao fim do turno.
 
 ## Nunca dizer
 

@@ -1,0 +1,31 @@
+flowchart LR
+    subgraph VERDE["Verde · grátis"]
+        G["Resolve produto"]
+    end
+    subgraph AZUL["Azul · pago"]
+        F{"Loja?"}
+        B["Exato + frete"]
+        A["Compara todas"]
+        C["Converge"]
+        S["Sucesso<br/>novo ciclo"]
+    end
+    G --> F
+    F -->|"fixa"| B
+    F -->|"aberta"| A
+    B --> C
+    A --> C
+    C --> S
+    S --> G
+
+    classDef verde fill:#0f2e1d,stroke:#2ea043,stroke-width:2px,color:#e8e6df
+    classDef azul fill:#12294d,stroke:#6aa2ff,stroke-width:2px,color:#e8e6df
+    classDef fork fill:#2a2103,stroke:#e8b64c,stroke-width:2px,color:#f5d78a
+    classDef ok fill:#14532d,stroke:#2ea043,stroke-width:2px,color:#e8e6df
+
+    class G verde
+    class B,A,C azul
+    class F fork
+    class S ok
+
+    style VERDE stroke:#2ea043,stroke-dasharray:6 4,fill:transparent,color:#7ee2a0
+    style AZUL stroke:#6aa2ff,stroke-dasharray:6 4,fill:transparent,color:#9db9ff

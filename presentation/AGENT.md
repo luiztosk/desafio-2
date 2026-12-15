@@ -45,7 +45,10 @@ language); this file and `gauntlet.md` are English (repo rule).
 - Use a language-tagged block (`class="language-python"` for Python)
   inside a plain container (e.g. `div.excerpt`); never reuse a text
   card class for code.
-- At most 12 lines per excerpt, ellipsis lines included. Omissions
+- At most 12 lines per excerpt, ellipsis lines included. Mutation/change
+  excerpts: at most 4 lines. General excerpts: at most 12 lines.
+  Rationale (human tightening 2026-12-15): mutation demos must stay
+  glanceable; one changed line and its immediate context only. Omissions
   inside an excerpt are a single ellipsis-only line — never blank
   lines, comments, or "..." inline fragments.
 - The changed / mutated line uses ONE accent style, identical
@@ -99,7 +102,8 @@ language); this file and `gauntlet.md` are English (repo rule).
 - [ ] Each changed station: one claim, ≤6 bullets, ≤85 visible
       tokens counted with the §1 method (report the count).
 - [ ] Every excerpt: `path:line-range` header, language tag,
-      ≤12 lines, single `.hit` line, re-read from the live tree.
+      ≤12 lines (≤4 for mutation/change excerpts), single `.hit` line,
+      re-read from the live tree.
 - [ ] Every changed slide screenshotted from repo-root serving,
       each image viewed, defects fixed and re-shot until clean;
       binary/version/viewport/URL/date recorded.

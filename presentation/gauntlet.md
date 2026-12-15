@@ -4,16 +4,16 @@
 > is in English (repo language rule). Spoken lines in §3 quote pt-BR
 > audience-facing text with an English gloss. Every path and command cited
 > below was verified to exist in this worktree on 2026-12-13; recounts
-refreshed 2026-12-14 on base `e0519cd` (see §Recounts).
+refreshed 2026-12-15 on base `11e7245` (see §Recounts).
 
 ## Recounts (run by the author; methods and actual results)
 
 | Recount | Method | Actual result |
 |---|---|---|
-| Distinct ACC ids | `grep -rhoE "ACC-[0-9]{3}" features/*.feature \| sort -u \| wc -l` | **85** = ACC-001…066 + ACC-072…090; ACC-067…071 absent |
-| Scenario lines | `grep -c Scenario features/*.feature` (001:7, 002:4, 003:7, 004:10, 005:13, 006:19, 007:6, 008:7, 009:8, 010:4) | **85** |
-| BDD-bound ACC tags | Count of `BOUND_ACC_TAGS` entries in `features/conftest.py` (set literal, lines 47–113; AST-parsed for this refresh). Unbound = distinct − bound | **65** bound — say "85 tagged, 65 BDD-bound", never "all bound". Unbound (20): ACC-015, ACC-017, ACC-018, ACC-025, ACC-028, ACC-046, ACC-048, ACC-049, ACC-050, ACC-051, ACC-052, ACC-063, ACC-064, ACC-072…078. Unbound scenarios are collected as explicit skips with a reason, not deleted (see `features/conftest.py` `SKIP_REASON`). |
-| Test function definitions | `grep -rn "def test_" --include="*.py" apps packages tests benchmarks features \| wc -l` | **1831** definitions (apps 628, packages 180, tests 958, benchmarks 65, features 0). These are *definitions in the scoped directories*, not collected items; parametrization expands some definitions into many collected cases, so the collected-item count differs. |
+| Distinct ACC ids | `grep -rhoE "ACC-[0-9]{3}" features/*.feature \| sort -u \| wc -l` | **95** = ACC-001…066 + ACC-072…091 + ACC-108…116; ACC-067…071 and ACC-092…107 absent |
+| Scenario lines | `grep -c Scenario features/*.feature` (001:7, 002:4, 003:7, 004:10, 005:13, 006:19, 007:6, 008:7, 009:8, 010:4, 011:9) | **94** |
+| BDD-bound ACC tags | Count of `BOUND_ACC_TAGS` entries in `features/conftest.py` (set literal, lines 47–113; AST-parsed for this refresh). Unbound = distinct − bound | **65** bound — say "95 tagged, 65 BDD-bound", never "all bound". Unbound (30): ACC-015, ACC-017, ACC-018, ACC-025, ACC-028, ACC-046, ACC-048, ACC-049, ACC-050, ACC-051, ACC-052, ACC-063, ACC-064, ACC-072…078, ACC-091, ACC-108…116. Unbound scenarios are collected as explicit skips with a reason, not deleted (see `features/conftest.py` `SKIP_REASON`). |
+| Test function definitions | `grep -rn "def test_" --include="*.py" apps packages tests benchmarks features \| wc -l` | **2251** definitions (apps 809, packages 180, tests 1112, benchmarks 150, features 0). These are *definitions in the scoped directories*, not collected items; parametrization expands some definitions into many collected cases, so the collected-item count differs. |
 
 Other verified repository facts: `.kilo/agent/` holds 7 `gauntlet_*.md`
 files; `.kilo/command/` holds `gates.md`, `review-clean.md`, `handoff.md`;
@@ -51,9 +51,9 @@ R5 detail:
 **Which layer is the challenge test layer?** The pytest behaviour tests —
 including the frozen Gherkin ACC bindings in `features/*.feature` executed
 via pytest-bdd (`features/conftest.py`, `features/steps/`) — **are** the
-challenge test layer: 85 tagged ACC ids, **65 BDD-bound** (the other 20 are
-collected as explicit reasoned skips in this slice), 85 Scenario lines, and
-1831 `def test_` definitions across `apps packages tests benchmarks
+challenge test layer: 95 tagged ACC ids, **65 BDD-bound** (the other 30 are
+collected as explicit reasoned skips in this slice), 94 Scenario lines, and
+2251 `def test_` definitions across `apps packages tests benchmarks
 features`. Hosted CI (`.github/workflows/ci.yml`) runs the lint, test
 and web-build jobs on PRs and pushes to `main`; the mutation
 meta-gate stays local by design (see R1). Mutation, coverage, CRAP < 10,
@@ -112,7 +112,7 @@ Kilo mapping (all verified in this worktree):
 | QA owns frozen acceptance | `.kilo/agent/gauntlet_qa.md` (read-only; runs `pytest` over `features/`) | `.kilo/agent/gauntlet_qa.md`, `features/*.feature`, `features/conftest.py` |
 | Commands | `/gates` (principal, aggregate `check.sh`, verbatim output, exit≠0 = loop back); `/review-clean` (`gauntlet_qa`, diff + raw gate output + frozen ids only); `/handoff` (fixed template) | `.kilo/command/gates.md`, `.kilo/command/review-clean.md`, `.kilo/command/handoff.md` |
 | Pinned gates (6, aggregate order) | `scripts/gates/check.sh` runs `test lint complexity deps duplication mutation` — order matters: the test gate emits `coverage.json` consumed by the complexity/CRAP gate | `scripts/gates/check.sh` |
-| Frozen acceptance via pytest-bdd | `features/*.feature` (85 tagged ACC ids, 65 BDD-bound) collected by `features/conftest.py` through pytest-bdd scenario machinery; unbound scenarios skip with explicit reason | `features/conftest.py`, `features/steps/` |
+| Frozen acceptance via pytest-bdd | `features/*.feature` (95 tagged ACC ids, 65 BDD-bound) collected by `features/conftest.py` through pytest-bdd scenario machinery; unbound scenarios skip with explicit reason | `features/conftest.py`, `features/steps/` |
 | Parallel slices, PR-only integration | Agent Manager worktree-per-slice (`slice/<topic>` branches), PR-only merge to `main`, plus the local pre-push main guard in `.githooks/pre-push` | `docs/plans/19-agent-manager-worktrees.md`, `.githooks/pre-push` |
 
 **Honest D4 caveat (mandatory).** Role separation in Kilo subagents is
