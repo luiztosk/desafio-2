@@ -507,11 +507,12 @@ function assertZeroForbiddenTypes(template: TemplateJson, stack: string): void {
 // APIs returned no Access-Control-Allow-Origin on OPTIONS, so the web
 // origins must be pinned exactly (no wildcard). AllowMethods mirrors
 // the browser routes (GET /admin/traces, POST /chat, PUT /settings,
-// POST /admin/invites) plus OPTIONS itself. ExposeHeaders stays empty:
+// POST /admin/invites, PATCH /sessions/{session_id} star toggle) plus
+// OPTIONS itself. ExposeHeaders stays empty:
 // the web code reads no response headers.
 const EXPECTED_BUYER_CORS_CONFIGURATION = {
   AllowHeaders: ['Authorization', 'Content-Type'],
-  AllowMethods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+  AllowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
   AllowOrigins: [
     'https://desafio2-web-826373215570.s3.amazonaws.com',
   ],
@@ -690,7 +691,7 @@ describe('seller lambda stack (Plan 52 D1/D6/D7)', () => {
 describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
   const template = templates.buyerLambda;
 
-  it('has exactly 2 functions, 1 API, 11 routes, 1 authorizer, 1 integration', () => {
+  it('has exactly 2 functions, 1 API, 12 routes, 1 authorizer, 1 integration', () => {
     assert.equal(countOfType(template, 'AWS::Lambda::Function'), 2);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Api'), 1);
     assert.equal(countOfType(template, 'AWS::ApiGatewayV2::Authorizer'), 1);
@@ -708,6 +709,7 @@ describe('buyer lambda stack (Plan 52 D1/D5/D6/D7)', () => {
       'GET /settings',
       'GET /tools',
       'GET /traces',
+      'PATCH /sessions/{session_id}',
       'POST /admin/invites',
       'POST /chat',
       'POST /chat/tasks',
