@@ -12,7 +12,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 4037.71
     },
     "weight_kg": 3.9,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1002el917": {
     "name": "Nintendo Switch 2 256GB",
@@ -22,7 +51,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 4527.25
     },
     "weight_kg": 0.6,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1003el263": {
     "name": "Samsung Galaxy A17 128GB",
@@ -33,7 +91,37 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1066.8
     },
     "weight_kg": 0.2,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "phones",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1004el730": {
     "name": "Apple iPhone 16e 128GB",
@@ -42,7 +130,37 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 2839.63
     },
     "weight_kg": 0.2,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "phones",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1005el158": {
     "name": "JBL Tune 530BT Wireless Headphones",
@@ -53,7 +171,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 178.97
     },
     "weight_kg": 0.2,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1006el624": {
     "name": "Amazon Echo Dot (5th Generation)",
@@ -63,7 +210,41 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 417.35
     },
     "weight_kg": 0.3,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "audio",
+      "caixa de som",
+      "camera",
+      "casa inteligente",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart speaker",
+      "smart tv",
+      "smart_home",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1007el395": {
     "name": "Samsung 32-inch LED Smart TV",
@@ -72,7 +253,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1163.7
     },
     "weight_kg": 3.8,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_2001hw847": {
     "name": "NVIDIA GeForce RTX 5060 Ti 16GB Graphics Card",
@@ -82,7 +292,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 6636.08
     },
     "weight_kg": 1.2,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2002hw519": {
     "name": "AMD Ryzen 5 5500 Processor",
@@ -91,7 +321,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 716.78
     },
     "weight_kg": 0.3,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2003hw286": {
     "name": "Kingston NV3 1TB SSD",
@@ -102,7 +352,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 834.81
     },
     "weight_kg": 0.05,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2004hw661": {
     "name": "Kingston FURY Beast 16GB DDR5 Memory",
@@ -111,7 +381,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 496.34
     },
     "weight_kg": 0.05,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2005hw904": {
     "name": "Logitech M170 Wireless Mouse",
@@ -122,7 +412,29 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 42.79
     },
     "weight_kg": 0.09,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "gaming_pc",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "mouse gamer",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2006hw377": {
     "name": "Redragon Cobra Chroma RGB Gaming Mouse",
@@ -132,7 +444,29 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 87.87
     },
     "weight_kg": 0.12,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "gaming_pc",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "mouse gamer",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2007hw728": {
     "name": "AOC AGON G50 24-inch Gaming Monitor",
@@ -141,7 +475,29 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 708.71
     },
     "weight_kg": 3.5,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "gaming_pc",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "monitor gamer",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2008hw143": {
     "name": "Havit Fuxi H3 Wireless Gaming Headset",
@@ -152,7 +508,28 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 149.65
     },
     "weight_kg": 0.3,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "audio",
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_3001fu562": {
     "name": "Secretlab TITAN Evo Gaming Chair",
@@ -161,7 +538,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 3151.67
     },
     "weight_kg": 28.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3002fu918": {
     "name": "ThunderX3 TC5 Gaming Chair",
@@ -172,7 +561,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1027.62
     },
     "weight_kg": 17.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3003fu274": {
     "name": "DT3 Diana Gaming Chair",
@@ -182,7 +583,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1034.08
     },
     "weight_kg": 15.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3004fu689": {
     "name": "Herman Miller Aeron Office Chair",
@@ -191,7 +604,18 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 6893.83
     },
     "weight_kg": 18.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3005fu831": {
     "name": "Secretlab MAGNUS Pro Desk",
@@ -200,7 +624,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 4005.88
     },
     "weight_kg": 35.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "mesa gamer",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3006fu257": {
     "name": "ELG F80N Monitor Arm",
@@ -211,7 +647,18 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 170.31
     },
     "weight_kg": 1.8,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_4001so745": {
     "name": "Grand Theft Auto VI - PlayStation 5",
@@ -222,7 +669,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 507.17
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4002so386": {
     "name": "EA Sports FC 27 - PlayStation 5",
@@ -232,7 +691,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 382.71
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4003so651": {
     "name": "Mario Kart World - Nintendo Switch 2",
@@ -242,7 +713,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 375.17
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4004so924": {
     "name": "The Legend of Zelda: Ocarina of Time - Nintendo Switch 2",
@@ -252,7 +735,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 485.29
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4005so418": {
     "name": "Marvel's Spider-Man 2 - PlayStation 5",
@@ -262,7 +757,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 115.69
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4006so772": {
     "name": "God of War Hits - PlayStation 4",
@@ -273,7 +780,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 68.96
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4007so239": {
     "name": "Ghost of Tsushima - PlayStation 4",
@@ -283,7 +802,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 61.37
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4008so586": {
     "name": "Microsoft 365 Family (1 Year)",
@@ -293,7 +824,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 324.05
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4009so913": {
     "name": "Xbox Game Pass Ultimate (1 Month)",
@@ -303,7 +846,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 67.22
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_1008el3x9": {
     "name": "Samsung Galaxy S25 256GB",
@@ -314,7 +869,37 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 3329.85
     },
     "weight_kg": 0.2,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "phones",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1009el8m2": {
     "name": "Xiaomi Redmi Note 14 128GB",
@@ -324,7 +909,37 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 975.24
     },
     "weight_kg": 0.2,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "phones",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1010el5q7": {
     "name": "Samsung Galaxy Fit3 Smartwatch",
@@ -333,7 +948,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 245.35
     },
     "weight_kg": 0.03,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1011el9w4": {
     "name": "Apple iPhone 17 256GB",
@@ -344,7 +988,37 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 5025.7
     },
     "weight_kg": 0.2,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "phones",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1012el2n8": {
     "name": "Amazon Fire TV Stick HD",
@@ -354,7 +1028,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 357.34
     },
     "weight_kg": 0.05,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1013el6r3": {
     "name": "JBL Flip 7 Portable Speaker",
@@ -363,7 +1066,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 657.4
     },
     "weight_kg": 0.7,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1014el8t5": {
     "name": "Samsung 50-inch Crystal UHD 4K Smart TV",
@@ -374,7 +1106,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 2559.74
     },
     "weight_kg": 12.0,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1015el4v9": {
     "name": "Samsung Galaxy A57 5G 128GB",
@@ -384,7 +1145,37 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1940.07
     },
     "weight_kg": 0.2,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "phones",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1016el1z6": {
     "name": "Motorola Moto G35 5G 128GB",
@@ -393,7 +1184,37 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 1056.86
     },
     "weight_kg": 0.2,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "phones",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1017el7b2": {
     "name": "Apple Watch Series 11 45mm",
@@ -404,7 +1225,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 2924.68
     },
     "weight_kg": 0.05,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1018el3d8": {
     "name": "Xiaomi Poco X7 256GB",
@@ -414,7 +1264,37 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 1561.13
     },
     "weight_kg": 0.2,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "phones",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1019el9f5": {
     "name": "Sony WH-1000XM6 Wireless Headphones",
@@ -423,7 +1303,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 2426.75
     },
     "weight_kg": 0.3,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1020el2h7": {
     "name": "LG 55-inch UHD 4K Smart TV",
@@ -434,7 +1343,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 2425.99
     },
     "weight_kg": 14.0,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1021el6j4": {
     "name": "Anker Soundcore P20i True Wireless Earbuds",
@@ -444,7 +1382,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 175.65
     },
     "weight_kg": 0.05,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1022el8s1": {
     "name": "Philips TAT1109 True Wireless Earbuds",
@@ -453,7 +1420,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 97.72
     },
     "weight_kg": 0.05,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1023el4a9": {
     "name": "Amazon Echo Show 5 (3rd Generation)",
@@ -464,7 +1460,41 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 549.8
     },
     "weight_kg": 0.4,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "audio",
+      "caixa de som",
+      "camera",
+      "casa inteligente",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart speaker",
+      "smart tv",
+      "smart_home",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1024el5c6": {
     "name": "Garmin Forerunner 255 Smartwatch",
@@ -474,7 +1504,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 2523.86
     },
     "weight_kg": 0.05,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_1025el1e3": {
     "name": "Roku Streaming Stick HD 2025",
@@ -483,7 +1542,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 225.55
     },
     "weight_kg": 0.03,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "prod_2009hw6t8": {
     "name": "AMD Ryzen 7 5800X3D Processor",
@@ -494,7 +1582,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 2283.96
     },
     "weight_kg": 0.3,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2010hw3n5": {
     "name": "ASRock Radeon RX 7600 Challenger Pro 8GB Graphics Card",
@@ -504,7 +1612,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 3543.87
     },
     "weight_kg": 0.8,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2011hw9q2": {
     "name": "NVIDIA GeForce RTX 5070 12GB Graphics Card",
@@ -513,7 +1641,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 5149.25
     },
     "weight_kg": 1.1,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2012hw4r7": {
     "name": "Kingston KC3000 2TB SSD",
@@ -524,7 +1672,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1488.11
     },
     "weight_kg": 0.06,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2013hw8v3": {
     "name": "XPG Spectrix D35G 8GB DDR4 Memory",
@@ -534,7 +1702,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 201.76
     },
     "weight_kg": 0.05,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2014hw2x6": {
     "name": "Corsair Vengeance RGB 32GB DDR5 Memory",
@@ -543,7 +1731,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1005.44
     },
     "weight_kg": 0.1,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2015hw7z4": {
     "name": "Logitech G PRO X Superlight 2 Wireless Mouse",
@@ -554,7 +1762,29 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 913.43
     },
     "weight_kg": 0.06,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "gaming_pc",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "mouse gamer",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2016hw5b1": {
     "name": "Razer DeathAdder V3 Wireless Mouse",
@@ -564,7 +1794,29 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 743.39
     },
     "weight_kg": 0.07,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "gaming_pc",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "mouse gamer",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2017hw1d9": {
     "name": "Samsung Odyssey G5 27-inch Gaming Monitor",
@@ -573,7 +1825,29 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 2117.3
     },
     "weight_kg": 5.5,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "gaming_pc",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "monitor gamer",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2018hw6f3": {
     "name": "LG UltraGear 27-inch QHD Gaming Monitor",
@@ -584,7 +1858,29 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 2609.48
     },
     "weight_kg": 5.0,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "gaming_pc",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "monitor gamer",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2019hw3h8": {
     "name": "HyperX Cloud III Wireless Headset",
@@ -594,7 +1890,28 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 922.84
     },
     "weight_kg": 0.35,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "audio",
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2020hw9j5": {
     "name": "ASUS TUF Gaming B650M-Plus Motherboard",
@@ -603,7 +1920,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 1228.5
     },
     "weight_kg": 1.0,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2021hw4k2": {
     "name": "Gigabyte P650G 650W Power Supply",
@@ -614,7 +1951,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 365.29
     },
     "weight_kg": 1.4,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2022hw8m7": {
     "name": "Corsair RM850e 850W Power Supply",
@@ -624,7 +1981,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 689.24
     },
     "weight_kg": 1.6,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2023hw2p4": {
     "name": "Western Digital Black SN7100 1TB SSD",
@@ -633,7 +2010,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 819.21
     },
     "weight_kg": 0.05,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2024hw5s9": {
     "name": "Logitech MX Master 3S Wireless Mouse",
@@ -644,7 +2041,29 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 535.62
     },
     "weight_kg": 0.14,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "gaming_pc",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "mouse gamer",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2025hw1t6": {
     "name": "Razer BlackWidow V4 Mechanical Keyboard",
@@ -654,7 +2073,27 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 931.14
     },
     "weight_kg": 1.2,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_2026hw7w3": {
     "name": "Attack Shark X11 Wireless Gaming Mouse",
@@ -663,7 +2102,29 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 202.67
     },
     "weight_kg": 0.08,
-    "category": "hardware"
+    "category": "hardware",
+    "keywords": [
+      "fone",
+      "fone de ouvido",
+      "fonte",
+      "gamer",
+      "gaming_pc",
+      "headphone",
+      "headset",
+      "informatica",
+      "memoria ram",
+      "monitor",
+      "motherboard",
+      "mouse",
+      "mouse gamer",
+      "notebook gamer",
+      "ouvido",
+      "pc gamer",
+      "placa de video",
+      "processador",
+      "ssd",
+      "teclado"
+    ]
   },
   "prod_3007fu8x4": {
     "name": "DXRacer Formula Gaming Chair",
@@ -674,7 +2135,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1390.35
     },
     "weight_kg": 17.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3008fu3n7": {
     "name": "AKRacing Core EX Gaming Chair",
@@ -684,7 +2157,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 1843.5
     },
     "weight_kg": 20.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3009fu9q5": {
     "name": "Steelcase Series 1 Office Chair",
@@ -693,7 +2178,18 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 2692.5
     },
     "weight_kg": 15.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3010fu4r2": {
     "name": "Herman Miller Sayl Office Chair",
@@ -704,7 +2200,18 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 4110.89
     },
     "weight_kg": 16.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3011fu8v6": {
     "name": "ThunderX3 XCore Gaming Chair",
@@ -714,7 +2221,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1084.11
     },
     "weight_kg": 16.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3012fu2x9": {
     "name": "Secretlab MAGNUS Pro XL Sit-to-Stand Desk",
@@ -723,7 +2242,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 5813.54
     },
     "weight_kg": 45.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "mesa gamer",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3013fu7z3": {
     "name": "DT3 Diana XL Gaming Chair",
@@ -734,7 +2265,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1046.18
     },
     "weight_kg": 17.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3014fu5b8": {
     "name": "Elements Astra Gaming Desk",
@@ -744,7 +2287,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1634.08
     },
     "weight_kg": 28.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "mesa gamer",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3015fu1d4": {
     "name": "Multilaser Monitor Arm",
@@ -753,7 +2308,18 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 104.26
     },
     "weight_kg": 1.5,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3016fu6f7": {
     "name": "Husky Gaming G500 Chair",
@@ -764,7 +2330,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 911.38
     },
     "weight_kg": 15.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3017fu3h2": {
     "name": "Secretlab Premium Footrest",
@@ -774,7 +2352,18 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 628.84
     },
     "weight_kg": 3.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3018fu9j6": {
     "name": "DT3 Evo Gaming Desk",
@@ -783,7 +2372,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 1548.0
     },
     "weight_kg": 25.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "mesa gamer",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3019fu4k8": {
     "name": "Herman Miller Embody Office Chair",
@@ -794,7 +2395,18 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 6563.07
     },
     "weight_kg": 22.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3020fu8m5": {
     "name": "Steelcase Leap Office Chair",
@@ -804,7 +2416,18 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 5352.97
     },
     "weight_kg": 18.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3021fu2p1": {
     "name": "Mancer Phoenix Gaming Chair",
@@ -813,7 +2436,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 815.39
     },
     "weight_kg": 14.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3022fu5s7": {
     "name": "Elements Venus Gaming Chair",
@@ -824,7 +2459,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1005.66
     },
     "weight_kg": 14.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3023fu1t3": {
     "name": "Multilaser Gaming Desk",
@@ -834,7 +2481,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1326.02
     },
     "weight_kg": 25.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "mesa",
+      "mesa gamer",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_3024fu7w9": {
     "name": "DXRacer King Series Gaming Chair",
@@ -843,7 +2502,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 1864.28
     },
     "weight_kg": 24.0,
-    "category": "furniture"
+    "category": "furniture",
+    "keywords": [
+      "cadeira",
+      "cadeira de escritorio",
+      "cadeira gamer",
+      "chair",
+      "desk",
+      "gaming_pc",
+      "mesa",
+      "monitor arm",
+      "moveis",
+      "suporte monitor"
+    ]
   },
   "prod_4010so6x2": {
     "name": "Elden Ring: Shadow of the Erdtree - PlayStation 5",
@@ -854,7 +2525,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 414.8
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4011so3n9": {
     "name": "Black Myth: Wukong - PlayStation 5",
@@ -864,7 +2547,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 428.36
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4012so9q4": {
     "name": "Call of Duty: Black Ops 7 - PlayStation 5",
@@ -873,7 +2568,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 377.98
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4013so4r8": {
     "name": "Ghost of Yotei - PlayStation 5",
@@ -884,7 +2591,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 462.39
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4014so8v5": {
     "name": "Death Stranding 2: On the Beach - PlayStation 5",
@@ -894,7 +2613,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 412.32
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4015so2x7": {
     "name": "Super Mario Bros. Wonder - Nintendo Switch",
@@ -903,7 +2634,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 300.81
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4016so7z1": {
     "name": "Donkey Kong Bananza - Nintendo Switch 2",
@@ -914,7 +2657,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 503.6
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4017so5b6": {
     "name": "The Legend of Zelda: Tears of the Kingdom - Nintendo Switch",
@@ -924,7 +2679,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 340.09
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4018so1d3": {
     "name": "Forza Horizon 6 - Xbox Series X",
@@ -933,7 +2700,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 376.92
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4019so6f9": {
     "name": "Microsoft Office Home & Student 2024",
@@ -944,7 +2723,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1019.26
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4020so3h5": {
     "name": "Windows 11 Pro (Digital License)",
@@ -954,7 +2745,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 1053.06
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4021so9j2": {
     "name": "Xbox Game Pass Ultimate (3 Months)",
@@ -963,7 +2766,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "libre_store": 141.76
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4022so4k7": {
     "name": "PlayStation Store Gift Card BRL 100",
@@ -974,7 +2789,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 114.6
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4023so8m4": {
     "name": "Nintendo eShop Gift Card BRL 100",
@@ -984,7 +2811,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 102.48
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4024so2p8": {
     "name": "Adobe Creative Cloud (1 Year)",
@@ -993,7 +2832,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 1431.35
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4025so5s3": {
     "name": "Spotify Premium (12 Months)",
@@ -1004,7 +2855,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 291.93
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4026so1t7": {
     "name": "Kaspersky Premium Antivirus (1 Year)",
@@ -1014,7 +2877,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 161.54
     },
     "weight_kg": 0.01,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "prod_4027so7w5": {
     "name": "EA Sports FC 27 - Nintendo Switch 2",
@@ -1023,7 +2898,19 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "china_store": 287.03
     },
     "weight_kg": 0.1,
-    "category": "software"
+    "category": "software",
+    "keywords": [
+      "antivirus",
+      "app",
+      "assinatura",
+      "game",
+      "gift card",
+      "jogo",
+      "licenca",
+      "office",
+      "programa",
+      "streaming"
+    ]
   },
   "fone-xyz": {
     "name": "Fone XYZ",
@@ -1034,7 +2921,36 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 216.53
     },
     "weight_kg": 0.3,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
   },
   "fone-abc": {
     "name": "Fone ABC",
@@ -1045,7 +2961,3846 @@ export const SEED_PRODUCTS: Record<string, ProductRecord> = {
       "mara_stores": 125.04
     },
     "weight_kg": 0.25,
-    "category": "electronics"
+    "category": "electronics",
+    "keywords": [
+      "audio",
+      "caixa de som",
+      "camera",
+      "celular",
+      "console",
+      "drone",
+      "earbud",
+      "earbuds",
+      "eletronico",
+      "eletronicos",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "relogio inteligente",
+      "smart tv",
+      "smartfone",
+      "smartphone",
+      "smartwatch",
+      "speaker",
+      "tablet",
+      "telefone",
+      "televisao",
+      "tv",
+      "videogame"
+    ]
+  },
+  "prod_5001ph192": {
+    "name": "Samsung Galaxy A07 128GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 1062.3,
+      "libre_store": 920.12,
+      "mara_stores": 1042.94
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5002ph329": {
+    "name": "Samsung Galaxy A07 256GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 967.79,
+      "libre_store": 1032.18
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5003ph466": {
+    "name": "Samsung Galaxy A07 512GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "libre_store": 939.44,
+      "mara_stores": 847.66
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5004ph603": {
+    "name": "Samsung Galaxy A27 128GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 1441.15,
+      "mara_stores": 1389.1
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5005ph740": {
+    "name": "Samsung Galaxy A27 256GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 1369.72,
+      "libre_store": 1637.43,
+      "mara_stores": 1176.63
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5006ph877": {
+    "name": "Samsung Galaxy A27 512GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 1151.1,
+      "libre_store": 1577.79
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5007ph014": {
+    "name": "Samsung Galaxy S25 FE 128GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "libre_store": 3428.72,
+      "mara_stores": 3020.21
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5008ph151": {
+    "name": "Samsung Galaxy S25 FE 256GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 3434.47,
+      "mara_stores": 3088.34
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5009ph288": {
+    "name": "Samsung Galaxy S25 FE 512GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 2929.78,
+      "libre_store": 4024.42,
+      "mara_stores": 3111.4
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5010ph425": {
+    "name": "Motorola Moto G55 128GB",
+    "brand": "Motorola",
+    "prices_by_store": {
+      "china_store": 1187.5,
+      "libre_store": 1296.45
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5011ph562": {
+    "name": "Motorola Moto G55 256GB",
+    "brand": "Motorola",
+    "prices_by_store": {
+      "libre_store": 1185.62,
+      "mara_stores": 1154.88
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5012ph699": {
+    "name": "Motorola Moto G55 512GB",
+    "brand": "Motorola",
+    "prices_by_store": {
+      "china_store": 1089.08,
+      "mara_stores": 1206.19
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5013ph836": {
+    "name": "Motorola Moto G85 128GB",
+    "brand": "Motorola",
+    "prices_by_store": {
+      "china_store": 1871.15,
+      "libre_store": 1444.52,
+      "mara_stores": 1617.22
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5014ph973": {
+    "name": "Motorola Moto G85 256GB",
+    "brand": "Motorola",
+    "prices_by_store": {
+      "china_store": 1645.68,
+      "libre_store": 1913.08
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5015ph110": {
+    "name": "Motorola Moto G85 512GB",
+    "brand": "Motorola",
+    "prices_by_store": {
+      "libre_store": 1366.06,
+      "mara_stores": 1529.01
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5016ph247": {
+    "name": "Xiaomi Redmi 15 128GB",
+    "brand": "Xiaomi",
+    "prices_by_store": {
+      "china_store": 1136.26,
+      "mara_stores": 915.05
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5017ph384": {
+    "name": "Xiaomi Redmi 15 256GB",
+    "brand": "Xiaomi",
+    "prices_by_store": {
+      "china_store": 849.27,
+      "libre_store": 965.59,
+      "mara_stores": 1148.56
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5018ph521": {
+    "name": "Xiaomi Redmi 15 512GB",
+    "brand": "Xiaomi",
+    "prices_by_store": {
+      "china_store": 988.74,
+      "libre_store": 928.23
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5019ph658": {
+    "name": "POCO X8 Pro 128GB",
+    "brand": "POCO",
+    "prices_by_store": {
+      "libre_store": 1730.54,
+      "mara_stores": 2106.71
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5020ph795": {
+    "name": "POCO X8 Pro 256GB",
+    "brand": "POCO",
+    "prices_by_store": {
+      "china_store": 1460.64,
+      "mara_stores": 1738.98
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5021ph932": {
+    "name": "POCO X8 Pro 512GB",
+    "brand": "POCO",
+    "prices_by_store": {
+      "china_store": 1656.32,
+      "libre_store": 1598.51,
+      "mara_stores": 1995.99
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5022ph069": {
+    "name": "Realme C75 128GB",
+    "brand": "Realme",
+    "prices_by_store": {
+      "china_store": 763.99,
+      "libre_store": 785.59
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5023ph206": {
+    "name": "Realme C75 256GB",
+    "brand": "Realme",
+    "prices_by_store": {
+      "libre_store": 732.98,
+      "mara_stores": 1001.09
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5024ph343": {
+    "name": "Realme C75 512GB",
+    "brand": "Realme",
+    "prices_by_store": {
+      "china_store": 875.44,
+      "mara_stores": 920.97
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5025ph480": {
+    "name": "Infinix Note 50 128GB",
+    "brand": "Infinix",
+    "prices_by_store": {
+      "china_store": 1203.98,
+      "libre_store": 1321.66,
+      "mara_stores": 1330.26
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5026ph617": {
+    "name": "Infinix Note 50 256GB",
+    "brand": "Infinix",
+    "prices_by_store": {
+      "china_store": 987.02,
+      "libre_store": 1300.24
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5027ph754": {
+    "name": "Infinix Note 50 512GB",
+    "brand": "Infinix",
+    "prices_by_store": {
+      "libre_store": 1422.4,
+      "mara_stores": 1295.5
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5028ph891": {
+    "name": "Apple iPhone 17e 128GB",
+    "brand": "Apple",
+    "prices_by_store": {
+      "china_store": 3070.55,
+      "mara_stores": 4151.03
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5029ph028": {
+    "name": "Apple iPhone 17e 256GB",
+    "brand": "Apple",
+    "prices_by_store": {
+      "china_store": 3397.13,
+      "libre_store": 3462.44,
+      "mara_stores": 4373.79
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5030ph165": {
+    "name": "Apple iPhone 17e 512GB",
+    "brand": "Apple",
+    "prices_by_store": {
+      "china_store": 3255.63,
+      "libre_store": 3074.62
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5031ph302": {
+    "name": "Asus ROG Phone 9 128GB",
+    "brand": "Asus",
+    "prices_by_store": {
+      "libre_store": 4997.4,
+      "mara_stores": 5524.74
+    },
+    "weight_kg": 0.25,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5032ph439": {
+    "name": "Asus ROG Phone 9 256GB",
+    "brand": "Asus",
+    "prices_by_store": {
+      "china_store": 6226.67,
+      "mara_stores": 5647.52
+    },
+    "weight_kg": 0.25,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5033ph576": {
+    "name": "Asus ROG Phone 9 512GB",
+    "brand": "Asus",
+    "prices_by_store": {
+      "china_store": 5894.32,
+      "libre_store": 6034.28,
+      "mara_stores": 5715.94
+    },
+    "weight_kg": 0.25,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_5034ph713": {
+    "name": "Samsung Galaxy Z Flip 7 128GB",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 5165.44,
+      "libre_store": 6765.61
+    },
+    "weight_kg": 0.2,
+    "category": "phones",
+    "keywords": [
+      "5g",
+      "android",
+      "aparelho celular",
+      "celular",
+      "iphone",
+      "smartfone",
+      "smartphone",
+      "telefone"
+    ]
+  },
+  "prod_6001au203": {
+    "name": "JBL Tune 520BT Headset Bluetooth Preto",
+    "brand": "JBL",
+    "prices_by_store": {
+      "china_store": 241.15,
+      "libre_store": 278.93,
+      "mara_stores": 263.53
+    },
+    "weight_kg": 0.3,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6002au340": {
+    "name": "JBL Tune 520BT Headset Bluetooth Branco",
+    "brand": "JBL",
+    "prices_by_store": {
+      "china_store": 253.38,
+      "libre_store": 283.95
+    },
+    "weight_kg": 0.3,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6003au477": {
+    "name": "JBL Tune 520BT Headset Bluetooth Azul",
+    "brand": "JBL",
+    "prices_by_store": {
+      "libre_store": 329.85,
+      "mara_stores": 356.98
+    },
+    "weight_kg": 0.3,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6004au614": {
+    "name": "Sony WH-CH520 Headphones Wireless Preto",
+    "brand": "Sony",
+    "prices_by_store": {
+      "china_store": 385.29,
+      "mara_stores": 294.15
+    },
+    "weight_kg": 0.25,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6005au751": {
+    "name": "Sony WH-CH520 Headphones Wireless Branco",
+    "brand": "Sony",
+    "prices_by_store": {
+      "china_store": 370.34,
+      "libre_store": 340.52,
+      "mara_stores": 401.56
+    },
+    "weight_kg": 0.25,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6006au888": {
+    "name": "Sony WH-CH520 Headphones Wireless Azul",
+    "brand": "Sony",
+    "prices_by_store": {
+      "china_store": 360.25,
+      "libre_store": 293.84
+    },
+    "weight_kg": 0.25,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6007au025": {
+    "name": "Bose QuietComfort Ultra Headphones Preto",
+    "brand": "Bose",
+    "prices_by_store": {
+      "libre_store": 2576.74,
+      "mara_stores": 2747.99
+    },
+    "weight_kg": 0.4,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6008au162": {
+    "name": "Bose QuietComfort Ultra Headphones Branco",
+    "brand": "Bose",
+    "prices_by_store": {
+      "china_store": 2331.48,
+      "mara_stores": 1970.41
+    },
+    "weight_kg": 0.4,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6009au299": {
+    "name": "Bose QuietComfort Ultra Headphones Azul",
+    "brand": "Bose",
+    "prices_by_store": {
+      "china_store": 2381.58,
+      "libre_store": 2752.47,
+      "mara_stores": 2363.35
+    },
+    "weight_kg": 0.4,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6010au436": {
+    "name": "Anker Soundcore Life P3 Earbuds Preto",
+    "brand": "Anker",
+    "prices_by_store": {
+      "china_store": 295.47,
+      "libre_store": 313.31
+    },
+    "weight_kg": 0.08,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6011au573": {
+    "name": "Anker Soundcore Life P3 Earbuds Branco",
+    "brand": "Anker",
+    "prices_by_store": {
+      "libre_store": 376.72,
+      "mara_stores": 275.54
+    },
+    "weight_kg": 0.08,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6012au710": {
+    "name": "Anker Soundcore Life P3 Earbuds Azul",
+    "brand": "Anker",
+    "prices_by_store": {
+      "china_store": 338.75,
+      "mara_stores": 372.3
+    },
+    "weight_kg": 0.08,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6013au847": {
+    "name": "Philips TAT3216 Earbuds Wireless Preto",
+    "brand": "Philips",
+    "prices_by_store": {
+      "china_store": 162.99,
+      "libre_store": 190.91,
+      "mara_stores": 160.62
+    },
+    "weight_kg": 0.07,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6014au984": {
+    "name": "Philips TAT3216 Earbuds Wireless Branco",
+    "brand": "Philips",
+    "prices_by_store": {
+      "china_store": 176.17,
+      "libre_store": 196.53
+    },
+    "weight_kg": 0.07,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6015au121": {
+    "name": "Philips TAT3216 Earbuds Wireless Azul",
+    "brand": "Philips",
+    "prices_by_store": {
+      "libre_store": 222.63,
+      "mara_stores": 178.46
+    },
+    "weight_kg": 0.07,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6016au258": {
+    "name": "JBL Flip 8 Caixa de Som Portatil Preto",
+    "brand": "JBL",
+    "prices_by_store": {
+      "china_store": 508.74,
+      "mara_stores": 636.03
+    },
+    "weight_kg": 0.7,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6017au395": {
+    "name": "JBL Flip 8 Caixa de Som Portatil Branco",
+    "brand": "JBL",
+    "prices_by_store": {
+      "china_store": 566.49,
+      "libre_store": 450.78,
+      "mara_stores": 497.06
+    },
+    "weight_kg": 0.7,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6018au532": {
+    "name": "JBL Flip 8 Caixa de Som Portatil Azul",
+    "brand": "JBL",
+    "prices_by_store": {
+      "china_store": 625.25,
+      "libre_store": 467.21
+    },
+    "weight_kg": 0.7,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6019au669": {
+    "name": "Sony SRS-XG300 Caixa de Som Bluetooth Preto",
+    "brand": "Sony",
+    "prices_by_store": {
+      "libre_store": 1554.12,
+      "mara_stores": 1396.96
+    },
+    "weight_kg": 3.0,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6020au806": {
+    "name": "Sony SRS-XG300 Caixa de Som Bluetooth Branco",
+    "brand": "Sony",
+    "prices_by_store": {
+      "china_store": 1707.26,
+      "mara_stores": 1331.77
+    },
+    "weight_kg": 3.0,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6021au943": {
+    "name": "Sony SRS-XG300 Caixa de Som Bluetooth Azul",
+    "brand": "Sony",
+    "prices_by_store": {
+      "china_store": 1461.53,
+      "libre_store": 1567.5,
+      "mara_stores": 1707.87
+    },
+    "weight_kg": 3.0,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6022au080": {
+    "name": "Xiaomi Redmi Buds 6 Earbuds Preto",
+    "brand": "Xiaomi",
+    "prices_by_store": {
+      "china_store": 269.76,
+      "libre_store": 238.12
+    },
+    "weight_kg": 0.06,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6023au217": {
+    "name": "Xiaomi Redmi Buds 6 Earbuds Branco",
+    "brand": "Xiaomi",
+    "prices_by_store": {
+      "libre_store": 211.01,
+      "mara_stores": 211.74
+    },
+    "weight_kg": 0.06,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6024au354": {
+    "name": "Xiaomi Redmi Buds 6 Earbuds Azul",
+    "brand": "Xiaomi",
+    "prices_by_store": {
+      "china_store": 274.59,
+      "mara_stores": 262.19
+    },
+    "weight_kg": 0.06,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6025au491": {
+    "name": "Bose SoundLink Flex Speaker Preto",
+    "brand": "Bose",
+    "prices_by_store": {
+      "china_store": 925.87,
+      "libre_store": 1073.16,
+      "mara_stores": 726.37
+    },
+    "weight_kg": 0.6,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6026au628": {
+    "name": "Bose SoundLink Flex Speaker Branco",
+    "brand": "Bose",
+    "prices_by_store": {
+      "china_store": 1060.05,
+      "libre_store": 763.91
+    },
+    "weight_kg": 0.6,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6027au765": {
+    "name": "Bose SoundLink Flex Speaker Azul",
+    "brand": "Bose",
+    "prices_by_store": {
+      "libre_store": 738.45,
+      "mara_stores": 972.02
+    },
+    "weight_kg": 0.6,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6028au902": {
+    "name": "Beats Studio Pro Headphones Preto",
+    "brand": "Beats",
+    "prices_by_store": {
+      "china_store": 1900.81,
+      "mara_stores": 1875.27
+    },
+    "weight_kg": 0.35,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6029au039": {
+    "name": "Beats Studio Pro Headphones Branco",
+    "brand": "Beats",
+    "prices_by_store": {
+      "china_store": 1882.88,
+      "libre_store": 1631.04,
+      "mara_stores": 1937.73
+    },
+    "weight_kg": 0.35,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6030au176": {
+    "name": "Beats Studio Pro Headphones Azul",
+    "brand": "Beats",
+    "prices_by_store": {
+      "china_store": 1533.55,
+      "libre_store": 2013.5
+    },
+    "weight_kg": 0.35,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6031au313": {
+    "name": "Amazon Echo Dot Smart Speaker Preto",
+    "brand": "Amazon",
+    "prices_by_store": {
+      "libre_store": 363.39,
+      "mara_stores": 435.83
+    },
+    "weight_kg": 0.3,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_6032au450": {
+    "name": "Amazon Echo Dot Smart Speaker Branco",
+    "brand": "Amazon",
+    "prices_by_store": {
+      "china_store": 399.21,
+      "mara_stores": 405.95
+    },
+    "weight_kg": 0.3,
+    "category": "audio",
+    "keywords": [
+      "alto-falante",
+      "audio",
+      "caixa de som",
+      "earbud",
+      "earbuds",
+      "fone",
+      "fone de ouvido",
+      "headphone",
+      "headphones",
+      "headset",
+      "ouvido",
+      "som",
+      "soundbar",
+      "speaker"
+    ]
+  },
+  "prod_7001gp214": {
+    "name": "Logitech G PRO X TKL Keyboard",
+    "brand": "Logitech",
+    "prices_by_store": {
+      "china_store": 999.11,
+      "libre_store": 753.88,
+      "mara_stores": 1044.6
+    },
+    "weight_kg": 1.0,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7002gp351": {
+    "name": "Logitech G PRO X TKL Keyboard Edicao Limitada",
+    "brand": "Logitech",
+    "prices_by_store": {
+      "china_store": 820.1,
+      "libre_store": 761.09
+    },
+    "weight_kg": 1.0,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7003gp488": {
+    "name": "Logitech G PRO X TKL Keyboard Pro",
+    "brand": "Logitech",
+    "prices_by_store": {
+      "libre_store": 732.0,
+      "mara_stores": 1038.32
+    },
+    "weight_kg": 1.0,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7004gp625": {
+    "name": "Razer Huntsman V3 Keyboard",
+    "brand": "Razer",
+    "prices_by_store": {
+      "china_store": 1157.28,
+      "mara_stores": 1074.48
+    },
+    "weight_kg": 1.1,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7005gp762": {
+    "name": "Razer Huntsman V3 Keyboard Edicao Limitada",
+    "brand": "Razer",
+    "prices_by_store": {
+      "china_store": 1446.2,
+      "libre_store": 1323.93,
+      "mara_stores": 1405.85
+    },
+    "weight_kg": 1.1,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7006gp899": {
+    "name": "Razer Huntsman V3 Keyboard Pro",
+    "brand": "Razer",
+    "prices_by_store": {
+      "china_store": 1362.33,
+      "libre_store": 1044.83
+    },
+    "weight_kg": 1.1,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7007gp036": {
+    "name": "Redragon Kumara K552 Keyboard",
+    "brand": "Redragon",
+    "prices_by_store": {
+      "libre_store": 317.73,
+      "mara_stores": 417.57
+    },
+    "weight_kg": 0.9,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7008gp173": {
+    "name": "Redragon Kumara K552 Keyboard Edicao Limitada",
+    "brand": "Redragon",
+    "prices_by_store": {
+      "china_store": 285.77,
+      "mara_stores": 400.56
+    },
+    "weight_kg": 0.9,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7009gp310": {
+    "name": "Redragon Kumara K552 Keyboard Pro",
+    "brand": "Redragon",
+    "prices_by_store": {
+      "china_store": 357.99,
+      "libre_store": 413.29,
+      "mara_stores": 298.48
+    },
+    "weight_kg": 0.9,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7010gp447": {
+    "name": "HyperX Alloy Elite 2 Keyboard",
+    "brand": "HyperX",
+    "prices_by_store": {
+      "china_store": 694.03,
+      "libre_store": 599.59
+    },
+    "weight_kg": 1.2,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7011gp584": {
+    "name": "HyperX Alloy Elite 2 Keyboard Edicao Limitada",
+    "brand": "HyperX",
+    "prices_by_store": {
+      "libre_store": 658.51,
+      "mara_stores": 728.15
+    },
+    "weight_kg": 1.2,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7012gp721": {
+    "name": "HyperX Alloy Elite 2 Keyboard Pro",
+    "brand": "HyperX",
+    "prices_by_store": {
+      "china_store": 610.34,
+      "mara_stores": 597.44
+    },
+    "weight_kg": 1.2,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7013gp858": {
+    "name": "Logitech G502 X Mouse",
+    "brand": "Logitech",
+    "prices_by_store": {
+      "china_store": 405.8,
+      "libre_store": 572.37,
+      "mara_stores": 435.3
+    },
+    "weight_kg": 0.1,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7014gp995": {
+    "name": "Logitech G502 X Mouse Edicao Limitada",
+    "brand": "Logitech",
+    "prices_by_store": {
+      "china_store": 546.45,
+      "libre_store": 510.09
+    },
+    "weight_kg": 0.1,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7015gp132": {
+    "name": "Logitech G502 X Mouse Pro",
+    "brand": "Logitech",
+    "prices_by_store": {
+      "libre_store": 475.48,
+      "mara_stores": 474.59
+    },
+    "weight_kg": 0.1,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7016gp269": {
+    "name": "Razer Viper V3 Mouse",
+    "brand": "Razer",
+    "prices_by_store": {
+      "china_store": 873.66,
+      "mara_stores": 736.37
+    },
+    "weight_kg": 0.08,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7017gp406": {
+    "name": "Razer Viper V3 Mouse Edicao Limitada",
+    "brand": "Razer",
+    "prices_by_store": {
+      "china_store": 1045.88,
+      "libre_store": 814.15,
+      "mara_stores": 837.89
+    },
+    "weight_kg": 0.08,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7018gp543": {
+    "name": "Razer Viper V3 Mouse Pro",
+    "brand": "Razer",
+    "prices_by_store": {
+      "china_store": 943.48,
+      "libre_store": 958.75
+    },
+    "weight_kg": 0.08,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7019gp680": {
+    "name": "ASUS TUF Gaming 27-inch Monitor",
+    "brand": "ASUS",
+    "prices_by_store": {
+      "libre_store": 1874.42,
+      "mara_stores": 1887.65
+    },
+    "weight_kg": 6.0,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7020gp817": {
+    "name": "ASUS TUF Gaming 27-inch Monitor Edicao Limitada",
+    "brand": "ASUS",
+    "prices_by_store": {
+      "china_store": 1634.66,
+      "mara_stores": 1778.09
+    },
+    "weight_kg": 6.0,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7021gp954": {
+    "name": "ASUS TUF Gaming 27-inch Monitor Pro",
+    "brand": "ASUS",
+    "prices_by_store": {
+      "china_store": 2165.27,
+      "libre_store": 1952.63,
+      "mara_stores": 2080.09
+    },
+    "weight_kg": 6.0,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7022gp091": {
+    "name": "LG UltraGear 24-inch Monitor",
+    "brand": "LG",
+    "prices_by_store": {
+      "china_store": 1167.79,
+      "libre_store": 1135.69
+    },
+    "weight_kg": 4.5,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7023gp228": {
+    "name": "LG UltraGear 24-inch Monitor Edicao Limitada",
+    "brand": "LG",
+    "prices_by_store": {
+      "libre_store": 1203.64,
+      "mara_stores": 1116.92
+    },
+    "weight_kg": 4.5,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7024gp365": {
+    "name": "LG UltraGear 24-inch Monitor Pro",
+    "brand": "LG",
+    "prices_by_store": {
+      "china_store": 1428.44,
+      "mara_stores": 1222.49
+    },
+    "weight_kg": 4.5,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7025gp502": {
+    "name": "Lenovo Legion Slim 5 Notebook Gamer",
+    "brand": "Lenovo",
+    "prices_by_store": {
+      "china_store": 6529.55,
+      "libre_store": 5357.98,
+      "mara_stores": 5988.91
+    },
+    "weight_kg": 2.4,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7026gp639": {
+    "name": "Lenovo Legion Slim 5 Notebook Gamer Edicao Limitada",
+    "brand": "Lenovo",
+    "prices_by_store": {
+      "china_store": 4564.69,
+      "libre_store": 5083.37
+    },
+    "weight_kg": 2.4,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7027gp776": {
+    "name": "Lenovo Legion Slim 5 Notebook Gamer Pro",
+    "brand": "Lenovo",
+    "prices_by_store": {
+      "libre_store": 4932.99,
+      "mara_stores": 6193.99
+    },
+    "weight_kg": 2.4,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7028gp913": {
+    "name": "MSI Katana 15 Notebook Gamer",
+    "brand": "MSI",
+    "prices_by_store": {
+      "china_store": 5149.8,
+      "mara_stores": 3900.41
+    },
+    "weight_kg": 2.3,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7029gp050": {
+    "name": "MSI Katana 15 Notebook Gamer Edicao Limitada",
+    "brand": "MSI",
+    "prices_by_store": {
+      "china_store": 3968.07,
+      "libre_store": 4706.92,
+      "mara_stores": 5073.9
+    },
+    "weight_kg": 2.3,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7030gp187": {
+    "name": "MSI Katana 15 Notebook Gamer Pro",
+    "brand": "MSI",
+    "prices_by_store": {
+      "china_store": 4675.39,
+      "libre_store": 5212.01
+    },
+    "weight_kg": 2.3,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7031gp324": {
+    "name": "Corsair Vengeance 16GB DDR5 Memory",
+    "brand": "Corsair",
+    "prices_by_store": {
+      "libre_store": 332.85,
+      "mara_stores": 455.09
+    },
+    "weight_kg": 0.05,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7032gp461": {
+    "name": "Corsair Vengeance 16GB DDR5 Memory Edicao Limitada",
+    "brand": "Corsair",
+    "prices_by_store": {
+      "china_store": 434.2,
+      "mara_stores": 421.36
+    },
+    "weight_kg": 0.05,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7033gp598": {
+    "name": "Corsair Vengeance 16GB DDR5 Memory Pro",
+    "brand": "Corsair",
+    "prices_by_store": {
+      "china_store": 330.08,
+      "libre_store": 344.81,
+      "mara_stores": 342.84
+    },
+    "weight_kg": 0.05,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_7034gp735": {
+    "name": "NVIDIA GeForce RTX 5060 Graphics Card",
+    "brand": "NVIDIA",
+    "prices_by_store": {
+      "china_store": 2893.91,
+      "libre_store": 2461.12
+    },
+    "weight_kg": 1.0,
+    "category": "gaming_pc",
+    "keywords": [
+      "gamer",
+      "gaming_pc",
+      "informatica",
+      "monitor gamer",
+      "mouse gamer",
+      "notebook gamer",
+      "pc gamer",
+      "placa de video",
+      "rtx",
+      "ryzen",
+      "setup gamer",
+      "teclado gamer"
+    ]
+  },
+  "prod_8001sh225": {
+    "name": "Amazon Echo Pop Smart Speaker Branco",
+    "brand": "Amazon",
+    "prices_by_store": {
+      "china_store": 275.85,
+      "libre_store": 239.13,
+      "mara_stores": 301.84
+    },
+    "weight_kg": 0.3,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8002sh362": {
+    "name": "Amazon Echo Pop Smart Speaker Preto",
+    "brand": "Amazon",
+    "prices_by_store": {
+      "china_store": 294.3,
+      "libre_store": 262.26
+    },
+    "weight_kg": 0.3,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8003sh499": {
+    "name": "Amazon Echo Pop Smart Speaker Inox",
+    "brand": "Amazon",
+    "prices_by_store": {
+      "libre_store": 296.23,
+      "mara_stores": 247.31
+    },
+    "weight_kg": 0.3,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8004sh636": {
+    "name": "Amazon Echo Show 8 Smart Display Branco",
+    "brand": "Amazon",
+    "prices_by_store": {
+      "china_store": 608.41,
+      "mara_stores": 830.41
+    },
+    "weight_kg": 1.0,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8005sh773": {
+    "name": "Amazon Echo Show 8 Smart Display Preto",
+    "brand": "Amazon",
+    "prices_by_store": {
+      "china_store": 772.48,
+      "libre_store": 872.75,
+      "mara_stores": 644.08
+    },
+    "weight_kg": 1.0,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8006sh910": {
+    "name": "Amazon Echo Show 8 Smart Display Inox",
+    "brand": "Amazon",
+    "prices_by_store": {
+      "china_store": 816.89,
+      "libre_store": 689.93
+    },
+    "weight_kg": 1.0,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8007sh047": {
+    "name": "Google Nest Mini Smart Speaker Branco",
+    "brand": "Google",
+    "prices_by_store": {
+      "libre_store": 335.73,
+      "mara_stores": 373.47
+    },
+    "weight_kg": 0.2,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8008sh184": {
+    "name": "Google Nest Mini Smart Speaker Preto",
+    "brand": "Google",
+    "prices_by_store": {
+      "china_store": 405.53,
+      "mara_stores": 371.16
+    },
+    "weight_kg": 0.2,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8009sh321": {
+    "name": "Google Nest Mini Smart Speaker Inox",
+    "brand": "Google",
+    "prices_by_store": {
+      "china_store": 318.65,
+      "libre_store": 282.05,
+      "mara_stores": 280.11
+    },
+    "weight_kg": 0.2,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8010sh458": {
+    "name": "Philips Hue Kit Lampadas Inteligentes Branco",
+    "brand": "Philips",
+    "prices_by_store": {
+      "china_store": 520.97,
+      "libre_store": 477.78
+    },
+    "weight_kg": 0.5,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8011sh595": {
+    "name": "Philips Hue Kit Lampadas Inteligentes Preto",
+    "brand": "Philips",
+    "prices_by_store": {
+      "libre_store": 588.69,
+      "mara_stores": 525.74
+    },
+    "weight_kg": 0.5,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8012sh732": {
+    "name": "Philips Hue Kit Lampadas Inteligentes Inox",
+    "brand": "Philips",
+    "prices_by_store": {
+      "china_store": 463.62,
+      "mara_stores": 526.65
+    },
+    "weight_kg": 0.5,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8013sh869": {
+    "name": "Intelbras Smart Camera Wi-Fi Branco",
+    "brand": "Intelbras",
+    "prices_by_store": {
+      "china_store": 250.34,
+      "libre_store": 263.51,
+      "mara_stores": 259.86
+    },
+    "weight_kg": 0.3,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8014sh006": {
+    "name": "Intelbras Smart Camera Wi-Fi Preto",
+    "brand": "Intelbras",
+    "prices_by_store": {
+      "china_store": 268.23,
+      "libre_store": 270.29
+    },
+    "weight_kg": 0.3,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8015sh143": {
+    "name": "Intelbras Smart Camera Wi-Fi Inox",
+    "brand": "Intelbras",
+    "prices_by_store": {
+      "libre_store": 357.12,
+      "mara_stores": 353.94
+    },
+    "weight_kg": 0.3,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8016sh280": {
+    "name": "Xiaomi Mi Robot Vacuum S20 Robotic Vacuum Branco",
+    "brand": "Xiaomi",
+    "prices_by_store": {
+      "china_store": 1620.71,
+      "mara_stores": 1271.22
+    },
+    "weight_kg": 3.5,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8017sh417": {
+    "name": "Xiaomi Mi Robot Vacuum S20 Robotic Vacuum Preto",
+    "brand": "Xiaomi",
+    "prices_by_store": {
+      "china_store": 1712.71,
+      "libre_store": 1729.06,
+      "mara_stores": 1582.5
+    },
+    "weight_kg": 3.5,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8018sh554": {
+    "name": "Xiaomi Mi Robot Vacuum S20 Robotic Vacuum Inox",
+    "brand": "Xiaomi",
+    "prices_by_store": {
+      "china_store": 1560.27,
+      "libre_store": 1790.1
+    },
+    "weight_kg": 3.5,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8019sh691": {
+    "name": "Samsung SmartThings Hub Branco",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "libre_store": 696.63,
+      "mara_stores": 750.05
+    },
+    "weight_kg": 0.4,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8020sh828": {
+    "name": "Samsung SmartThings Hub Preto",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 600.61,
+      "mara_stores": 666.35
+    },
+    "weight_kg": 0.4,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8021sh965": {
+    "name": "Samsung SmartThings Hub Inox",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 813.75,
+      "libre_store": 682.57,
+      "mara_stores": 837.38
+    },
+    "weight_kg": 0.4,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8022sh102": {
+    "name": "TP-Link Tapo Smart Plug Tomada Inteligente Branco",
+    "brand": "TP-Link",
+    "prices_by_store": {
+      "china_store": 155.42,
+      "libre_store": 122.3
+    },
+    "weight_kg": 0.1,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8023sh239": {
+    "name": "TP-Link Tapo Smart Plug Tomada Inteligente Preto",
+    "brand": "TP-Link",
+    "prices_by_store": {
+      "libre_store": 122.9,
+      "mara_stores": 165.66
+    },
+    "weight_kg": 0.1,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8024sh376": {
+    "name": "TP-Link Tapo Smart Plug Tomada Inteligente Inox",
+    "brand": "TP-Link",
+    "prices_by_store": {
+      "china_store": 170.2,
+      "mara_stores": 120.01
+    },
+    "weight_kg": 0.1,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8025sh513": {
+    "name": "Sonoff Smart Switch Interruptor Inteligente Branco",
+    "brand": "Sonoff",
+    "prices_by_store": {
+      "china_store": 94.9,
+      "libre_store": 93.11,
+      "mara_stores": 97.0
+    },
+    "weight_kg": 0.1,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8026sh650": {
+    "name": "Sonoff Smart Switch Interruptor Inteligente Preto",
+    "brand": "Sonoff",
+    "prices_by_store": {
+      "china_store": 86.96,
+      "libre_store": 77.33
+    },
+    "weight_kg": 0.1,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8027sh787": {
+    "name": "Sonoff Smart Switch Interruptor Inteligente Inox",
+    "brand": "Sonoff",
+    "prices_by_store": {
+      "libre_store": 72.52,
+      "mara_stores": 78.2
+    },
+    "weight_kg": 0.1,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8028sh924": {
+    "name": "LG WashTower Smart Washer Lavadora Branco",
+    "brand": "LG",
+    "prices_by_store": {
+      "china_store": 6542.66,
+      "mara_stores": 5892.71
+    },
+    "weight_kg": 65.0,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8029sh061": {
+    "name": "LG WashTower Smart Washer Lavadora Preto",
+    "brand": "LG",
+    "prices_by_store": {
+      "china_store": 4852.29,
+      "libre_store": 5050.38,
+      "mara_stores": 5864.9
+    },
+    "weight_kg": 65.0,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_8030sh198": {
+    "name": "LG WashTower Smart Washer Lavadora Inox",
+    "brand": "LG",
+    "prices_by_store": {
+      "china_store": 4482.65,
+      "libre_store": 5489.53
+    },
+    "weight_kg": 65.0,
+    "category": "smart_home",
+    "keywords": [
+      "alexa",
+      "assistente virtual",
+      "automacao",
+      "camera wifi",
+      "casa inteligente",
+      "echo",
+      "hub",
+      "inteligente",
+      "lampada inteligente",
+      "robo aspirador",
+      "smart home",
+      "smart_home"
+    ]
+  },
+  "prod_9001ac236": {
+    "name": "Anker PowerCore 20000 Power Bank",
+    "brand": "Anker",
+    "prices_by_store": {
+      "china_store": 214.1,
+      "libre_store": 210.91,
+      "mara_stores": 213.08
+    },
+    "weight_kg": 0.4,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9002ac373": {
+    "name": "Anker PowerCore 20000 Power Bank Premium",
+    "brand": "Anker",
+    "prices_by_store": {
+      "china_store": 226.73,
+      "libre_store": 213.87
+    },
+    "weight_kg": 0.4,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9003ac510": {
+    "name": "Anker PowerCore 20000 Power Bank Compact",
+    "brand": "Anker",
+    "prices_by_store": {
+      "libre_store": 222.19,
+      "mara_stores": 254.07
+    },
+    "weight_kg": 0.4,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9004ac647": {
+    "name": "Baseus MagSafe Charger Carregador Magnetico",
+    "brand": "Baseus",
+    "prices_by_store": {
+      "china_store": 215.83,
+      "mara_stores": 222.26
+    },
+    "weight_kg": 0.2,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9005ac784": {
+    "name": "Baseus MagSafe Charger Carregador Magnetico Premium",
+    "brand": "Baseus",
+    "prices_by_store": {
+      "china_store": 216.69,
+      "libre_store": 218.02,
+      "mara_stores": 199.82
+    },
+    "weight_kg": 0.2,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9006ac921": {
+    "name": "Baseus MagSafe Charger Carregador Magnetico Compact",
+    "brand": "Baseus",
+    "prices_by_store": {
+      "china_store": 225.64,
+      "libre_store": 168.4
+    },
+    "weight_kg": 0.2,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9007ac058": {
+    "name": "Samsung USB-C Cable Cabo 1m",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "libre_store": 38.49,
+      "mara_stores": 39.73
+    },
+    "weight_kg": 0.05,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9008ac195": {
+    "name": "Samsung USB-C Cable Cabo 1m Premium",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 33.14,
+      "mara_stores": 36.98
+    },
+    "weight_kg": 0.05,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9009ac332": {
+    "name": "Samsung USB-C Cable Cabo 1m Compact",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 41.46,
+      "libre_store": 39.11,
+      "mara_stores": 32.94
+    },
+    "weight_kg": 0.05,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9010ac469": {
+    "name": "UGREEN USB-C Hub 6-em-1",
+    "brand": "UGREEN",
+    "prices_by_store": {
+      "china_store": 261.14,
+      "libre_store": 320.77
+    },
+    "weight_kg": 0.15,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9011ac606": {
+    "name": "UGREEN USB-C Hub 6-em-1 Premium",
+    "brand": "UGREEN",
+    "prices_by_store": {
+      "libre_store": 342.85,
+      "mara_stores": 243.53
+    },
+    "weight_kg": 0.15,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9012ac743": {
+    "name": "UGREEN USB-C Hub 6-em-1 Compact",
+    "brand": "UGREEN",
+    "prices_by_store": {
+      "china_store": 265.74,
+      "mara_stores": 287.19
+    },
+    "weight_kg": 0.15,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9013ac880": {
+    "name": "Logitech MX Keys Mini Teclado",
+    "brand": "Logitech",
+    "prices_by_store": {
+      "china_store": 866.2,
+      "libre_store": 902.71,
+      "mara_stores": 731.5
+    },
+    "weight_kg": 0.5,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9014ac017": {
+    "name": "Logitech MX Keys Mini Teclado Premium",
+    "brand": "Logitech",
+    "prices_by_store": {
+      "china_store": 878.25,
+      "libre_store": 806.63
+    },
+    "weight_kg": 0.5,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9015ac154": {
+    "name": "Logitech MX Keys Mini Teclado Compact",
+    "brand": "Logitech",
+    "prices_by_store": {
+      "libre_store": 917.4,
+      "mara_stores": 749.6
+    },
+    "weight_kg": 0.5,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9016ac291": {
+    "name": "Samsung Galaxy S25 Case Capa Protetora",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 70.46,
+      "mara_stores": 63.54
+    },
+    "weight_kg": 0.05,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9017ac428": {
+    "name": "Samsung Galaxy S25 Case Capa Protetora Premium",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 79.19,
+      "libre_store": 85.96,
+      "mara_stores": 78.28
+    },
+    "weight_kg": 0.05,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9018ac565": {
+    "name": "Samsung Galaxy S25 Case Capa Protetora Compact",
+    "brand": "Samsung",
+    "prices_by_store": {
+      "china_store": 73.82,
+      "libre_store": 68.66
+    },
+    "weight_kg": 0.05,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9019ac702": {
+    "name": "Apple iPhone 17 Case Capa de Silicone",
+    "brand": "Apple",
+    "prices_by_store": {
+      "libre_store": 164.32,
+      "mara_stores": 126.63
+    },
+    "weight_kg": 0.05,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9020ac839": {
+    "name": "Apple iPhone 17 Case Capa de Silicone Premium",
+    "brand": "Apple",
+    "prices_by_store": {
+      "china_store": 153.99,
+      "mara_stores": 157.19
+    },
+    "weight_kg": 0.05,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9021ac976": {
+    "name": "Apple iPhone 17 Case Capa de Silicone Compact",
+    "brand": "Apple",
+    "prices_by_store": {
+      "china_store": 142.19,
+      "libre_store": 164.37,
+      "mara_stores": 124.42
+    },
+    "weight_kg": 0.05,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9022ac113": {
+    "name": "JBL Carrying Case Estojo para Headphones",
+    "brand": "JBL",
+    "prices_by_store": {
+      "china_store": 146.39,
+      "libre_store": 124.74
+    },
+    "weight_kg": 0.2,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9023ac250": {
+    "name": "JBL Carrying Case Estojo para Headphones Premium",
+    "brand": "JBL",
+    "prices_by_store": {
+      "libre_store": 119.91,
+      "mara_stores": 139.91
+    },
+    "weight_kg": 0.2,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9024ac387": {
+    "name": "JBL Carrying Case Estojo para Headphones Compact",
+    "brand": "JBL",
+    "prices_by_store": {
+      "china_store": 117.58,
+      "mara_stores": 146.84
+    },
+    "weight_kg": 0.2,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9025ac524": {
+    "name": "Kit Ferramentas Tech Tool Kit 32 Pecas",
+    "brand": "Multilaser",
+    "prices_by_store": {
+      "china_store": 123.49,
+      "libre_store": 124.22,
+      "mara_stores": 100.71
+    },
+    "weight_kg": 0.8,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9026ac661": {
+    "name": "Kit Ferramentas Tech Tool Kit 32 Pecas Premium",
+    "brand": "Multilaser",
+    "prices_by_store": {
+      "china_store": 113.98,
+      "libre_store": 110.6
+    },
+    "weight_kg": 0.8,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9027ac798": {
+    "name": "Kit Ferramentas Tech Tool Kit 32 Pecas Compact",
+    "brand": "Multilaser",
+    "prices_by_store": {
+      "libre_store": 108.22,
+      "mara_stores": 140.52
+    },
+    "weight_kg": 0.8,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9028ac935": {
+    "name": "Suporte Notebook Stand de Aluminio",
+    "brand": "Multilaser",
+    "prices_by_store": {
+      "china_store": 172.27,
+      "mara_stores": 197.63
+    },
+    "weight_kg": 0.6,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9029ac072": {
+    "name": "Suporte Notebook Stand de Aluminio Premium",
+    "brand": "Multilaser",
+    "prices_by_store": {
+      "china_store": 188.13,
+      "libre_store": 201.12,
+      "mara_stores": 210.78
+    },
+    "weight_kg": 0.6,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
+  },
+  "prod_9030ac209": {
+    "name": "Suporte Notebook Stand de Aluminio Compact",
+    "brand": "Multilaser",
+    "prices_by_store": {
+      "china_store": 197.32,
+      "libre_store": 184.31
+    },
+    "weight_kg": 0.6,
+    "category": "accessories",
+    "keywords": [
+      "acessorio",
+      "acessorios",
+      "bateria externa",
+      "cable",
+      "cabo",
+      "capa",
+      "carregador",
+      "case",
+      "charger",
+      "estojo",
+      "hub usb",
+      "power bank"
+    ]
   }
 };
 
@@ -1119,5 +6874,26 @@ export const SEED_COUPONS: Record<string, CouponRecord> = {
     "first_purchase_only": false,
     "min_total_brl": 800.0,
     "category": "hardware"
+  },
+  "CELULAR35": {
+    "store": "libre_store",
+    "discount_pct": 35.0,
+    "first_purchase_only": false,
+    "min_total_brl": 500.0,
+    "category": "phones"
+  },
+  "AUDIO40": {
+    "store": "china_store",
+    "discount_pct": 40.0,
+    "first_purchase_only": false,
+    "min_total_brl": 150.0,
+    "category": "audio"
+  },
+  "SMART5": {
+    "store": "mara_stores",
+    "discount_pct": 5.0,
+    "first_purchase_only": true,
+    "min_total_brl": 100.0,
+    "category": "smart_home"
   }
 };
