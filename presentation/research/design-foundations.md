@@ -335,7 +335,7 @@ on `--ink #07090d` (worst case) and on `--ink-2 #0d1117`.
 
 ### 3.2 Critique: the KPI bars (Resultado station)
 
-v1: two horizontal bars, widths 100 % vs 98.6 % (R$ 204,27 vs R$ 201,41),
+v1: two horizontal bars, widths 100 % vs 98.6 % (R$ 188,27 vs R$ 185,67),
 `--w` custom property, gradient fills (grey for baseline; blue→gold for
 agent), values at right, labels at left. Against the canon:
 
@@ -352,11 +352,11 @@ agent), values at right, labels at left. Against the canon:
    *longer/brighter* than the blue end at equal width. The grey baseline
    bar is the honest one; the hero bar is decorated.
 3. **No scale, no delta mark.** Values are printed (good direct labelling
-   ✓) but the *message* (−R$ 2,86 média; −R$ 20 no caso
+   ✓) but the *message* (−R$ 2,60 média; −R$ 18,20 no caso
    `libre-first-purchase-coupon`) is not drawn. Few's rule applies: when
    the delta is the story, draw the delta.
 4. **Means hide the distribution.** `data.md` shows 6 of 7 cases are Δ=0
-   and one case is Δ=−R$ 20. Two mean bars assert “the agent is 1.4 %
+   and one case is Δ=−R$ 18,20. Two mean bars assert “the agent is 1.4 %
    cheaper” — a Tufte small-multiple (7 aligned case rows, one highlighted)
    tells the true, more interesting story in the same ink.
 
@@ -378,7 +378,7 @@ speaker's voice alone.
 1. **Zero baseline for bars, always; no exception for “small” differences.**
    If Δ < ~5 % of scale, *do not* rely on bar lengths: draw a **dumbbell/dot
    plot on a magnified inset scale with the break marked**, or — better
-   for this deck — draw the **delta as a bracket segment** (−R$ 2,86)
+   for this deck — draw the **delta as a bracket segment** (−R$ 2,60)
    between two end-aligned ticks.
 2. **Direct labelling, no legends.** Series name + value at the mark
    (v1 already does this ✓ — keep it; delete the left label column when
@@ -388,9 +388,9 @@ speaker's voice alone.
    the delta/proof annotation, not the bar body.
 4. **Show the distribution when n is tiny.** n=7 cases ⇒ small multiples:
    7 rows, common scale, Δ=0 rows in muted, the PRIMEIRA30 row in gold
-   with its −R$ 20 bracket. That *is* the Resultado story.
+   with its −R$ 18,20 bracket. That *is* the Resultado story.
 5. **Reference lines beat axes.** One dashed reference at the baseline
-   mean (R$ 204,27) with its label; gridlines max. 2, hairlines (Tufte:
+   mean (R$ 188,27) with its label; gridlines max. 2, hairlines (Tufte:
    erase non-data ink).
 6. **Every chart caption states n and source on-slide** (v1 footnote
    pattern ✓ — keep, at ≤65 ch per §1.1).
@@ -453,7 +453,7 @@ projector washes out (see §6 blockers).
 | Station (budget) | Duarte | Reynolds | Kosslyn/Mayer | v2 prescription |
 |---|---|---|---|---|
 | Título 0:20 | promise, no setup | one line, huge type ✓ | 1 chunk | keep; delete hint line from slide → add to notes/HUD |
-| Problema 1:00 | pain quantified | ≤25 words | baseline number adjacent to claim | headline + R$ 204,27 as the *visual* (huge numeral), cards → notes |
+| Problema 1:00 | pain quantified | ≤25 words | baseline number adjacent to claim | headline + R$ 188,27 as the *visual* (huge numeral), cards → notes |
 | Solução 2:00 | 4-beat micro-arc | segmenting: 1 node/click ✓ | signal the teto node | teto node wider/gold-ruled; prices as mono chips, not prose |
 | Resultado 3:00 | proof peak | delta is the signal | 3 chunks sequenced by fragments | fragment 1: means dumbbell; 2: case small-multiples; 3: tx proof |
 | Economia/Segurança (reserve) | tension→resolution | checklist = signal ✓ | coherence: cut to 3 checks | keep fragments; slim to Duarte STAR answers for Q&A |
@@ -562,7 +562,7 @@ gradients in data ink); baseline series = muted grey step
 rule satisfied by the label, not the bar); agent series = `--accent`
 fill (graphic); delta/proof = `--proof`. n=7 case small-multiples for
 Resultado (7 aligned rows, common scale, PRIMEIRA30 row proof-coloured
-with −R$ 20 bracket). One dashed reference line at the baseline mean,
+with −R$ 18,20 bracket). One dashed reference line at the baseline mean,
 labelled. Caption: n, “dados simulados”, source — ≤65 ch, `--muted` ≥16 px.
 
 ### 5.5 Motion principles (print rhythm → camera)

@@ -28,8 +28,9 @@ remains the truth); no credentials, no deploy step;
 `presentation/assets/` holds `README.md`, the pajama still +
 `uncle-bob-pajamas-source.md`, the green-blue diagram assets
 (`green-blue-simplified.mmd`/`.png`), and `checks-2026-12-14/` +
-`checks-2026-12-15/` (slide-check screenshots). Catalog remains v1
-(fone-xyz, 104 products / 10 coupons) — catalog v2 is paused/not landed;
+`checks-2026-12-15/` (slide-check screenshots). Catalog v2 seeded
+(`sim_data`: 264 products / 13 coupons; oracle pricing snapshot:
+104 products / 10 coupons, fone-xyz);
 traces split view + widget-as-header are now live (Plan 80, PRs #138/#139/#142),
 so the deck no longer presents them as design-stage.
 
@@ -48,7 +49,7 @@ One row per challenge delivery requirement (`DONT-MODIFY-desafio-agentic-payment
 
 R5 detail:
 
-- **(a) Useful purchase — paid data changed the answer:** `presentation/data.md` KPI table: case `libre-first-purchase-coupon` 208.25 → 188.25 (**−R$20.00, PRIMEIRA30**). Frozen Gherkin: `features/006-oracle_commit_and_evaluation.feature` ACC-036 ("A first-purchase coupon that applies reduces the oracle subtotal", PRIMEIRA30 at libre_store).
+- **(a) Useful purchase — paid data changed the answer:** `presentation/data.md` KPI table: case `libre-first-purchase-coupon` 190.26 → 172.06 (**−R$18.20, PRIMEIRA30**). Frozen Gherkin: `features/006-oracle_commit_and_evaluation.feature` ACC-036 ("A first-purchase coupon that applies reduces the oracle subtotal", PRIMEIRA30 at libre_store).
 - **(b) Insufficient cap — 0.05 → 0.03 block:** `features/004-spend_cap.feature` ACC-015…ACC-024 (verified contiguous range, 10 scenarios). The exact challenge scenario is **ACC-016**: cap 0.03 with 0.03 already spent, a further 0.02 paid call is blocked before execution **even if the chat authorizes it**, no signature produced. ACC-024 adds that the ledger cap, never chat/invocation state, is authoritative.
 - **(c) Free data sufficient — zero spend:** **Correction to the specifier handoff:** the proof is **ACC-005 in `features/001-checkout_flow.feature`** ("Sufficient free data produces a correct commit with zero spend… zero paid calls and spends 0.00 USDC", `public_only` profile) — *not* ACC-048…052 in 006, which verified as evaluator/form scenarios (evaluator pass/fail rules, benchmark-case well-formedness incl. the `public_only` profile at ACC-051, ledger-derived spend reporting at ACC-052). Cite ACC-005 as the zero-spend proof; ACC-051/052 are supporting evaluator evidence only.
 
