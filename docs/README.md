@@ -86,6 +86,9 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 | `74-mutation-metrics.md` | Mutation-testing metrics record: slice-by-slice found/killed counts, worked signer example (§3.2), sourcing rule (recorded gate/PR figures only) | Research record (2026-12-14) |
 | `75-mutation-presentation-notes.md` | Distilled mutation-testing slide notes (bullets + speaker text + evidence pointers), companion to Plan 74 | Presentation notes (2026-12-14) |
 | `76-doc-sweep.md` | Scheduled doc sweep: broken refs, stale content, language rule, presentation coupling; §Outcome appended at sweep time | Executed 2026-12-14 — see §Outcome in the plan file |
+| `77-chat-sequences.md` | On-demand live-chat peace-of-mind checks (`benchmarks/chat_sequences.py`): 10 pt-BR sequences, NOT frozen acceptance; §8 first live run (H1 confirmed), §10 catalog-tool fix record | Landed via PR #123 (2026-12-14) — catalog tool exposed to the model |
+| `78-shadcn-p2-chat-spec.md` | shadcn Plan 72 P2 chat spec: MessageScroller, variant-owned bubbles, InputGroup composer, Sheet + state lifting (ACC-108…116 frozen by human) | Frozen spec (2026-12-14); P2-1/P2-2 landed via PRs #124/#125; P2-3 pending |
+| `79-green-blue-flow.md` | Green/blue per-turn flow diagram: free GREEN product resolve → fork A/B paid comparison → converge → D success (widget/feed cycle) / C failure (pre-blue retry), with state+budget tables, node→implementation mapping, assumptions, pt-BR slide lines | Docs-only spec (2026-12-15) — diagram of the human model; gaps marked honestly in §5 |
 
 ## 3. References (`docs/references/`)
 
