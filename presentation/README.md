@@ -47,13 +47,13 @@ Print stylesheet stacks all stations for PDF handout.
 |---|---|---|
 | 0:00–0:20 | Título | Hook: agente que negocia antes de pagar |
 | 0:20–1:20 | Problema | KPI: custo médio final/pedido; baseline etiqueta R$ 188,27 |
-| 1:20–3:20 | Solução | Diagrama verde/azul; teto verificado antes de assinar |
-| 3:20–6:20 | Resultado | Demo AWS + KPI agente R$ 185,67; PRIMEIRA30 −R$ 18,20; tx real 0xe6ff…a88e |
-| (reserva) | Economia | Breakeven ~39 jornadas/mês (Lambda) vs ~965 (Fargate+ALB) |
-| (reserva · perguntas) | Gauntlet | Pipeline: especificador → humano congela → coder → limpeza → arquiteto → mutações → QA limpo → merge; mutação 764 → 3.944 (Plan 74 §2) |
-| (reserva · perguntas) | Mutação | Confiança: 764 → 3.944 mutantes mortos, 0 sobreviventes (Plan 74 §3.2) |
-| (perguntas) | Segurança + Pedido | 401/teto/fail-closed; financiamento da última milha |
-| 6:20–7:00 | Mapa final | Zoom-out da jornada → perguntas |
+| 1:20–3:20 | Solução (#/3) | Diagrama do turno (verde/âmbar/violeta); teto verificado antes de assinar |
+| 3:20–6:20 | Resultado (#/4) | Demo AWS + KPI com ferramentas pagas R$ 185,67 vs sem ferramentas R$ 188,27; PRIMEIRA30 −R$ 18,20; tx real 0xe6ff…a88e |
+| (reserva) | Como (#/5) | Pipeline: especificador → humano congela → coder → limpeza → arquiteto → mutações → QA limpo → merge; mutação 764 → 3.944 (Plan 74 §2) |
+| (reserva · perguntas) | Mutação I–II (#/6–7) | 2 slides: operador suspeito (signer) → sobrevivente _29 morto pelo teste endurecido; 764 → 3.944 kills, 0 sobreviventes (Plan 74 §3.2) |
+| (perguntas) | Segurança (#/8) | 401/teto/fail-closed |
+| (fechamento) | ROI (#/9) | Rodar custa centavos; breakeven ~39 jornadas/mês; próximo passo KMS/mainnet |
+| 6:20–7:00 | Mapa final (#/10) | Zoom-out da jornada → perguntas |
 
 ## Honesty rules built into the deck
 

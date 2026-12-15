@@ -1,6 +1,7 @@
 # Numbers on slides — sources & reproducibility
 
-Every figure in `slides/index.html`, traceable. Accessed/verified 2026-12-15.
+Every figure in `slides/index.html`, traceable. Accessed/verified 2026-12-15
+(KPI bar labels reframed 2026-12-15: with vs without paid tools; figures unchanged).
 
 ## KPI (Resultado station)
 
@@ -9,7 +10,7 @@ cases (`packages/shared-python` CASES × EXPECTED_COMMITS), recomputed
 2026-12-15 on the current oracle (post catalog-v2 shipping-stakes change;
 supersedes the 2026-12-13 figures):
 
-| Case | Agente (R$) | Sem cupom (R$) | Δ |
+| Case | Agente (R$) | Sem ferramentas (R$) | Δ |
 |---|---:|---:|---:|
 | china-vs-libre-standard-01310 | 180.29 | 180.29 | 0 |
 | china-vs-libre-pickup-01310 | 175.14 | 175.14 | 0 |
@@ -20,7 +21,7 @@ supersedes the 2026-12-13 figures):
 | pickup-skips-shipping-quote | 175.14 | 175.14 | 0 |
 | **Média** | **185.67** | **188.27** | **−2.60 (−1.4%)** |
 
-- Baseline labeled on-slide as "sem cupom (mesma cesta)" — the enunciate's
+- Baseline labeled on-slide as "sem ferramentas pagas (só etiqueta, mesma cesta)" — the enunciate's
   R$ 220 → R$ 202 example is illustrative, **not** our result; we do not use it.
 - Secondary decision effect (freight): standard R$ 180.29 vs pickup
   R$ 175.14 on the china-vs-libre pair (Δ −5.15) + avoided 0.02 USDC quote.
@@ -44,7 +45,16 @@ supersedes the 2026-12-13 figures):
 - Failed x402.org attempts cost 0.00 (never broadcast — facilitator hot
   wallet drained; see Plan 42/41 caveats).
 
-## Economics (Economia station)
+## Build tokens (Como/ROI stations)
+
+- Input tokens: **2.5B**, **95% cached**; output tokens: **20M**.
+- Models via OpenRouter API: Muse Ember 1.1, DeepSeek V4.1 Flash,
+  GLM-5.3 Flash.
+- SOURCE: presenter-reported 2026-12-15 — NOT derivable from the repo tree
+  (no token ledger in repo); treat as presenter telemetry. Run-cost figures
+  cross-ref Plan 53 below (unchanged).
+
+## Economics (ROI station)
 
 From `docs/plans/53-unit-economics.md` (merged PR #43), sources therein:
 
