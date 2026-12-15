@@ -804,3 +804,41 @@ def test_worker_complete_claimed_passes_comparison_payload_verbatim():
         assert result == {"task_id": "task-1", "status": "completed"}
         assert len(finalize_calls) == 1
         assert finalize_calls[0][1]["comparison_payload"] is sentinel
+
+
+# ---------------------------------------------------------------------------
+# Loop-back 2 (mutation): survivor
+# buyer_api.turn_runner.x__comparison_snapshot__mutmut_7 drops the
+# getattr default (`getattr(collector, "comparison", )`). A collector
+# WITHOUT a `comparison` attribute separates it: production returns
+# None (default -> not callable -> None); the mutant raises
+# AttributeError out of _comparison_snapshot. The non-callable-seam
+# pin above (comparison=42) cannot separate it (attribute present).
+# ---------------------------------------------------------------------------
+class _NoComparisonSeamCollector:
+    """Collector-shaped double with entries() but no comparison seam."""
+
+    def entries(self):
+        return []
+
+
+@pytest.mark.parametrize(
+    "collector",
+    [
+        SimpleNamespace(entries=list),
+        SimpleNamespace(),
+        _NoComparisonSeamCollector(),
+        object(),
+    ],
+)
+def test_comparison_snapshot_collector_without_comparison_attr_is_none(collector):
+    assert _comparison_snapshot(collector, "libre_store") is None
+    assert _comparison_snapshot(collector, None) is None
+
+
+def test_runner_collector_without_comparison_seam_is_none():
+    outcome = make_runner().run(make_turn_request(
+        tool_trajectory=SimpleNamespace(entries=list),
+    ))
+    assert outcome.comparison is None
+    assert outcome.tool_calls == []
