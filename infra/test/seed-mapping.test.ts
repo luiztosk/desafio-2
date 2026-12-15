@@ -10,7 +10,7 @@ import {
 import { SEED_COUPONS, SEED_PRODUCTS } from '../src/seed/snapshot';
 
 const PINNED_SEED_BUNDLE_SHA256 =
-  '64e9658b95995cc407ee7aefe83c8115bf2ecd56fa8539b03e29180b1caf27ad';
+  'e852cf03afc834a3dca29c7df86b3d68f4f78304353e416cc98b8f41ac4237d8';
 // Hash pins for synthetic fixtures below, computed by running the current
 // implementation — not guessed. Empty maps hash the
 // canonical payload {"coupons":[],"products":[]}.
@@ -31,6 +31,11 @@ const ALLOWED_CATEGORIES = new Set([
   'hardware',
   'furniture',
   'software',
+  'phones',
+  'audio',
+  'gaming_pc',
+  'smart_home',
+  'accessories',
 ]);
 const COUPONS_WITHOUT_CATEGORY = ['PRIMEIRA30', 'DESCONTO20', 'BLACK20'];
 
@@ -86,14 +91,14 @@ function syntheticCoupon(overrides: Partial<CouponRecord> = {}): CouponRecord {
 }
 
 describe('seed counts and partition keys', () => {
-  it('pins 104 products and 10 coupons with duplicate-free partition keys', () => {
-    assert.equal(Object.keys(SEED_PRODUCTS).length, 104);
-    assert.equal(Object.keys(SEED_COUPONS).length, 10);
+  it('pins 264 products and 13 coupons with duplicate-free partition keys', () => {
+    assert.equal(Object.keys(SEED_PRODUCTS).length, 264);
+    assert.equal(Object.keys(SEED_COUPONS).length, 13);
 
     const productIds = mappedProducts().map((item) => item.product_id.S);
     const couponCodes = mappedCoupons().map((item) => item.coupon_code.S);
-    assert.equal(new Set(productIds).size, 104);
-    assert.equal(new Set(couponCodes).size, 10);
+    assert.equal(new Set(productIds).size, 264);
+    assert.equal(new Set(couponCodes).size, 13);
   });
 });
 
@@ -103,6 +108,7 @@ describe('productToItem', () => {
     assert.deepEqual(Object.keys(sample).sort(), [
       'brand',
       'category',
+      'keywords',
       'name',
       'prices_by_store',
       'product_id',
@@ -384,7 +390,20 @@ describe('couponToItem', () => {
         .map((record) => record.category)
         .filter((category): category is string => category !== null),
     );
-    assert.deepEqual([...categories].sort(), [...ALLOWED_CATEGORIES].sort());
+    // Coupon categories are a pinned subset of ALLOWED_CATEGORIES
+    // (gaming_pc/accessories have no coupons in the current snapshot).
+    assert.deepEqual(
+      [...categories].sort(),
+      [
+        'audio',
+        'electronics',
+        'furniture',
+        'hardware',
+        'phones',
+        'smart_home',
+        'software',
+      ],
+    );
   });
 
   it('maps a synthetic coupon field-by-field (discount/min not swapped, code from arg)', () => {
