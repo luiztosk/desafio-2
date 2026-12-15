@@ -421,11 +421,23 @@ legend {
 .conversation-session-id {
   font-family: var(--font-mono);
   font-size: inherit;
+  color: inherit;
+}
+
+.conversation-session-copy {
   background: transparent;
   border: 0;
-  padding: 0;
+  padding: 2px;
   color: inherit;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.conversation-session-copy svg {
+  width: 16px;
+  height: 16px;
 }
 
 .chat-main {
@@ -453,6 +465,7 @@ legend {
 }
 
 .transcript [data-slot="message-scroller-viewport"] {
+  overflow-y: scroll;
   color-scheme: dark;
 }
 
@@ -841,7 +854,7 @@ legend {
 .traces-pane {
   min-width: 0;
   max-height: calc(100dvh - 140px);
-  overflow-y: auto;
+  overflow-y: scroll;
   overflow-x: hidden;
   box-sizing: border-box;
   border-left: 1px solid var(--border-hairline);

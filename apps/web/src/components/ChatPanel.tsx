@@ -29,7 +29,7 @@ import {
   InputGroupTextarea,
 } from "./ui/input-group";
 
-import { AuthoredIconShell } from "./AuthoredIcons";
+import { AuthoredIconShell, CopyIcon } from "./AuthoredIcons";
 
 // Arrow-down icon (shared authored shell in AuthoredIcons.tsx; the
 // icon package stays confined to ui/**). Both arrow icons share the
@@ -379,14 +379,20 @@ export default function ChatPanel(props: ChatPanelProps) {
           {activeConversation.sessionId ? (
             <p className="conversation-session">
               <span>ID da conversa</span>{" "}
+              <span
+                className="conversation-session-id"
+                title={activeConversation.sessionId}
+              >
+                {activeConversation.sessionId.slice(0, 8)}
+              </span>{" "}
               <button
                 type="button"
-                className="conversation-session-id"
+                className="conversation-session-copy"
                 title={activeConversation.sessionId}
                 aria-label="Copiar ID da conversa"
                 onClick={copyFullIdSilently}
               >
-                {activeConversation.sessionId.slice(0, 8)}
+                <CopyIcon />
               </button>
             </p>
           ) : null}

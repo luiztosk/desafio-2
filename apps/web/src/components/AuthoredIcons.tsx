@@ -50,3 +50,17 @@ export function RefreshCwIcon() {
     />
   );
 }
+
+// Copy icon (lucide "copy" path data, verified against the installed
+// lucide-react 1.91.0 copy.mjs: the rect x8 y8 w14 h14 rx2 expressed
+// as the rounded-rect path below, plus the sheet path).
+export function CopyIcon() {
+  return (
+    <AuthoredIconShell
+      paths={[
+        "M8 10a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2Z",
+        "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
+      ]}
+    />
+  );
+}
