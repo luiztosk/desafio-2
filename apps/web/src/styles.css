@@ -596,6 +596,21 @@ legend {
   box-sizing: border-box;
 }
 
+/* Composer focus chrome (slice composer-focus-send-side): the global
+   unlayered textarea:focus-visible outline (above) beats the layered
+   Tailwind outline-none on the inner field, so this scoped class+pseudo
+   rule (same unlayered origin, higher specificity) suppresses it; the
+   focus indication lives only as a border-token change on the rounded
+   container. --ring bridges to --accent-text in index.css. */
+.composer-input:focus {
+  outline: none;
+}
+
+.composer-group:focus-within {
+  border-color: var(--ring);
+  box-shadow: none;
+}
+
 /* --- Assistant markdown (inside the assistant bubble only) --- */
 
 .bubble-markdown p {
