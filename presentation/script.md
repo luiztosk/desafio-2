@@ -22,7 +22,7 @@ Caminhar pelo diagrama verde/azul (estação sem fragmentos):
 - Verde, sem gastar nada, resolve o produto exato; depois o azul gasta só onde muda a comparação — loja fixa vai direto ao exato, aberta compara todas com cupom e frete; convergem e a resposta sai dentro do orçamento do turno. Acertou: mostra o resultado e pode começar outro produto na mesma sessão; errou: volta antes do azul ou admite o limite sem inventar ranking.
 - **Antes de assinar qualquer coisa**, o sistema confere saldo + teto. O chat não pode aumentá-lo.
 - Consulta paga via x402: 402 → assina (EIP-712) → retry recebe; o facilitador CDP liquida US$ 0,01 ao seller (Base Sepolia).
-- Em desenho, ainda não construído: traces ao lado do chat, por turno, com verde grátis, amarelo pago e vermelho erro.
+- Traces ao vivo ao lado do chat, por turno: verde grátis, amarelo pago, vermelho erro — chips por ferramenta, gasto por turno (Plan 80).
 - Frase-âncora: "Sem pagamento válido, o recurso nunca é entregue — fail-closed."
 - Exemplo concreto: "O mesmo fone: loja A etiqueta R$ 200; com PRIMEIRA30 cai para R$ 175 antes do frete" (caso real dos benchmarks: 208,25 → 188,25).
 
@@ -30,7 +30,7 @@ Caminhar pelo diagrama verde/azul (estação sem fragmentos):
 
 Reserve 90s para demo, 90s para números:
 
-- **Demo ao vivo (AWS):** abrir o frontend publicado; um pedido de compra ponta a ponta; mostrar a resposta com cupom/frete. Se login Cognito ainda não estiver ativo, dizer isso explicitamente e demonstrar o fluxo com token de demonstração.
+- **Demo ao vivo (AWS):** abrir o frontend publicado; um pedido de compra ponta a ponta; mostrar a resposta com cupom/frete. Login convite-only já ativo no frontend publicado: usar a credencial de convite; se a página de login falhar, demonstrar o fluxo host como plano B.
 - **KPI, mesmos casos:** baseline etiqueta **R$ 204,27** → agente **R$ 201,41** (n=7, média/pedido).
 - **Decisão que mais contribuiu:** cupom PRIMEIRA30 — **−R$ 20 (−9,6%)** num pedido, por 0,03 USDC de consulta. Secundária: pickup economiza R$ 5,15 de frete no caso standard→pickup e ainda evita pagar a consulta de frete.
 - **Gasto separado, como pede o enunciado:** liquidação real em testnet = **0,01 USDC** (tx `0xe6ff…a88e`, 1 settle); benchmarks offline = 0,00 USDC; custo de tokens do benchmark em AWS ≈ US$ 0,23/suite completa (não é USDC).
@@ -64,11 +64,11 @@ Reserve 90s para demo, 90s para números:
 - "E sem login?" → buyer responde 401 e nenhuma tarefa é criada (teste do enunciado).
 - "Por que Lambda e não ECS?" → SCP da conta educacional nega ELB/CloudFront; stacks Fargate seguem no repo para contas sem restrição (Plan 52).
 - "Isso é lucro?" → Aos preços atuais, sim acima de ~39 jornadas/mês; detalhe no Plan 53.
-- "O que falta para produção?" → Login Cognito na UI (Plan 55, em desenho), signer KMS, simulação mainnet com preço de equilíbrio.
+- "O que falta para produção?" → Login na UI já no ar (convite-only, Plan 55); faltam signer KMS e mainnet precificada.
 - "Estado perdido entre turnos?" → Causa: isolamento por cópia do `AgentState` (Plan 77 §13) — corrigido com sincronização de volta ao fim do turno.
 
 ## Nunca dizer
 
 - Que os dados de catálogo são reais (são simulados — rotulado nos slides).
-- Que o login está pronto (está em desenho; backend 401 já é real).
+- Que o cadastro é público (é convite-only; o login na UI já existe e o backend 401 sem token já é real).
 - Confundir USDC de teste com custo AWS de tokens (linhas separadas).

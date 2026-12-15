@@ -53,18 +53,18 @@
 
     <!-- 2 · SOLUÇÃO (2 min) -->
     <section class="step station wide carrier-pill" data-x="3750" data-y="180" data-rotate="1.5" data-scale="1.1"
-             data-notes="Solução (1:20–3:20). Caminhar pelo diagrama verde/azul: verde grátis resolve o produto exato; fork loja? — fixa vai ao exato + frete, aberta compara todas; converge (cupom + frete no orçamento do turno); sucesso abre novo ciclo na mesma sessão. Ênfases: (1) o teto é verificado ANTES de assinar e o chat não pode aumentá-lo; (2) cada consulta paga só é cobrada via x402 402→assinatura→retry; (3) o facilitador CDP liquida em USDC na Base Sepolia. Traces verde/amarelo/vermelho é desenho (Plan 80), ainda não construído. Exemplo: carrinho na LojaMara com cupom PRIMEIRA30.">
+             data-notes="Solução (1:20–3:20). Caminhar pelo diagrama verde/azul: verde grátis resolve o produto exato; fork loja? — fixa vai ao exato + frete, aberta compara todas; converge (cupom + frete no orçamento do turno); sucesso abre novo ciclo na mesma sessão. Ênfases: (1) o teto é verificado ANTES de assinar e o chat não pode aumentá-lo; (2) cada consulta paga só é cobrada via x402 402→assinatura→retry; (3) o facilitador CDP liquida em USDC na Base Sepolia. Traces verde/amarelo/vermelho já construídos e no ar (split view Plan 80: chips por ferramenta + gasto por turno). Exemplo: carrinho na LojaMara com cupom PRIMEIRA30.">
       <p class="kicker"><span class="phase">2 min</span> A solução</p>
       <h2>Um agente que só paga quando <em>vale a pena</em>.</h2>
       <div class="solucao-diagram"><img src="../assets/green-blue-simplified.png" alt="Diagrama: verde grátis resolve o produto; fork loja fixa ou aberta no azul pago; converge; sucesso abre novo ciclo"></div>
       <p class="diagram-caption">Verde grátis resolve o produto; azul pago compara cupom e frete no orçamento do turno.</p>
-      <p class="legend-chips"><span class="chip chip-upcoming"><strong>Traces (em desenho)</strong>: verde grátis · amarelo pago · vermelho erro</span></p>
+      <p class="legend-chips"><span class="g-chip"><strong>Traces ao vivo</strong>: verde grátis · amarelo pago · vermelho erro</span></p>
       <p class="footnote">Se o facilitador rejeita, o recurso <strong>nunca</strong> é entregue: falha fechada (fail-closed), zero gasto.</p>
     </section>
 
     <!-- 3 · RESULTADO (3 min) -->
     <section class="step station wide carrier-proof" data-x="5650" data-y="-220" data-rotate="-1" data-scale="1.1"
-             data-notes="Resultado (3:20–6:20) — o coração. (a) Demo na AWS: abrir o frontend no S3 e, se o login estiver ativo, um pedido real; senão mostrar o fluxo host. (b) KPI: mesmos 7 casos simulados — baseline sem cupom R$ 204,27 vs agente R$ 201,41; a decisão que mais contribuiu foi PRIMEIRA30 (−R$ 20 num pedido, −9,6%) e pickup economizando frete (−R$ 5,15 no caso standard→pickup). (c) Gasto em USDC de teste separado: 1 liquidação real de 0,01 USDC (tx e6ff…a88e); benchmarks offline = 0,00. Declarar dados simulados.">
+             data-notes="Resultado (3:20–6:20) — o coração. (a) Demo na AWS: abrir o frontend publicado no S3, login convite-only ativo, um pedido real ponta a ponta; fallback só se a demo falhar (mostrar o fluxo host). (b) KPI: mesmos 7 casos simulados — baseline sem cupom R$ 204,27 vs agente R$ 201,41; a decisão que mais contribuiu foi PRIMEIRA30 (−R$ 20 num pedido, −9,6%) e pickup economizando frete (−R$ 5,15 no caso standard→pickup). (c) Gasto em USDC de teste separado: 1 liquidação real de 0,01 USDC (tx e6ff…a88e); benchmarks offline = 0,00. Declarar dados simulados.">
       <p class="kicker"><span class="phase">3 min</span> Resultado — ao vivo na AWS</p>
       <h2>O agente paga menos. <em>E prova em cadeia.</em></h2>
       <div class="cols kpi">
@@ -104,7 +104,7 @@
 
     <!-- 5 · SEGURANÇA -->
     <section class="step station carrier-checks" data-x="9450" data-y="-240" data-rotate="-2" data-scale="1.15"
-             data-notes="Segurança (apoio às perguntas). Pontos: Cognito invite-only (cadastro público desabilitado — login na UI é o slice em andamento, não prometer como pronto); buyer sem token = 401 e nenhuma tarefa criada; teto insuficiente bloqueia ANTES da assinatura (repetir 0,05→0,03); nenhuma chave no frontend; hook gitleaks em todo push; seller público para clientes x402 sem login Cognito, como manda o enunciado.">
+             data-notes="Segurança (apoio às perguntas). Pontos: Cognito invite-only (cadastro público desabilitado — login na UI já implementado e publicado (convite-only) — não prometer cadastro público); buyer sem token = 401 e nenhuma tarefa criada; teto insuficiente bloqueia ANTES da assinatura (repetir 0,05→0,03); nenhuma chave no frontend; hook gitleaks em todo push; seller público para clientes x402 sem login Cognito, como manda o enunciado.">
       <p class="kicker">Confiança</p>
       <h2>Fail-closed <em>por desenho</em>.</h2>
       <ul class="checks">
@@ -161,12 +161,12 @@
 
     <!-- 8 · PEDIDO / ROADMAP -->
     <section class="step station" data-x="11350" data-y="120" data-rotate="1" data-scale="1.1"
-             data-notes="Pedido (fechamento, ~30s se incluído nos 6 min). O que já está no ar vs o que o financiamento destrava: login Cognito na UI + convites por e-mail (admin raiz), signer KMS de produção, simulação mainnet com preço de equilíbrio, e escala de volume. Terminar com a visão: cada consulta de informação vira um micropagamento auditável — o agente negocia, a cadeia liquida, o teto protege.">
+             data-notes="Pedido (fechamento, ~30s se incluído nos 6 min). O que já está no ar: login convite-only na UI publicada; o que o financiamento destrava: signer KMS de produção, simulação mainnet com preço de equilíbrio, e escala de volume. Terminar com a visão: cada consulta de informação vira um micropagamento auditável — o agente negocia, a cadeia liquida, o teto protege.">
       <p class="kicker">O pedido</p>
       <h2>Financie a <em>última milha</em>.</h2>
       <div class="cols">
         <div class="card"><h3>Já no ar</h3><p>Agente + seller x402 + liquidação real provada em cadeia, hospedado na AWS.</p></div>
-        <div class="card accent"><h3>Com o próximo passo</h3><p>Login Cognito com convites, signer KMS de produção e simulação mainnet precificada.</p></div>
+        <div class="card accent"><h3>Com o próximo passo</h3><p>Signer KMS de produção e simulação mainnet precificada.</p></div>
         <div class="card"><h3>A tese</h3><p>Informação vira micropagamento auditável: o agente negocia, a cadeia liquida, o teto protege.</p></div>
       </div>
     </section>
