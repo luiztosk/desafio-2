@@ -330,11 +330,97 @@ The spend cap comes from DynamoDB (`task-ledger`, by `task_id`) — never from `
 
 ## Technical delivery (evidence required by the challenge)
 
-1. **Environment:** clonable repository, `.env.example`, manual deploy instructions (above).
-2. **x402 integration:** 3 paid routes returning 402 with `accepts`; buyer pays on Base Sepolia.
-3. **Access test:** `POST /chat` without token → 401; with a valid Cognito Bearer token → 200 turn outcome.
-4. **Wallet and budget:** `BudgetGuard` blocks paid calls when the cap runs out; ledger is atomic (`ConditionExpression`).
-5. **Economic viability:** `docs/plans/53-unit-economics.md` (seller/buyer cost table at monthly volumes, break-even; the Plan 06 file named in Plans 05/08 was never created — Plan 53 is the landed cost report; see the doc map in `docs/README.md`).
+Repository: <https://github.com/luiztosk/desafio-2> (private). PRs run the
+lint/test/build workflow (`.github/workflows/ci.yml` triggers on
+`pull_request` and on push to `main`; hosted run `49201970809` SUCCESS —
+Lint + Test + Build, recorded in `docs/plans/65-overnight-wrapup-2026-12-14.md`).
+There is deliberately **no deploy job**; deployment is manual only
+(see “Manual deploy” above).
+
+1. **Environment / AWS.** Clean-clone setup: “Clone and sync” above
+   (`git clone`, `uv sync`, `cp .env.example .env`); tests:
+   `UV_NO_ENV_FILE=1 uv run pytest apps/seller-api/tests/test_402_response.py -q`.
+   **With local services off**, run against the deployed endpoints:
+   web <https://desafio2-web-826373215570.s3.amazonaws.com/index.html> ·
+   seller `https://lmbyehuz1g.execute-api.us-east-1.amazonaws.com` ·
+   buyer `https://rpgk8vk2td.execute-api.us-east-1.amazonaws.com`.
+   `GET {seller}/offers` → 200 (3 routes, prices 0.01/0.03/0.02 USDC,
+   coverage, `refresh:"static"`, network `eip155:84532`);
+   `GET {seller}/agregador/cupons?limit=20` → 402 + `PAYMENT-REQUIRED`;
+   `POST {buyer}/chat` without a token → 401 (probed 2026-12-15;
+   verbatim shapes in `docs/plans/81-challenge-compliance-audit.md` §3.1).
+2. **x402 integration.** The 3 paid routes announce fixed prices via
+   HTTP 402 (`amount` 10000 / 30000 / 20000 raw USDC, asset
+   `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, seller
+   `0x965ce7380ef465177dBf3A0907C39f02Ff1A5e43`, `x402Version: 2`) and
+   deliver the resource only after valid payment
+   (verify → handler → settle, fail-closed). **Confirmed purchase
+   record:** settle tx
+   `0xe6ff196c79e34aa3bdbc3488c3d8d902af936f130193fbcb2f01880ec89ca88e`
+   — 0.01 USDC, buyer `0x5D2f…86b24` → seller `0x965c…5e43`, Base
+   Sepolia, 2026-12-12T21:25:55Z (Blockscout-verified;
+   `presentation/data.md`); a second settle against the deployed
+   seller (`0x81ca97ce…`, Plan 65). The data delivered to the buyer on
+   the aggregator purchase is the coupons resource
+   `{"coupons":[{"store","code","discount_pct","valid_until","first_purchase_only"}]}`
+   (`apps/seller-api/src/seller_api/main.py`, `_aggregator_items`).
+   Earlier failed x402.org attempts cost 0.00 (never broadcast).
+3. **Access test.** Without a token: `POST /chat` → **401** (deployed
+   gateway shape `{"message":"Unauthorized"}`; app-layer shape
+   `{"detail":"Missing bearer token"}` in the local smoke above). The
+   attempt **creates no task and starts no purchase**: auth runs
+   before any session/settings/ledger touch
+   (`apps/buyer-api/src/buyer_api/main.py`). With an invited,
+   authenticated token (deployed record, Plan 73): `POST /chat` → 200
+   turn outcome with paid tools executing; `POST /chat/tasks` → 202
+   queued, poll returns the terminal outcome including
+   `spend_total_usdc`; `GET /settings` → 200 with the stored cap
+   (default 0.05). Public signup is disabled
+   (`selfSignUpEnabled: false`, `infra/src/stacks/cognito.ts`); users
+   arrive only via Admins-only `POST /admin/invites`. Seller routes
+   stay token-free for x402 clients (no authorizer on the seller API).
+4. **Wallet and budget.** Custody: AWS KMS `ECC_SECG_P256K1` with
+   `SIGN_VERIFY` (`infra/src/stacks/kms.ts`); `kms:Sign` +
+   `kms:GetPublicKey` are granted to the buyer-payment role only, and
+   the production signer never holds plaintext key material (the
+   human-local smoke script's env-key path is the recorded exception —
+   Plan 81 gap G-04). **Cap configured outside chat:** web settings
+   panel / `PUT /settings` (Dynamo-backed), snapshotted before the
+   turn, default **0.05 USDC**, `0` disables purchases; only the
+   backend ledger controls it — chat messages and model arguments
+   cannot change it. (No CLI is shipped; the UI/API is the
+   configuration surface.) **Authorized record:** the settle tx in
+   (2). **Blocked record:** with 0.03 USDC already spent, a further
+   0.02 USDC shipping call is blocked *before signing, even if the
+   chat authorizes it* (frozen ACC-016; reserve-before-sign in
+   `apps/buyer-api/src/buyer_api/hooks.py`); spend never exceeds the cap.
+5. **Scenario records (request · cap · result — reproduce on AWS).**
+   Simulated catalog data throughout (264 seeded products, 13 coupons
+   after catalog v2, PR #148/#150). KPI recomputed on the current
+   oracle 2026-12-15 (n=7 benchmark cases): R$ 188.27 → R$ 185.67
+   (−R$ 2.60, −1.4%); contributor PRIMEIRA30 (−R$ 18.20 on its case).
+   This supersedes the 2026-12-13 slide figures after the catalog-v2
+   shipping-stakes change — `presentation/data.md` refresh is tracked
+   separately.
+
+   | Scenario | Request | Cap | Result |
+   |---|---|---|---|
+   | Useful purchase (flip) | “Onde esse fone sai mais barato…?” — paid data: PRIMEIRA30 via aggregator+store tools | ≥ 0.04 USDC funds the deciding tools | R$ 190.26 → **R$ 172.06** (−18.20); changing standard→pickup flips the freight term (R$ 180.29 → R$ 175.14), changing when the competitor wins |
+   | Insufficient cap | Same request | 0.05 (then 0.03 after 0.03 spent) | At 0.05: aggregator 0.01 + store 0.03 settle (0.04), shipping 0.02 **blocked**, partial ranking reported (ACC-087…090). At 0.03-spent: further 0.02 blocked before signing even if chat authorizes (ACC-016) |
+   | Free data sufficient | Product question answerable from the free catalog read | ≥ 0 with balance available | Correct commit, **zero paid calls, spend 0.00 USDC** (`public_only`, ACC-005) |
+
+   Test-USDC spend is reported separately from simulated BRL prices:
+   0.01 USDC settled for real (record in (2)); benchmark token cost in
+   AWS ≈ US$ 0.23/full suite is AI inference cost, not USDC.
+6. **Economic viability.** `docs/plans/53-unit-economics.md`: seller
+   margins 90% / 95% / 97% per call at 0.01/0.03/0.02 USDC (journey
+   US$ 0.060 → US$ 0.057), CDP facilitator free for the first 1,000
+   settles/month then US$ 0.001/tx (gas included), fixed-cost
+   break-even ~39 journeys/month on Lambda (~965 on the Fargate+ALB
+   baseline); monthly volumes 100…1M, sources/region/hypotheses in
+   Plan 53 §7–§8 (seller vs buyer costs separated in §4). The Plan 06
+   file named in Plans 05/08 was never created — Plan 53 is the landed
+   cost report; see the doc map in `docs/README.md`.
 
 ---
 
