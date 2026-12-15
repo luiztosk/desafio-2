@@ -150,6 +150,7 @@ export class BuyerApiStack extends Stack {
           apigwv2.CorsHttpMethod.GET,
           apigwv2.CorsHttpMethod.POST,
           apigwv2.CorsHttpMethod.PUT,
+          apigwv2.CorsHttpMethod.PATCH,
           apigwv2.CorsHttpMethod.OPTIONS,
         ],
         allowHeaders: ['Authorization', 'Content-Type'],
@@ -244,6 +245,19 @@ export class BuyerApiStack extends Stack {
       routeKey: apigwv2.HttpRouteKey.with(
         '/sessions/{session_id}',
         apigwv2.HttpMethod.GET,
+      ),
+      integration: albIntegration,
+      authorizer: this.authorizer,
+    });
+    // Session star toggle (PR #175, Plan 80 §B.7.8): same JWT
+    // authorizer, audience unchanged; own-scope enforcement lives in
+    // the buyer app. Registered here with the PATCH CORS method above
+    // so the browser star call passes preflight (gap class #77/#110).
+    new apigwv2.HttpRoute(this, 'SessionPatchRoute', {
+      httpApi: this.httpApi,
+      routeKey: apigwv2.HttpRouteKey.with(
+        '/sessions/{session_id}',
+        apigwv2.HttpMethod.PATCH,
       ),
       integration: albIntegration,
       authorizer: this.authorizer,
