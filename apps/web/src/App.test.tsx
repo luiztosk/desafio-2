@@ -21,6 +21,7 @@ import type {
   ChatTaskPollCompleted,
   SettingsPayload,
   SessionDetailView,
+  SessionsResponse,
 } from "./types";
 import { installMessageScrollerTestStubs } from "./test/messageScrollerStubs";
 
@@ -86,6 +87,33 @@ const EMPTY_DETAIL: SessionDetailView = {
   agent_state: {},
   history: [],
 };
+
+function detailWithAssistant(
+  sessionId: string,
+  assistantText: string,
+): SessionDetailView {
+  return {
+    session_id: sessionId,
+    title: "quero um fone",
+    created_at: "2026-12-14T09:00:00+00:00",
+    updated_at: "2026-12-14T10:00:00+00:00",
+    agent_state: {},
+    history: [
+      { role: "user", content: "quero um fone" },
+      {
+        role: "assistant",
+        content: assistantText,
+        status: "completed",
+        clarification: null,
+        task_id: "task-9",
+        commits: [
+          { store: "TiendaLibre", product_id: "prod-1", coupon_code: "PRIMEIRA30" },
+        ],
+        blocked: [],
+      },
+    ],
+  };
+}
 
 function base64url(text: string): string {
   return btoa(text)
@@ -203,19 +231,19 @@ describe("App traces panel visibility (Plan 69 §D-F)", () => {
 });
 
 describe("App session restore (Plan 69 §D-E)", () => {
-  it("hydrates server stubs on sign-in without fetching details", async () => {
+  it("auto-opens the newest stub on sign-in and keeps older stubs lazy", async () => {
     const token = makeToken({ sub: "user-sub" });
     loadSessionsMock.mockResolvedValue({
       sessions: [
         {
-          session_id: "sess-1",
-          title: "a".repeat(50),
+          session_id: "sess-newest-long-id",
+          title: "primeira conversa recente",
           created_at: "2026-12-14T09:00:00+00:00",
           updated_at: "2026-12-14T10:00:00+00:00",
         },
         {
-          session_id: "sess-2",
-          title: "segunda conversa",
+          session_id: "sess-older-long-id",
+          title: "segunda conversa antiga",
           created_at: "2026-12-14T08:00:00+00:00",
           updated_at: "2026-12-14T09:00:00+00:00",
         },
@@ -223,16 +251,41 @@ describe("App session restore (Plan 69 §D-E)", () => {
       count: 2,
       limit: 100,
     });
+    loadSessionMock.mockResolvedValue(
+      detailWithAssistant("sess-newest-long-id", "Aqui está."),
+    );
     await enterDevToken(token);
     expect(loadSessionsMock).toHaveBeenCalledWith(token);
+    // Untouched placeholder dropped; newest stub is active with no click.
+    expect(screen.queryByText("Sem mensagens ainda")).toBeNull();
+    const newestButton = await screen.findByRole("button", {
+      name: /primeira conversa recente/,
+    });
+    expect(newestButton.getAttribute("aria-current")).toBe("true");
     expect(
-      await screen.findByRole("button", { name: new RegExp(`${"a".repeat(40)}…`) }),
+      screen.getByRole("button", { name: /segunda conversa antiga/ }),
     ).toBeTruthy();
+    // Auto-opened history renders, commit chip included.
+    expect(await screen.findByText("Aqui está.")).toBeTruthy();
+    expect(screen.getByText("Loja: TiendaLibre")).toBeTruthy();
+    // Chat-id row shows the (truncated) newest session id.
+    expect(screen.getByText("ID da conversa")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: /segunda conversa/ }),
-    ).toBeTruthy();
-    // Lazy: no detail fetch at list time.
-    expect(loadSessionMock).not.toHaveBeenCalled();
+      screen.getByRole("button", { name: "Copiar ID da conversa" })
+        .textContent,
+    ).toContain("sess-new");
+    // Exactly one detail fetch (newest, just-signed-in token); the
+    // older stub stays lazy and nothing is sent.
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    expect(loadSessionMock).toHaveBeenCalledWith(
+      token,
+      "sess-newest-long-id",
+    );
+    expect(loadSessionMock).not.toHaveBeenCalledWith(
+      expect.anything(),
+      "sess-older-long-id",
+    );
+    expect(createChatTaskMock).not.toHaveBeenCalled();
   });
 
   it("renders a stored product-name title in the session list (A2-17)", async () => {
@@ -254,58 +307,79 @@ describe("App session restore (Plan 69 §D-E)", () => {
     ).toBeTruthy();
   });
 
-  it("loads detail lazily on first select and never refetches", async () => {
+  it("loads an older stub detail lazily on first select and never refetches", async () => {
     loadSessionsMock.mockResolvedValue({
       sessions: [
         {
-          session_id: "sess-1",
-          title: "quero um fone",
+          session_id: "sess-newest-long-id",
+          title: "conversa mais recente",
           created_at: "2026-12-14T09:00:00+00:00",
           updated_at: "2026-12-14T10:00:00+00:00",
         },
-      ],
-      count: 1,
-      limit: 100,
-    });
-    loadSessionMock.mockResolvedValue({
-      ...EMPTY_DETAIL,
-      history: [
-        { role: "user", content: "quero um fone" },
         {
-          role: "assistant",
-          content: "Aqui está.",
-          status: "completed",
-          clarification: null,
-          task_id: "task-9",
-          commits: [
-            { store: "TiendaLibre", product_id: "prod-1", coupon_code: "PRIMEIRA30" },
-          ],
-          blocked: [],
+          session_id: "sess-older-long-id",
+          title: "quero um fone",
+          created_at: "2026-12-14T08:00:00+00:00",
+          updated_at: "2026-12-14T09:00:00+00:00",
         },
       ],
+      count: 2,
+      limit: 100,
     });
+    loadSessionMock.mockImplementation(async (_token, sessionId) =>
+      sessionId === "sess-newest-long-id"
+        ? detailWithAssistant(
+            "sess-newest-long-id",
+            "Resposta mais recente.",
+          )
+        : detailWithAssistant("sess-older-long-id", "Aqui está."),
+    );
     const token = makeToken({ sub: "user-sub" });
     await enterDevToken(token);
-    const sidebarButton = await screen.findByRole("button", {
+    // Auto-open fetched only the newest stub so far.
+    expect(await screen.findByText("Resposta mais recente.")).toBeTruthy();
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    expect(loadSessionMock).toHaveBeenCalledWith(
+      token,
+      "sess-newest-long-id",
+    );
+
+    const olderButton = await screen.findByRole("button", {
       name: /quero um fone/,
     });
-    fireEvent.click(sidebarButton);
+    fireEvent.click(olderButton);
     expect(await screen.findByText("Aqui está.")).toBeTruthy();
-    expect(loadSessionMock).toHaveBeenCalledTimes(1);
-    expect(loadSessionMock).toHaveBeenCalledWith(token, "sess-1");
     expect(screen.getByText("Loja: TiendaLibre")).toBeTruthy();
+    expect(screen.queryByText("Resposta mais recente.")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Copiar ID da conversa" })
+        .textContent,
+    ).toContain("sess-old");
+    expect(loadSessionMock).toHaveBeenCalledTimes(2);
+    expect(loadSessionMock).toHaveBeenCalledWith(
+      token,
+      "sess-older-long-id",
+    );
 
-    fireEvent.click(sidebarButton);
+    // Re-clicking hydrated stubs (older, then back to newest) never
+    // refetches.
+    fireEvent.click(olderButton);
+    const newestButton = await screen.findByRole("button", {
+      name: /conversa mais recente/,
+    });
+    fireEvent.click(newestButton);
+    expect(await screen.findByText("Resposta mais recente.")).toBeTruthy();
     await waitFor(() => {
-      expect(loadSessionMock).toHaveBeenCalledTimes(1);
+      expect(loadSessionMock).toHaveBeenCalledTimes(2);
     });
   });
 
-  it("marks detail 403 closed without refetching on reselect", async () => {
+  it("marks auto-opened detail 403 closed without refetching on reselect", async () => {
+    const token = makeToken({ sub: "user-sub" });
     loadSessionsMock.mockResolvedValue({
       sessions: [
         {
-          session_id: "sess-1",
+          session_id: "sess-newest-long-id",
           title: "quero um fone",
           created_at: "2026-12-14T09:00:00+00:00",
           updated_at: "2026-12-14T10:00:00+00:00",
@@ -315,19 +389,146 @@ describe("App session restore (Plan 69 §D-E)", () => {
       limit: 100,
     });
     loadSessionMock.mockRejectedValue(new ApiError(403));
-    await enterDevToken(makeToken({ sub: "user-sub" }));
-    const sidebarButton = await screen.findByRole("button", {
-      name: /quero um fone/,
-    });
-    fireEvent.click(sidebarButton);
+    await enterDevToken(token);
+    // No click: auto-open itself surfaced the 403.
     expect(
       await screen.findByText("Esta conversa não está acessível."),
     ).toBeTruthy();
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    expect(loadSessionMock).toHaveBeenCalledWith(
+      token,
+      "sess-newest-long-id",
+    );
     const closedButton = await screen.findByRole("button", {
       name: /quero um fone \(encerrada\)/,
     });
     fireEvent.click(closedButton);
+    await waitFor(() => {
+      expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("marks auto-opened detail 404 closed without refetching on reselect", async () => {
+    const token = makeToken({ sub: "user-sub" });
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-newest-long-id",
+          title: "quero um fone",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    loadSessionMock.mockRejectedValue(new ApiError(404));
+    await enterDevToken(token);
+    expect(
+      await screen.findByText("Conversa não encontrada."),
+    ).toBeTruthy();
     expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    expect(loadSessionMock).toHaveBeenCalledWith(
+      token,
+      "sess-newest-long-id",
+    );
+    const closedButton = await screen.findByRole("button", {
+      name: /quero um fone \(encerrada\)/,
+    });
+    fireEvent.click(closedButton);
+    await waitFor(() => {
+      expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("retries a transiently failed auto-open on click of the active stub", async () => {
+    const token = makeToken({ sub: "user-sub" });
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-newest-long-id",
+          title: "quero um fone",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    loadSessionMock
+      .mockRejectedValueOnce(new ApiError(500))
+      .mockResolvedValueOnce(
+        detailWithAssistant("sess-newest-long-id", "Aqui está."),
+      );
+    await enterDevToken(token);
+    // Auto-open failed transiently: generic banner, stub stays
+    // unhydrated (not closed) and active.
+    expect(
+      await screen.findByText("Algo deu errado. Tente novamente."),
+    ).toBeTruthy();
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    const activeStub = await screen.findByRole("button", {
+      name: /quero um fone/,
+    });
+    expect(activeStub.getAttribute("aria-current")).toBe("true");
+    expect(
+      screen.queryByRole("button", { name: /\(encerrada\)/ }),
+    ).toBeNull();
+
+    // Clicking the already-active stub retries the detail load.
+    fireEvent.click(activeStub);
+    expect(await screen.findByText("Aqui está.")).toBeTruthy();
+    expect(screen.getByText("Loja: TiendaLibre")).toBeTruthy();
+    expect(loadSessionMock).toHaveBeenCalledTimes(2);
+    expect(loadSessionMock).toHaveBeenCalledWith(
+      token,
+      "sess-newest-long-id",
+    );
+  });
+
+  it("keeps the placeholder active with welcome and no detail fetch on an empty account", async () => {
+    loadSessionsMock.mockResolvedValue({ sessions: [], count: 0, limit: 100 });
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+    const placeholderButton = await screen.findByRole("button", {
+      name: /Sem mensagens ainda/,
+    });
+    expect(placeholderButton.getAttribute("aria-current")).toBe("true");
+    expect(
+      await screen.findByText("Olá! Envie uma mensagem para começar."),
+    ).toBeTruthy();
+    expect(screen.queryByText("ID da conversa")).toBeNull();
+    expect(loadSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("activates a fresh welcome conversation on Nova conversa after hydrate", async () => {
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-newest-long-id",
+          title: "quero um fone",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    loadSessionMock.mockResolvedValue(
+      detailWithAssistant("sess-newest-long-id", "Aqui está."),
+    );
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+    expect(await screen.findByText("Aqui está.")).toBeTruthy();
+    expect(screen.getByText("ID da conversa")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Nova conversa" }));
+    const freshButton = await screen.findByRole("button", {
+      name: /Sem mensagens ainda/,
+    });
+    expect(freshButton.getAttribute("aria-current")).toBe("true");
+    expect(
+      await screen.findByText("Olá! Envie uma mensagem para começar."),
+    ).toBeTruthy();
+    expect(screen.queryByText("ID da conversa")).toBeNull();
   });
 
   it("expires the session when the list load returns 401", async () => {
@@ -407,6 +608,355 @@ describe("App session restore (Plan 69 §D-E)", () => {
       screen.queryByRole("button", { name: /conversa da conta A/ }),
     ).toBeNull();
     expect(loadSessionsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a placeholder the user already sent from and appends stubs without auto-open", async () => {
+    // Deferred list: the user sends from the fresh placeholder before
+    // the server list lands (used-placeholder race).
+    let resolveList!: (value: SessionsResponse) => void;
+    loadSessionsMock.mockImplementation(
+      () =>
+        new Promise<SessionsResponse>((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+    createChatTaskMock.mockResolvedValue({
+      task_id: "task-1",
+      session_id: "sess-local-new-id",
+      status: "queued",
+    });
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+
+    fireEvent.change(screen.getByLabelText("Mensagem"), {
+      target: { value: "quero um fone" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    // The send landed on the placeholder (session id assigned) before
+    // the list resolves.
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Copiar ID da conversa" })
+          .textContent,
+      ).toContain("sess-loc");
+    });
+
+    await act(async () => {
+      resolveList({
+        sessions: [
+          {
+            session_id: "sess-newest-long-id",
+            title: "conversa do servidor",
+            created_at: "2026-12-14T09:00:00+00:00",
+            updated_at: "2026-12-14T10:00:00+00:00",
+          },
+          {
+            session_id: "sess-older-long-id",
+            title: "conversa antiga do servidor",
+            created_at: "2026-12-14T08:00:00+00:00",
+            updated_at: "2026-12-14T09:00:00+00:00",
+          },
+        ],
+        count: 2,
+        limit: 100,
+      });
+    });
+
+    // Placeholder kept and still active with its turn; stubs appended
+    // after it and no auto-open detail fetch fired.
+    const keptButton = await screen.findByRole("button", {
+      name: /quero um fone/,
+    });
+    expect(keptButton.getAttribute("aria-current")).toBe("true");
+    expect(screen.getAllByText("quero um fone").length).toBeGreaterThan(0);
+    expect(
+      await screen.findByRole("button", { name: /conversa do servidor/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /conversa antiga do servidor/ }),
+    ).toBeTruthy();
+    expect(loadSessionMock).not.toHaveBeenCalledWith(
+      expect.anything(),
+      "sess-newest-long-id",
+    );
+    expect(loadSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps a placeholder with a pending first turn and does not auto-open on hydrate", async () => {
+    // Deferred list AND deferred create: the user has sent from the
+    // fresh placeholder (user turn already appended) but the server
+    // has not assigned a session id yet when the list lands. The
+    // placeholder counts as used (turns > 0) even though its
+    // sessionId is still null, so it must be kept (pending turn not
+    // dropped) and no auto-open may fire.
+    let resolveList!: (value: SessionsResponse) => void;
+    loadSessionsMock.mockImplementation(
+      () =>
+        new Promise<SessionsResponse>((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+    let resolveCreate!: (
+      value: Awaited<ReturnType<typeof createChatTask>>,
+    ) => void;
+    createChatTaskMock.mockImplementation(
+      () =>
+        new Promise<Awaited<ReturnType<typeof createChatTask>>>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+    await enterDevToken(makeToken({ sub: "user-sub" }));
+
+    fireEvent.change(screen.getByLabelText("Mensagem"), {
+      target: { value: "quero um fone" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    // Pending user turn rendered on the placeholder, no session id yet.
+    expect(await screen.findByText("quero um fone")).toBeTruthy();
+
+    await act(async () => {
+      resolveList({
+        sessions: [
+          {
+            session_id: "sess-newest-long-id",
+            title: "conversa do servidor",
+            created_at: "2026-12-14T09:00:00+00:00",
+            updated_at: "2026-12-14T10:00:00+00:00",
+          },
+        ],
+        count: 1,
+        limit: 100,
+      });
+    });
+
+    // Placeholder kept and still active with its pending turn; the
+    // stub appended after it and no auto-open detail fetch fired.
+    const keptButton = await screen.findByRole("button", {
+      name: /Sem mensagens ainda/,
+    });
+    expect(keptButton.getAttribute("aria-current")).toBe("true");
+    expect(screen.getAllByText("quero um fone").length).toBeGreaterThan(0);
+    expect(
+      await screen.findByRole("button", { name: /conversa do servidor/ }),
+    ).toBeTruthy();
+    expect(loadSessionMock).not.toHaveBeenCalled();
+
+    // Let the pending send settle so no poll leaks past the test.
+    await act(async () => {
+      resolveCreate({
+        task_id: "task-1",
+        session_id: "sess-local-new-id",
+        status: "queued",
+      });
+    });
+  });
+
+  it("does not refetch a closed (403) stub on reselect once pending fetches drain", async () => {
+    const token = makeToken({ sub: "user-sub" });
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-newest-long-id",
+          title: "quero um fone",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    loadSessionMock.mockRejectedValue(new ApiError(403));
+    await enterDevToken(token);
+    // Auto-open itself surfaced the 403 and closed the stub hydrated.
+    expect(
+      await screen.findByText("Esta conversa não está acessível."),
+    ).toBeTruthy();
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+
+    const closedButton = await screen.findByRole("button", {
+      name: /quero um fone \(encerrada\)/,
+    });
+    fireEvent.click(closedButton);
+    // Drain queued microtasks/macrotasks so any refetch issued from
+    // the async loader continuation has actually run before the
+    // call count is asserted.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not duplicate the in-flight auto-open fetch when the active stub is clicked", async () => {
+    const token = makeToken({ sub: "user-sub" });
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-newest-long-id",
+          title: "quero um fone",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    let resolveDetail!: (value: SessionDetailView) => void;
+    loadSessionMock.mockImplementation(
+      () =>
+        new Promise<SessionDetailView>((resolve) => {
+          resolveDetail = resolve;
+        }),
+    );
+    await enterDevToken(token);
+    const activeButton = await screen.findByRole("button", {
+      name: /quero um fone/,
+    });
+    await waitFor(() => {
+      expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    });
+    expect(loadSessionMock).toHaveBeenCalledWith(
+      token,
+      "sess-newest-long-id",
+    );
+
+    // Auto-open still pending: clicking the already-active stub must
+    // not issue a second detail fetch for the same conversation.
+    fireEvent.click(activeButton);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveDetail(
+        detailWithAssistant("sess-newest-long-id", "Aqui está."),
+      );
+    });
+    expect(await screen.findByText("Aqui está.")).toBeTruthy();
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("activates the newest stub after hydrate when a conversation was opened before the list landed", async () => {
+    // Deferred list: the user opens a fresh conversation before the
+    // server list lands, so the slate at merge time is
+    // [placeholder, userOpened]. The untouched placeholder is dropped
+    // and the newest stub (not userOpened at index 0) must become
+    // the active conversation via the auto-activation.
+    let resolveList!: (value: SessionsResponse) => void;
+    loadSessionsMock.mockImplementation(
+      () =>
+        new Promise<SessionsResponse>((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+    const token = makeToken({ sub: "user-sub" });
+    loadSessionMock.mockResolvedValue(
+      detailWithAssistant("sess-newest-long-id", "Aqui está."),
+    );
+    await enterDevToken(token);
+
+    fireEvent.click(screen.getByRole("button", { name: "Nova conversa" }));
+
+    await act(async () => {
+      resolveList({
+        sessions: [
+          {
+            session_id: "sess-newest-long-id",
+            title: "quero um fone",
+            created_at: "2026-12-14T09:00:00+00:00",
+            updated_at: "2026-12-14T10:00:00+00:00",
+          },
+        ],
+        count: 1,
+        limit: 100,
+      });
+    });
+
+    const newestButton = await screen.findByRole("button", {
+      name: /quero um fone/,
+    });
+    expect(newestButton.getAttribute("aria-current")).toBe("true");
+    expect(await screen.findByText("Aqui está.")).toBeTruthy();
+    expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    expect(loadSessionMock).toHaveBeenCalledWith(
+      token,
+      "sess-newest-long-id",
+    );
+    // The user-opened welcome conversation survived the merge but
+    // is not the active one.
+    expect(
+      screen
+        .getByRole("button", { name: /Sem mensagens ainda/ })
+        .getAttribute("aria-current"),
+    ).toBeNull();
+  });
+
+  it("discards a stale auto-open detail resolving after an account switch", async () => {
+    const tokenA = makeToken({ sub: "user-a" });
+    const tokenB = makeToken({ sub: "user-b" });
+    let resolveDetailA!: (value: SessionDetailView) => void;
+    loadSessionsMock.mockResolvedValueOnce({
+      sessions: [
+        {
+          session_id: "sess-a-long-id",
+          title: "conversa da conta A",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    loadSessionMock.mockImplementationOnce(
+      () =>
+        new Promise<SessionDetailView>((resolve) => {
+          resolveDetailA = resolve;
+        }),
+    );
+    render(<App />);
+    await submitDevToken(tokenA);
+    expect(
+      await screen.findByRole("button", { name: /conversa da conta A/ }),
+    ).toBeTruthy();
+    // Auto-open for account A is in flight (deferred detail).
+    await waitFor(() => {
+      expect(loadSessionMock).toHaveBeenCalledTimes(1);
+    });
+    expect(loadSessionMock).toHaveBeenCalledWith(tokenA, "sess-a-long-id");
+
+    await openAvatarMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Sair" }));
+    await screen.findByLabelText("Token de desenvolvimento (somente local)");
+
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-b-long-id",
+          title: "conversa da conta B",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+    loadSessionMock.mockResolvedValue(
+      detailWithAssistant("sess-b-long-id", "História da conta B."),
+    );
+    await submitDevToken(tokenB);
+    expect(await screen.findByText("História da conta B.")).toBeTruthy();
+
+    // The deferred account-A detail now resolves late: its epoch is
+    // stale, so its turns must never land on account B's slate.
+    await act(async () => {
+      resolveDetailA(
+        detailWithAssistant("sess-a-long-id", "História vazada da conta A."),
+      );
+    });
+    expect(screen.queryByText("História vazada da conta A.")).toBeNull();
+    expect(screen.getByText("História da conta B.")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /conversa da conta A/ }),
+    ).toBeNull();
   });
 });
 

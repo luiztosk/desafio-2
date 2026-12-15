@@ -164,8 +164,9 @@ export default function App() {
 
   // List hydrate (Plan 69 §D-E): fetch own summaries with the just-
   // fetched token and merge stubs — the untouched placeholder is
-  // dropped (newest stub becomes active); a placeholder the user
-  // already sent from is kept and stubs append after it.
+  // dropped and the newest stub becomes active (auto-opened once);
+  // a placeholder the user already sent from is kept and stubs
+  // append after it.
   const hydrateSessions = (tokenValue: string, placeholder: LocalConversation) => {
     const epochSnapshot = tokenEpochRef.current;
     void (async () => {
@@ -192,13 +193,30 @@ export default function App() {
             (stub) => stub.sessionId !== null && !knownSessions.has(stub.sessionId),
           );
           const placeholderNow = prev.find((c) => c.id === placeholder.id);
+          // Untouched = the fresh placeholder was never used: no
+          // turns and no server session yet. Its label comes from
+          // createConversation ("Sem mensagens ainda"), so it must
+          // not gate this check.
           const untouched =
             placeholderNow !== undefined &&
             placeholderNow.turns.length === 0 &&
-            placeholderNow.sessionId === null &&
-            placeholderNow.label === "Nova conversa";
+            placeholderNow.sessionId === null;
           if (untouched && fresh.length > 0) {
-            setActiveId(fresh[0].id);
+            const newest = fresh[0];
+            setActiveId(newest.id);
+            // Auto-open ONLY the auto-activated newest stub, once
+            // (all other stubs stay lazy on first select). The
+            // loader's in-flight guard dedupes any repeat invocation
+            // of this updater; its token is the list fetch's
+            // just-signed-in value, supplied explicitly.
+            if (newest.sessionId !== null) {
+              loadConversationDetail(
+                newest.id,
+                newest.sessionId,
+                epochSnapshot,
+                () => tokenValue,
+              );
+            }
             return [...prev.filter((c) => c.id !== placeholder.id), ...fresh];
           }
           return [...prev, ...fresh];
@@ -548,27 +566,29 @@ export default function App() {
     setError(toUiError(apiError));
   };
 
-  // Lazy detail load on first select of an unhydrated server stub
-  // (Plan 69 §D-E), guarded against duplicate in-flight fetches.
-  // Loaded-but-empty transcripts stay hydrated (no refetch loop);
-  // transient failures stay unhydrated so a reselect retries.
-  const handleSelectConversation = (conversationId: string) => {
-    setActiveId(conversationId);
-    const conversation = conversations.find((c) => c.id === conversationId);
-    if (
-      !conversation ||
-      conversation.sessionId === null ||
-      conversation.hydrated !== false ||
-      detailInFlightRef.current.has(conversationId)
-    ) {
+  // Shared detail loader (Plan 69 §D-E): one guarded fetch path for
+  // both first-select (click) and hydrate auto-open of the newest
+  // stub. The tokenProvider is async on the click path (resolveToken
+  // may refresh) and sync on the hydrate path (just-signed-in token
+  // supplied explicitly). Epoch snapshots are taken by callers: the
+  // click path snapshots at click time, hydrate reuses its list
+  // fetch's snapshot. Duplicate in-flight fetches for a conversation
+  // are dropped; loaded-but-empty transcripts stay hydrated (no
+  // refetch loop); transient failures stay unhydrated so a reselect
+  // retries, while 403/404 close the stub as hydrated.
+  const loadConversationDetail = (
+    conversationId: string,
+    sessionId: string,
+    epochSnapshot: number,
+    tokenProvider: () => string | Promise<string>,
+  ) => {
+    if (detailInFlightRef.current.has(conversationId)) {
       return;
     }
-    const sessionId = conversation.sessionId;
-    const epochSnapshot = tokenEpochRef.current;
     detailInFlightRef.current.add(conversationId);
     void (async () => {
       try {
-        const freshToken = await resolveToken();
+        const freshToken = await tokenProvider();
         if (tokenEpochRef.current !== epochSnapshot) {
           return;
         }
@@ -599,6 +619,26 @@ export default function App() {
         detailInFlightRef.current.delete(conversationId);
       }
     })();
+  };
+
+  // Lazy detail load on first select of an unhydrated server stub
+  // (Plan 69 §D-E), delegated to the shared loader.
+  const handleSelectConversation = (conversationId: string) => {
+    setActiveId(conversationId);
+    const conversation = conversations.find((c) => c.id === conversationId);
+    if (
+      !conversation ||
+      conversation.sessionId === null ||
+      conversation.hydrated !== false
+    ) {
+      return;
+    }
+    loadConversationDetail(
+      conversationId,
+      conversation.sessionId,
+      tokenEpochRef.current,
+      () => resolveToken(),
+    );
   };
 
   if (authView !== "authenticated") {
