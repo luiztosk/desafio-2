@@ -841,6 +841,15 @@ legend {
   border-color: transparent;
 }
 
+/* Split-open shell margin recovery (human live feedback): the shell
+   padding-inline (var(--space-md), .app-shell above) is the page side
+   margin; .app-main--split cannot reach its ancestor shell, so :has()
+   scopes the reduction to the open split only — closed shell unchanged.
+   25% of the base token per side. */
+.app-shell:has(> .app-main--split) {
+  padding-inline: calc(var(--space-md) * 0.25);
+}
+
 .app-main--split {
   display: grid;
   grid-template-columns: 4fr 3fr;
@@ -1063,6 +1072,10 @@ legend {
 @media (max-width: 900px) {
   .app-shell {
     padding: var(--space-sm);
+  }
+
+  .app-shell:has(> .app-main--split) {
+    padding-inline: calc(var(--space-sm) * 0.25);
   }
 
   .auth-shell {

@@ -781,4 +781,37 @@ describe("TracePanel split CSS pins (Plan 80 FE-2)", () => {
       "overflow-wrap: anywhere",
     );
   });
+
+  it("pins the split-open shell margin recovery on desktop", () => {
+    const media767Start = stylesCss.indexOf("@media (max-width: 767px)");
+    expect(media767Start).toBeGreaterThan(-1);
+    expect(
+      stylesCss.indexOf(".app-shell:has(> .app-main--split)"),
+    ).toBeLessThan(media767Start);
+    expect(
+      ruleBlock(".app-shell:has(> .app-main--split)"),
+    ).toContain("padding-inline: calc(var(--space-md) * 0.25)");
+  });
+
+  it("pins the split-open shell margin recovery inside the 900px block", () => {
+    const mediaStart = stylesCss.indexOf("@media (max-width: 900px)");
+    expect(mediaStart).toBeGreaterThan(-1);
+    const block900 = stylesCss.slice(mediaStart);
+    expect(block900).toContain(".app-shell:has(> .app-main--split)");
+    expect(block900).toContain(
+      "padding-inline: calc(var(--space-sm) * 0.25)",
+    );
+  });
+
+  it("pins closed-split shell margins unchanged and the :has() scope count", () => {
+    const baseShell = ruleBlock(".app-shell");
+    expect(baseShell).toContain("max-width: 1440px");
+    expect(baseShell).toContain("padding: var(--space-md)");
+    const mediaStart = stylesCss.indexOf("@media (max-width: 900px)");
+    expect(mediaStart).toBeGreaterThan(-1);
+    expect(stylesCss.slice(mediaStart)).toContain(
+      ".app-shell {\n    padding: var(--space-sm);",
+    );
+    expect(stylesCss.split(":has(> .app-main--split)").length - 1).toBe(2);
+  });
 });
