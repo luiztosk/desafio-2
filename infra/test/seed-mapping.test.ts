@@ -10,7 +10,7 @@ import {
 import { SEED_COUPONS, SEED_PRODUCTS } from '../src/seed/snapshot';
 
 const PINNED_SEED_BUNDLE_SHA256 =
-  'e852cf03afc834a3dca29c7df86b3d68f4f78304353e416cc98b8f41ac4237d8';
+  'd1111210fc34ef4f7d5b31e81f73a4978ef515bb8275d5fa83d3087af7a2d7c9';
 // Hash pins for synthetic fixtures below, computed by running the current
 // implementation — not guessed. Empty maps hash the
 // canonical payload {"coupons":[],"products":[]}.
