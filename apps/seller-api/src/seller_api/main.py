@@ -3,6 +3,7 @@
 Routes:
   GET  /offers                     free, lists the 3 paid routes + prices
   GET  /catalog/products/{id}      free, per-store catalog prices (Q5)
+  GET  /catalog/products/search    free, fuzzy name/brand catalog search
   GET  /agregador/cupons           x402 0.01 USDC
   POST /loja/cupons/aplicaveis     x402 0.03 USDC
   POST /entregas/cotacoes          x402 0.02 USDC
@@ -19,6 +20,7 @@ import hashlib
 import logging
 import os
 import time
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -105,6 +107,7 @@ def payment_requirements_for(
 # ---------------------------------------------------------------------------
 VALID_UNTIL = "2027-12-31"  # presentation constant stamped on aggregator items
 AGGREGATOR_LIMIT_CAP = 20
+PRODUCT_SEARCH_LIMIT = 10
 SHIPPING_METHODS = ("standard", "express")
 SHIPPING_ETA_DAYS = {
     "china_store": {"standard": 15, "express": 3},
@@ -117,6 +120,55 @@ class _UnknownReference(ValueError):
     """A cart/store/postal reference absent from the catalog data (422)."""
 
 
+def _normalize_search_text(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value)
+    without_marks = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return " ".join(without_marks.casefold().split())
+
+
+def _normalized_name_if_match(record, name_query, brand_query):
+    normalized_name = _normalize_search_text(record["name"])
+    if name_query and name_query not in normalized_name:
+        return None
+    if brand_query and brand_query not in _normalize_search_text(record["brand"]):
+        return None
+    return normalized_name
+
+
+def _search_products(records, name, brand):
+    name_query = _normalize_search_text(name) if name is not None else ""
+    brand_query = _normalize_search_text(brand) if brand is not None else ""
+    matches = []
+    for product_id, record in records:
+        normalized_name = _normalized_name_if_match(record, name_query, brand_query)
+        if normalized_name is not None:
+            matches.append((normalized_name, product_id, record))
+    matches.sort(key=lambda entry: (entry[0], entry[1]))
+    return [
+        {
+            "product_id": product_id,
+            "name": record["name"],
+            "brand": record["brand"],
+            "prices_by_store": {
+                store: float(price) for store, price in record["prices_by_store"].items()
+            },
+        }
+        for _normalized_name, product_id, record in matches[:PRODUCT_SEARCH_LIMIT]
+    ]
+
+
+def _product_record_from_item(item):
+    return {
+        "name": item["name"],
+        "brand": item["brand"],
+        "prices_by_store": {
+            store: float(price) for store, price in item["prices_by_store"].items()
+        },
+        "weight_kg": float(item["weight_kg"]),
+        "category": item["category"],
+    }
+
+
 class CatalogSource(Protocol):
     """Read seam for catalog/coupon data (Plan 34 D2)."""
 
@@ -125,6 +177,9 @@ class CatalogSource(Protocol):
 
     def list_coupons(self) -> dict[str, dict]:
         """Return every coupon keyed by coupon code, in source order."""
+
+    def search_products(self, name: str | None, brand: str | None) -> list[dict[str, Any]]:
+        """Return bounded fuzzy name/brand matches in search order."""
 
 
 class DynamoTable(Protocol):
@@ -158,6 +213,9 @@ class SimDataCatalogSource:
 
     def list_coupons(self) -> dict[str, dict]:
         return COUPON_DB
+
+    def search_products(self, name: str | None, brand: str | None) -> list[dict[str, Any]]:
+        return _search_products(CATALOG.items(), name, brand)
 
 
 _SIMDATA_SOURCE = SimDataCatalogSource()
@@ -212,6 +270,10 @@ class DynamoCatalogSource:
             )
         return self._coupons_table_obj
 
+    @staticmethod
+    def _product_record_from_item(item):
+        return _product_record_from_item(item)
+
     def get_product(self, product_id: str) -> dict | None:
         response = self._product_table().get_item(
             Key={"product_id": product_id},
@@ -220,16 +282,27 @@ class DynamoCatalogSource:
         item = response.get("Item")
         if item is None:
             return None
-        return {
-            "name": item["name"],
-            "brand": item["brand"],
-            "prices_by_store": {
-                store: float(price)
-                for store, price in item["prices_by_store"].items()
-            },
-            "weight_kg": float(item["weight_kg"]),
-            "category": item["category"],
-        }
+        return _product_record_from_item(item)
+
+    def search_products(self, name: str | None, brand: str | None) -> list[dict[str, Any]]:
+        items: list[dict] = []
+        exclusive_start_key: dict | None = None
+        while True:
+            scan_kwargs: dict[str, Any] = {
+                "ConsistentRead": True,
+            }
+            if exclusive_start_key is not None:
+                scan_kwargs["ExclusiveStartKey"] = exclusive_start_key
+            response = self._product_table().scan(**scan_kwargs)
+            items.extend(response.get("Items", []))
+            exclusive_start_key = response.get("LastEvaluatedKey")
+            if not exclusive_start_key:
+                break
+        return _search_products(
+            [(item["product_id"], _product_record_from_item(item)) for item in items],
+            name,
+            brand,
+        )
 
     def list_coupons(self) -> dict[str, dict]:
         items: list[dict] = []
@@ -896,6 +969,15 @@ def create_app(
             "network": NETWORK,
             "seller": resolved_seller,
         }
+
+    @app.get("/catalog/products/search", tags=["free"])
+    def search_catalog_products(name: str | None = None, brand: str | None = None) -> Any:
+        name_absent = name is None or _normalize_search_text(name) == ""
+        brand_absent = brand is None or _normalize_search_text(brand) == ""
+        if name_absent and brand_absent:
+            return _unprocessable("name or brand is required")
+        records = catalog_source.search_products(name, brand)
+        return {"products": [{"product_id": r["product_id"], "name": r["name"], "brand": r["brand"], "stores": sorted(r["prices_by_store"])} for r in records], "count": len(records)}
 
     @app.get("/catalog/products/{product_id}", tags=["free"])
     def get_catalog_product(product_id: str) -> Any:

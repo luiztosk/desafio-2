@@ -82,14 +82,14 @@ def _catalog_tools_for_inventory(inventory: list) -> list:
 
     Scans the raw (profile-independent) inventory for the first entry
     whose ``__self__`` is a ``PaidTools`` instance and returns that
-    owner's ``catalog_product`` wrapper as a one-element list. No
+    owner's ``product_catalog`` wrapper as a one-element list. No
     owner — ``None``/empty inventory or plain fakes — returns ``[]``,
     leaving construction identical to a catalog-free build.
     """
     for entry in inventory:
         owner = getattr(entry, "__self__", None)
         if isinstance(owner, PaidTools):
-            return [owner.model_tools()["catalog_product"]]
+            return [owner.model_tools()["product_catalog"]]
     return []
 
 
@@ -107,7 +107,7 @@ def build_agent(
     composition root; the profile in shared PROFILES governs which of
     them are used, resolving each string entry by ``__name__`` in profile
     order after the free trio. When the inventory carries a bound
-    ``PaidTools`` owner, exactly one free ``catalog_product`` tool from
+    ``PaidTools`` owner, exactly one free ``product_catalog`` tool from
     the first such owner follows the trio under every profile.
     Inventory entries not named by the profile
     are dropped, non-string profile entries pass through unchanged, and a

@@ -19,7 +19,7 @@ from shared_python.schemas import OrderCommit
 
 FREE_NAMES = ["get_checkout_context", "commit_order", "clear_product_lock"]
 PAID_NAMES = ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"]
-CATALOG_NAMES = ["catalog_product"]
+CATALOG_NAMES = ["product_catalog"]
 ALL_NAMES = FREE_NAMES + CATALOG_NAMES + PAID_NAMES
 
 
@@ -108,9 +108,9 @@ def test_registry_all_exactly_seven():
 
 def test_catalog_product_in_registry_and_specs_all_profile():
     _stack, agent = _build(profile="all")
-    assert "catalog_product" in agent.tool_registry.registry
+    assert "product_catalog" in agent.tool_registry.registry
     specs = {spec["name"]: spec for spec in agent.tool_registry.get_all_tool_specs()}
-    assert "catalog_product" in specs
+    assert "product_catalog" in specs
 
 
 @pytest.mark.parametrize("tool_name", ALL_NAMES)
@@ -129,7 +129,7 @@ def test_tool_spec_present_for_each_tool(tool_name):
 def test_registry_public_only_trio_plus_catalog_with_inventory():
     _stack, agent = _build(profile="public_only")
     assert set(agent.tool_registry.registry) == {*FREE_NAMES, *CATALOG_NAMES}
-    assert "catalog_product" in agent.tool_registry.registry
+    assert "product_catalog" in agent.tool_registry.registry
     for paid in PAID_NAMES:
         assert paid not in agent.tool_registry.registry
 
@@ -140,7 +140,7 @@ def test_registry_public_only_no_inventory_exactly_trio():
         stack.ledger, model=_FakeModel(), profile="public_only", paid_tools=None
     )
     assert set(agent.tool_registry.registry) == set(FREE_NAMES)
-    assert "catalog_product" not in agent.tool_registry.registry
+    assert "product_catalog" not in agent.tool_registry.registry
 
 
 # ---------------------------------------------------------------------------

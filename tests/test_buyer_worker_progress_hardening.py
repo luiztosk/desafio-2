@@ -189,14 +189,14 @@ def test_mirror_exact_frames_all_tools(tool, phases):
 def test_mirror_generic_fallback_verbatim_tool(phase):
     hook, sink = hook_with()
     if phase == "start":
-        before(hook, Ev(tool="catalog_product"))
+        before(hook, Ev(tool="product_catalog"))
     elif phase == "done":
         after(hook, Ev(tool="never_seen_tool"))
     else:
         after(hook, Ev(tool="never_seen_tool", exception=RuntimeError(LEAK)))
     frame = sink.calls[0][1]
     assert frame["message"] == MIRROR_GENERIC[phase]
-    assert frame["tool"] == ("catalog_product" if phase == "start" else "never_seen_tool")
+    assert frame["tool"] == ("product_catalog" if phase == "start" else "never_seen_tool")
     assert frame["phase"] == phase and set(frame) == KEYS7
 
 

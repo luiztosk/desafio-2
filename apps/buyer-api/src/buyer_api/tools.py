@@ -7,9 +7,10 @@
   injected ``PaidCallExecutor`` — tool bodies never construct KMS/HTTP
   clients; composition (executor + transport + signer + recorder + ledger
   core) is injected by the composition root.
-- PaidTools.catalog_product: internal free (non-x402) presentation read over
-  the executor's transport, never spends (Plan 60 §4); its model-facing
-  wrapper is exposed via ``PaidTools.model_tools()``.
+- PaidTools.catalog_product / PaidTools.search_products: internal free
+  (non-x402) presentation reads over the executor's transport, never spend
+  (Plan 60 §4); their model-facing wrapper ``product_catalog`` is exposed
+  via ``PaidTools.model_tools()``.
 """
 
 from typing import Any
@@ -27,6 +28,10 @@ from .paid import (
     applicable_request,
     shipping_request,
 )
+
+
+def _is_invalid(value: Any) -> bool:
+    return not isinstance(value, str) or not value.strip()
 
 
 def get_checkout_context(tool_context: Any) -> dict[str, Any]:
@@ -81,6 +86,63 @@ def clear_product_lock(tool_context: Any) -> str:
     state.set("locked_store", None)
     state.set("coupon_code", None)
     return "Product lock cleared."
+
+
+def _invalid_optional_field(field: str, value: Any) -> dict[str, Any] | None:
+    if value is not None and _is_invalid(value):
+        return {"error": "validation_error", "field": field}
+    return None
+
+
+def _search_validation_error(
+    name: Any, brand: Any, store: Any
+) -> dict[str, Any] | None:
+    for field, value in (("name", name), ("brand", brand), ("store", store)):
+        error = _invalid_optional_field(field, value)
+        if error is not None:
+            return error
+    return None
+
+
+def _filter_prices_by_store(
+    result: dict[str, Any], product_id: str, store: str
+) -> dict[str, Any]:
+    prices = result.get("prices_by_store")
+    if not isinstance(prices, dict):
+        return result
+    if store not in prices:
+        return {
+            "error": "store_not_found",
+            "product_id": product_id,
+            "store": store,
+            "available_stores": list(prices),
+        }
+    return {**result, "prices_by_store": {store: prices[store]}}
+
+
+def _map_search_product(item: dict[str, Any]) -> dict[str, Any]:
+    raw_stores = item.get("stores")
+    stores = (
+        [entry for entry in raw_stores if isinstance(entry, str)]
+        if isinstance(raw_stores, list)
+        else []
+    )
+    return {
+        "product_id": item.get("product_id"),
+        "name": item.get("name"),
+        "brand": item.get("brand"),
+        "stores": stores,
+    }
+
+
+def _map_search_result(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return result
+    products = result.get("products")
+    if not isinstance(products, list):
+        return result
+    mapped = [_map_search_product(item) for item in products if isinstance(item, dict)]
+    return {"products": mapped, "count": len(mapped)}
 
 
 class PaidTools:
@@ -140,7 +202,7 @@ class PaidTools:
         except SellerTimeoutError:
             return {
                 "blocked": "timeout",
-                "tool": "catalog_product",
+                "tool": "product_catalog",
                 "product_id": product_id,
             }
         if response.status_code != 200:
@@ -151,10 +213,77 @@ class PaidTools:
             }
         return response.json_body or {}
 
+    def search_products(
+        self, name: str | None = None, brand: str | None = None
+    ) -> dict[str, Any]:
+        """Free fuzzy catalog search read for presentation (internal read).
+
+        Delegates to the executor's transport: ``GET
+        /catalog/products/search`` with provided-only query params in the
+        third positional slot (``params``, mirroring
+        ``PaidCallExecutor._send`` / ``aggregator_request``). Never reserves,
+        signs, settles, or spends (no ``executor.execute``). On 200 returns
+        the seller body. Honest structured failures; never raises.
+        """
+        params: dict[str, Any] = {}
+        if name is not None:
+            params["name"] = name
+        if brand is not None:
+            params["brand"] = brand
+        transport = getattr(self.executor, "transport", None)
+        if transport is None:
+            return {"error": "catalog_unavailable", "name": name, "brand": brand}
+        try:
+            response = transport.request(
+                "GET", "/catalog/products/search", params, None, None
+            )
+        except SellerTimeoutError:
+            return {
+                "blocked": "timeout",
+                "tool": "product_catalog",
+                "name": name,
+                "brand": brand,
+            }
+        if response.status_code != 200:
+            return {
+                "error": f"unexpected_status_{response.status_code}",
+                "name": name,
+                "brand": brand,
+                "status": response.status_code,
+            }
+        return response.json_body or {}
+
+    def _product_catalog_detail(
+        self, product_id: str, store: str | None
+    ) -> dict[str, Any]:
+        if _is_invalid(product_id):
+            return {"error": "validation_error", "field": "product_id"}
+        store_error = _invalid_optional_field("store", store)
+        if store_error is not None:
+            return store_error
+        result = self.catalog_product(product_id)
+        if isinstance(result, dict) and result.get("status") == 404:
+            return {
+                "error": "not_found",
+                "product_id": product_id,
+                "status": 404,
+            }
+        if store is None or not isinstance(result, dict):
+            return result
+        return _filter_prices_by_store(result, product_id, store)
+
+    def _product_catalog_search(
+        self, name: str | None, brand: str | None, store: str | None
+    ) -> dict[str, Any]:
+        validation_error = _search_validation_error(name, brand, store)
+        if validation_error is not None:
+            return validation_error
+        return _map_search_result(self.search_products(name=name, brand=brand))
+
     def model_tools(self) -> dict[str, Any]:
         """Return strands-decorated model-facing wrappers for the paid trio.
 
-        Also exposes the free ``catalog_product`` wrapper (fourth key).
+        Also exposes the free ``product_catalog`` wrapper (fourth key).
         ``strands`` is imported lazily here only (Plan 23 D7): importing
         this module never pulls the LLM framework. Each wrapper exposes
         only business parameters in its schema; ``task_id``/``tool_use_id``
@@ -230,52 +359,28 @@ class PaidTools:
             )
 
         @tool(context=True)
-        def catalog_product(
-            tool_context: Any,
-            product_id: str,
-            store: str | None = None,
-        ) -> dict[str, Any]:
-            """Call when the user asks product/price-detail questions.
+        def product_catalog(tool_context: Any, product_id: str | None = None, name: str | None = None, brand: str | None = None, store: str | None = None) -> dict[str, Any]:
+            """Call when the user asks product/price-detail questions or wants to find a
+            product by name or brand.
 
-            Use this tool for product/price-detail questions: what a
-            product costs, or its price at a specific store. Returns
-            free per-store catalog prices for ``product_id``; pass
-            ``store`` to get only that store's price. If the result
-            reports not_found or an error, relay that honestly to the
-            user and never invent prices.
+            With product_id, returns free per-store catalog prices; pass store to get
+            only that store's price. Without product_id, pass name and/or brand to
+            search: returns a bounded match list (product_id, name, brand, stores),
+            then call again with the matching product_id for prices. If the result
+            reports not_found or an error, relay that honestly to the user and never
+            invent prices.
             """
-            if not isinstance(product_id, str) or not product_id.strip():
-                return {"error": "validation_error", "field": "product_id"}
-            if store is not None and (
-                not isinstance(store, str) or not store.strip()
-            ):
-                return {"error": "validation_error", "field": "store"}
-            result = paid.catalog_product(product_id)
-            if isinstance(result, dict) and result.get("status") == 404:
-                return {
-                    "error": "not_found",
-                    "product_id": product_id,
-                    "status": 404,
-                }
-            if store is None or not isinstance(result, dict):
-                return result
-            prices = result.get("prices_by_store")
-            if not isinstance(prices, dict):
-                return result
-            if store not in prices:
-                return {
-                    "error": "store_not_found",
-                    "product_id": product_id,
-                    "store": store,
-                    "available_stores": list(prices),
-                }
-            return {**result, "prices_by_store": {store: prices[store]}}
+            if product_id is not None:
+                return paid._product_catalog_detail(product_id, store)
+            if name is not None or brand is not None:
+                return paid._product_catalog_search(name, brand, store)
+            return {"error": "validation_error", "field": "product_id"}
 
         return {
             "aggregator_coupons": aggregator_coupons,
             "store_applicable_coupons": store_applicable_coupons,
             "shipping_quotes": shipping_quotes,
-            "catalog_product": catalog_product,
+            "product_catalog": product_catalog,
         }
 
 

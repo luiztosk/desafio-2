@@ -72,7 +72,7 @@ def _paid(transport):
 
 
 def _wrapper(paid):
-    return paid.model_tools()["catalog_product"]
+    return paid.model_tools()["product_catalog"]
 
 
 def _ok(body=None):
@@ -86,15 +86,14 @@ def test_catalog_wrapper_spec_name_fields_description_no_leak():
     paid, _executor = _paid(_ScriptedTransport(response=_ok()))
     wrapper = _wrapper(paid)
 
-    assert wrapper.tool_spec["name"] == "catalog_product"
-    assert wrapper.tool_name == "catalog_product"
-    description = wrapper.tool_spec["description"]
+    assert wrapper.tool_spec["name"] == "product_catalog"
+    assert wrapper.tool_name == "product_catalog"
+    description = " ".join(wrapper.tool_spec["description"].split())
     assert "product/price-detail questions" in description
     assert "never invent prices" in description
     schema = wrapper.tool_spec["inputSchema"]["json"]
-    assert set(schema["properties"]) == {"product_id", "store"}
-    assert schema["properties"]["product_id"]["type"] == "string"
-    assert schema["required"] == ["product_id"]
+    assert set(schema["properties"]) == {"product_id", "name", "brand", "store"}
+    assert schema.get("required", []) == []
     dumped = json.dumps(wrapper.tool_spec)
     for leaked in ("tool_context", "task_id", "tool_use_id", '"inp"', "query"):
         assert leaked not in dumped
@@ -125,8 +124,9 @@ def test_internal_catalog_product_signature_unchanged():
 def test_model_tools_exposes_catalog_as_fourth_key():
     paid, _executor = _paid(_ScriptedTransport(response=_ok()))
     tools = paid.model_tools()
-    assert set(tools) == {*PAID_NAMES, "catalog_product"}
-    assert tools["catalog_product"].tool_spec["name"] == "catalog_product"
+    assert set(tools) == {*PAID_NAMES, "product_catalog"}
+    assert "catalog_product" not in tools
+    assert tools["product_catalog"].tool_spec["name"] == "product_catalog"
 
 
 # ---------------------------------------------------------------------------
@@ -264,7 +264,7 @@ def test_wrapper_timeout_verbatim_even_with_store():
 
     assert result == {
         "blocked": "timeout",
-        "tool": "catalog_product",
+        "tool": "product_catalog",
         "product_id": "fone-xyz",
     }
     assert executor.execute_calls == []
@@ -337,12 +337,13 @@ def test_wrapper_padded_valid_product_id_passed_verbatim():
 # CAT-10: zero spend on every path; absent from TOOL_PRICES_USDC
 # ---------------------------------------------------------------------------
 def test_catalog_product_absent_from_tool_prices_and_guard_noop():
+    assert "product_catalog" not in TOOL_PRICES_USDC
     assert "catalog_product" not in TOOL_PRICES_USDC
     stack = make_stack()
     core = BudgetGuardCore(stack.ledger)
     before = stack.ledger.remaining(TASK_ID)
 
-    assert core.reserve_for("catalog_product", TASK_ID, "tu-cat") == {
+    assert core.reserve_for("product_catalog", TASK_ID, "tu-cat") == {
         "reserved": True,
         "price": None,
         "remaining": None,
@@ -384,16 +385,286 @@ def test_wrapper_real_stack_success_and_errors_never_spend():
 
 
 # ---------------------------------------------------------------------------
+# Search dispatch: precedence, branch validation, mapping (spec section 2c)
+# ---------------------------------------------------------------------------
+def _search_ok(items, count=999):
+    return SimpleNamespace(
+        status_code=200, json_body={"products": items, "count": count}
+    )
+
+
+SEARCH_ITEM = {
+    "product_id": "fone-xyz",
+    "name": "Fone XYZ",
+    "brand": "XYZ",
+    "stores": ["libre_store", "china_store"],
+    "prices_by_store": {"china_store": 175.14},
+    "extra": "leak",
+}
+
+
+def test_dispatch_product_id_precedence_ignores_name_brand():
+    transport = _ScriptedTransport(response=_ok())
+    paid, _executor = _paid(transport)
+
+    result = _wrapper(paid)(
+        tool_context=_ctx(), product_id="fone-xyz", name=123, brand=""
+    )
+
+    assert result == BODY
+    assert transport.calls == [(("GET", "/catalog/products/fone-xyz", None, None, None), {})]
+
+
+def test_dispatch_invalid_product_id_beats_valid_name_zero_transport():
+    transport = _ScriptedTransport(response=_search_ok([dict(SEARCH_ITEM)]))
+    paid, _executor = _paid(transport)
+
+    result = _wrapper(paid)(tool_context=_ctx(), product_id="  ", name="fone")
+
+    assert result == {"error": "validation_error", "field": "product_id"}
+    assert transport.calls == []
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "params"),
+    [
+        ({"name": "fone"}, {"name": "fone"}),
+        ({"brand": "XYZ"}, {"brand": "XYZ"}),
+        ({"name": "fone", "brand": "XYZ"}, {"name": "fone", "brand": "XYZ"}),
+        ({"name": "  fone  "}, {"name": "  fone  "}),
+    ],
+)
+def test_dispatch_search_params_verbatim_and_mapping_whitelist(kwargs, params):
+    transport = _ScriptedTransport(response=_search_ok([dict(SEARCH_ITEM)]))
+    paid, executor = _paid(transport)
+
+    result = _wrapper(paid)(tool_context=_ctx(), **kwargs)
+
+    assert result == {
+        "products": [
+            {
+                "product_id": "fone-xyz",
+                "name": "Fone XYZ",
+                "brand": "XYZ",
+                "stores": ["libre_store", "china_store"],
+            }
+        ],
+        "count": 1,
+    }
+    assert transport.calls == [
+        (("GET", "/catalog/products/search", params, None, None), {})
+    ]
+    assert executor.execute_calls == []
+
+
+def test_dispatch_search_valid_store_validated_then_ignored():
+    transport = _ScriptedTransport(response=_search_ok([dict(SEARCH_ITEM)]))
+    paid, _executor = _paid(transport)
+
+    result = _wrapper(paid)(
+        tool_context=_ctx(), name="fone", store="libre_store"
+    )
+
+    assert result["count"] == 1
+    assert result["products"][0]["stores"] == ["libre_store", "china_store"]
+
+
+@pytest.mark.parametrize("store", [None, "libre_store"])
+def test_dispatch_neither_product_id_field_zero_transport(store):
+    transport = _ScriptedTransport(response=_search_ok([dict(SEARCH_ITEM)]))
+    paid, executor = _paid(transport)
+
+    result = _wrapper(paid)(tool_context=_ctx(), store=store)
+
+    assert result == {"error": "validation_error", "field": "product_id"}
+    assert transport.calls == []
+    assert executor.execute_calls == []
+
+
+@pytest.mark.parametrize("bad_name", [123, b"fone", "", "   "])
+def test_search_invalid_name_field_zero_transport(bad_name):
+    transport = _ScriptedTransport(response=_search_ok([]))
+    paid, _executor = _paid(transport)
+
+    result = _wrapper(paid)(tool_context=_ctx(), name=bad_name, brand="XYZ")
+
+    assert result == {"error": "validation_error", "field": "name"}
+    assert transport.calls == []
+
+
+@pytest.mark.parametrize("bad_brand", [123, b"XYZ", "", "   "])
+def test_search_invalid_brand_field_zero_transport(bad_brand):
+    transport = _ScriptedTransport(response=_search_ok([]))
+    paid, _executor = _paid(transport)
+
+    result = _wrapper(paid)(tool_context=_ctx(), name="fone", brand=bad_brand)
+
+    assert result == {"error": "validation_error", "field": "brand"}
+    assert transport.calls == []
+
+
+@pytest.mark.parametrize("bad_store", ["", "   ", 123, b"libre_store"])
+def test_search_invalid_store_field_zero_transport(bad_store):
+    transport = _ScriptedTransport(response=_search_ok([]))
+    paid, _executor = _paid(transport)
+
+    result = _wrapper(paid)(tool_context=_ctx(), name="fone", store=bad_store)
+
+    assert result == {"error": "validation_error", "field": "store"}
+    assert transport.calls == []
+
+
+def test_search_validation_order_name_before_brand_before_store():
+    transport = _ScriptedTransport(response=_search_ok([]))
+    paid, _executor = _paid(transport)
+    wrapper = _wrapper(paid)
+
+    assert wrapper(tool_context=_ctx(), name="", brand="", store="") == {
+        "error": "validation_error",
+        "field": "name",
+    }
+    assert wrapper(tool_context=_ctx(), name="fone", brand="", store="") == {
+        "error": "validation_error",
+        "field": "brand",
+    }
+    assert transport.calls == []
+
+
+def test_search_mapping_skips_non_dict_and_filters_stores():
+    items = [
+        "junk",
+        {**SEARCH_ITEM, "stores": ["china_store", 123, None, "libre_store"]},
+        42,
+        {"product_id": "x-1", "name": "X One", "brand": "X"},
+        {**SEARCH_ITEM, "product_id": "x-2", "stores": "china_store"},
+    ]
+    transport = _ScriptedTransport(response=_search_ok(items, count=555))
+    paid, _executor = _paid(transport)
+
+    result = _wrapper(paid)(tool_context=_ctx(), brand="XYZ")
+
+    assert result == {
+        "products": [
+            {
+                "product_id": "fone-xyz",
+                "name": "Fone XYZ",
+                "brand": "XYZ",
+                "stores": ["china_store", "libre_store"],
+            },
+            {"product_id": "x-1", "name": "X One", "brand": "X", "stores": []},
+            {
+                "product_id": "x-2",
+                "name": "Fone XYZ",
+                "brand": "XYZ",
+                "stores": [],
+            },
+        ],
+        "count": 3,
+    }
+
+
+def test_search_empty_products_recomputes_count_zero():
+    transport = _ScriptedTransport(response=_search_ok([], count=999))
+    paid, _executor = _paid(transport)
+
+    assert _wrapper(paid)(tool_context=_ctx(), name="nope") == {
+        "products": [],
+        "count": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"count": 3}, {"products": None}, {"products": "nope"}],
+)
+def test_search_missing_or_non_list_products_verbatim(body):
+    transport = _ScriptedTransport(
+        response=SimpleNamespace(status_code=200, json_body=dict(body))
+    )
+    paid, _executor = _paid(transport)
+
+    assert _wrapper(paid)(tool_context=_ctx(), name="fone") == body
+
+
+def test_search_timeout_verbatim_echoes_name_brand():
+    transport = _ScriptedTransport(exc=SellerTimeoutError("slow"))
+    paid, executor = _paid(transport)
+
+    assert _wrapper(paid)(tool_context=_ctx(), name="fone", brand="XYZ") == {
+        "blocked": "timeout",
+        "tool": "product_catalog",
+        "name": "fone",
+        "brand": "XYZ",
+    }
+    assert executor.execute_calls == []
+
+
+def test_search_unavailable_and_500_verbatim_echo():
+    paid, _executor = _paid(None)
+    assert _wrapper(paid)(tool_context=_ctx(), name="fone") == {
+        "error": "catalog_unavailable",
+        "name": "fone",
+        "brand": None,
+    }
+    transport = _ScriptedTransport(
+        response=SimpleNamespace(status_code=500, json_body={"x": 1})
+    )
+    paid, _executor = _paid(transport)
+    assert _wrapper(paid)(tool_context=_ctx(), brand="XYZ") == {
+        "error": "unexpected_status_500",
+        "name": None,
+        "brand": "XYZ",
+        "status": 500,
+    }
+
+
+def test_wrapper_real_stack_search_then_detail_never_spend():
+    stack = make_stack()
+    execute_calls = []
+    original = stack.executor.execute
+
+    def spy(*args, **kwargs):
+        execute_calls.append((args, kwargs))
+        return original(*args, **kwargs)
+
+    stack.executor.execute = spy
+    wrapper = _wrapper(stack.tools)
+
+    found = wrapper(tool_context=_ctx(), name="Fone XYZ")
+    assert found == {
+        "products": [
+            {
+                "product_id": "fone-xyz",
+                "name": "Fone XYZ",
+                "brand": "XYZ",
+                "stores": ["china_store", "libre_store", "mara_stores"],
+            }
+        ],
+        "count": 1,
+    }
+    detail = wrapper(
+        tool_context=_ctx(),
+        product_id=found["products"][0]["product_id"],
+        store="libre_store",
+    )
+    assert detail["prices_by_store"] == {"libre_store": 182.01}
+    assert execute_calls == []
+    assert stack.ledger.remaining(TASK_ID) == pytest.approx(1.00)
+    assert stack.kms.calls == 0
+    assert stack.recorder.count == 0
+
+
+# ---------------------------------------------------------------------------
 # CAT-19: no search/list tool, no query/name param
 # ---------------------------------------------------------------------------
-def test_no_search_tool_or_query_param_anywhere():
+def test_no_separate_search_tool_or_query_param():
     paid, _executor = _paid(_ScriptedTransport(response=_ok()))
     tools = paid.model_tools()
-    assert not any("search" in name for name in tools)
-    assert not any("search" in name for name in FREE_NAMES)
-    props = tools["catalog_product"].tool_spec["inputSchema"]["json"]["properties"]
+    assert set(tools) == {*PAID_NAMES, "product_catalog"}
+    assert "catalog_product" not in tools
+    props = tools["product_catalog"].tool_spec["inputSchema"]["json"]["properties"]
     assert "query" not in props
-    assert "name" not in props
+    assert set(props) == {"product_id", "name", "brand", "store"}
 
 
 # ---------------------------------------------------------------------------
@@ -446,8 +717,8 @@ def test_catalog_exactly_once_every_profile_order(monkeypatch, profile, expected
     tools = _captured_tools(monkeypatch, profile, inventory)
 
     names = _names(tools)
-    assert names == [*FREE_NAMES, "catalog_product", *expected_paid]
-    assert names.count("catalog_product") == 1
+    assert names == [*FREE_NAMES, "product_catalog", *expected_paid]
+    assert names.count("product_catalog") == 1
 
 
 @pytest.mark.parametrize("paid_tools", [None, []])
@@ -473,7 +744,7 @@ def test_no_owner_plain_fakes_no_catalog_identical_positions(monkeypatch):
     )
 
     assert _names(tools) == [*FREE_NAMES, *PAID_NAMES]
-    assert "catalog_product" not in _names(tools)
+    assert "product_catalog" not in _names(tools)
     assert tools[3] is aggregator_coupons
 
 
@@ -503,10 +774,10 @@ def test_first_owner_delegation_and_exactly_once_with_duplicates(monkeypatch):
 
     tools = _captured_tools(monkeypatch, "all", inventory)
     names = _names(tools)
-    assert names == [*FREE_NAMES, "catalog_product", *PAID_NAMES]
-    assert names.count("catalog_product") == 1
+    assert names == [*FREE_NAMES, "product_catalog", *PAID_NAMES]
+    assert names.count("product_catalog") == 1
 
-    catalog = next(t for t in tools if _names([t]) == ["catalog_product"])
+    catalog = next(t for t in tools if _names([t]) == ["product_catalog"])
     result = catalog(tool_context=_ctx(), product_id="fone-xyz")
     assert result == body_b
     assert len(transport_b.calls) == 1
@@ -518,7 +789,7 @@ def test_one_shot_iterator_inventory_behaves_like_list(monkeypatch):
 
     tools = _captured_tools(monkeypatch, "all", iter(inventory))
 
-    assert _names(tools) == [*FREE_NAMES, "catalog_product", *PAID_NAMES]
+    assert _names(tools) == [*FREE_NAMES, "product_catalog", *PAID_NAMES]
 
 
 def test_one_shot_generator_public_only_still_derives_catalog(monkeypatch):
@@ -528,7 +799,7 @@ def test_one_shot_generator_public_only_still_derives_catalog(monkeypatch):
         monkeypatch, "public_only", (tool for tool in inventory)
     )
 
-    assert _names(tools) == [*FREE_NAMES, "catalog_product"]
+    assert _names(tools) == [*FREE_NAMES, "product_catalog"]
 
 
 def test_catalog_derived_when_plain_fake_precedes_owner(monkeypatch):
@@ -539,4 +810,4 @@ def test_catalog_derived_when_plain_fake_precedes_owner(monkeypatch):
 
     tools = _captured_tools(monkeypatch, "public_only", [plain_fake, inventory[0]])
 
-    assert _names(tools) == [*FREE_NAMES, "catalog_product"]
+    assert _names(tools) == [*FREE_NAMES, "product_catalog"]

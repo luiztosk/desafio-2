@@ -221,7 +221,7 @@ def test_exact_copy_every_tool_every_phase(tool, phases):
 def test_generic_fallback_for_unknown_tool_keeps_tool_name(phase):
     hook, sink = fixed_hook()
     if phase == "start":
-        drive_before(hook, FakeEvent(tool="catalog_product"))
+        drive_before(hook, FakeEvent(tool="product_catalog"))
     elif phase == "done":
         drive_after(hook, FakeEvent(tool="weird_unknown_tool"))
     else:
@@ -229,7 +229,7 @@ def test_generic_fallback_for_unknown_tool_keeps_tool_name(phase):
     user_id, frame = sink.calls[0]
     assert user_id == "user-secret-9"
     assert frame["message"] == EXPECTED_GENERIC[phase]
-    assert frame["tool"] == ("catalog_product" if phase == "start" else "weird_unknown_tool")
+    assert frame["tool"] == ("product_catalog" if phase == "start" else "weird_unknown_tool")
     assert frame["phase"] == phase
     assert set(frame) == FRAME_KEYS
 
