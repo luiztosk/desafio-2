@@ -1,6 +1,7 @@
 """Unit tests for the sim-data catalog (Plan 17 Phase 4.2, section 6).
 
-Pins the 264-product catalog (104 legacy + 160 catalog-v2): legacy id set,
+Pins the 240-product catalog after the catalog-dedupe slice (103 surviving
+legacy + 137 surviving catalog-v2 from 104 + 160 generated): legacy id set,
 field sets and types, category and per-store counts, store overlap classes,
 the ACC-062 data leg, one exact-dict spot pin per category, and the
 Plan 60 derivation vectors (section 2.3).
@@ -9,6 +10,7 @@ Plan 60 derivation vectors (section 2.3).
 import re
 from collections import Counter
 
+import sim_data.catalog as catalog_module
 from sim_data.catalog import CATALOG, CATEGORY_KEYWORDS, PRODUCT_EXTRA_KEYWORDS
 from sim_data.price_derivation import derive_price_brl
 
@@ -55,7 +57,8 @@ EXPECTED_NEW_IDS = {
     "prod_1008el3x9",
     "prod_1009el8m2",
     "prod_1010el5q7",
-    "prod_1011el9w4",
+    # prod_1011el9w4 (Apple iPhone 17) removed by the iPhone close-cluster
+    # collapse in the catalog-dedupe slice; its absence is pinned below.
     "prod_1012el2n8",
     "prod_1013el6r3",
     "prod_1014el8t5",
@@ -161,8 +164,8 @@ def _expected_keywords(product_id):
     )
 
 
-def test_catalog_loads_with_exactly_264_entries():
-    assert len(CATALOG) == 264
+def test_catalog_loads_with_exactly_240_entries():
+    assert len(CATALOG) == 240
 
 
 def test_new_id_set_exactly_matches_section_3():
@@ -231,11 +234,11 @@ def test_every_product_has_exact_field_set_and_types():
 def test_per_category_counts_including_legacy():
     counts = Counter(product["category"] for product in CATALOG.values())
     assert dict(counts) == {
-        "electronics": 27,
+        "electronics": 26,
         "hardware": 26,
         "furniture": 24,
         "software": 27,
-        "phones": 34,
+        "phones": 11,
         "audio": 32,
         "gaming_pc": 34,
         "smart_home": 30,
@@ -251,9 +254,9 @@ def test_prices_by_store_nonempty_subset_canonical_insertion_order():
         assert stores == [s for s in CANONICAL_STORES if s in stores], product_id
 
 
-def test_total_offer_count_is_574():
+def test_total_offer_count_is_517():
     assert (
-        sum(len(product["prices_by_store"]) for product in CATALOG.values()) == 574
+        sum(len(product["prices_by_store"]) for product in CATALOG.values()) == 517
     )
 
 
@@ -262,16 +265,16 @@ def test_per_store_counts():
         store for product in CATALOG.values() for store in product["prices_by_store"]
     )
     assert dict(counts) == {
-        "china_store": 190,
-        "libre_store": 194,
-        "mara_stores": 190,
+        "china_store": 169,
+        "libre_store": 176,
+        "mara_stores": 172,
     }
 
 
 def test_store_overlap_classes():
     overlap = Counter(len(product["prices_by_store"]) for product in CATALOG.values())
-    assert overlap[3] == 78
-    assert overlap[2] == 154
+    assert overlap[3] == 69
+    assert overlap[2] == 139
     assert overlap[1] == 32
     assert set(overlap) == {1, 2, 3}
 
@@ -395,3 +398,301 @@ def test_derivation_is_reproducible_same_inputs_same_output():
     first = derive_price_brl("libre_store", "fone-xyz", 200.00)
     second = derive_price_brl("libre_store", "fone-xyz", 200.00)
     assert first == second == 182.01
+
+
+# ---------------------------------------------------------------------------
+# Catalog-dedupe slice: storage-variant + iPhone cluster invariant
+# ---------------------------------------------------------------------------
+def _independent_dedupe_key(product):
+    # Independent reimplementation of the documented rules (intentionally
+    # NOT the production helper): (brand.casefold(), base/cluster key);
+    # base = casefolded name minus ONE trailing capacity token; Apple
+    # iPhone-generation phones map to "iphone", case/capa accessories do not.
+    folded = product["name"].casefold()
+    brand = product["brand"].casefold()
+    is_iphone_phone = (
+        brand == "apple"
+        and "case" not in folded
+        and "capa" not in folded
+        and re.search(r"iphone\s*\d", folded) is not None
+    )
+    if is_iphone_phone:
+        return (brand, "iphone")
+    return (brand, re.sub(r"\s+\d+(?:\.\d+)?(?:gb|tb)$", "", folded))
+
+
+def test_catalog_has_no_close_duplicate_base_models():
+    seen = {}
+    for product_id, product in CATALOG.items():
+        key = _independent_dedupe_key(product)
+        assert key not in seen, (key, seen.get(key), product_id)
+        seen[key] = product_id
+
+
+def test_exactly_one_apple_iphone_generation_phone_and_it_is_16e():
+    apple_iphones = [
+        product_id
+        for product_id, product in CATALOG.items()
+        if _independent_dedupe_key(product) == ("apple", "iphone")
+    ]
+    assert apple_iphones == ["prod_1004el730"]
+    assert "prod_1011el9w4" not in CATALOG
+    assert "prod_5028ph891" not in CATALOG
+    assert "fone-xyz" in CATALOG
+    assert "fone-abc" in CATALOG
+
+
+def test_phones_category_is_exactly_the_eleven_representatives():
+    assert [
+        product_id
+        for product_id, product in CATALOG.items()
+        if product["category"] == "phones"
+    ] == [
+        "prod_5003ph466",
+        "prod_5004ph603",
+        "prod_5007ph014",
+        "prod_5010ph425",
+        "prod_5015ph110",
+        "prod_5018ph521",
+        "prod_5020ph795",
+        "prod_5023ph206",
+        "prod_5027ph754",
+        "prod_5033ph576",
+        "prod_5034ph713",
+    ]
+    # Wiring literals: emit-time dedupe (phones True) is indistinguishable
+    # from the later close-cluster collapse in the final catalog (same
+    # hash winners), and phones target 35/36 keeps prod_5034ph713 as the
+    # Z Flip winner, so both mutants need these literal pins to die.
+    assert [b[0] for b in catalog_module._V2_BUCKETS] == [
+        "phones", "audio", "gaming_pc", "smart_home", "accessories",
+    ]
+    assert [b[6] for b in catalog_module._V2_BUCKETS] == [
+        True, False, False, False, False,
+    ]
+    assert [b[3] for b in catalog_module._V2_BUCKETS] == [34, 32, 34, 30, 30]
+
+
+def test_representative_id_is_hash_min_not_order_or_lexicographic():
+    ids = ["prod_0001aa137", "prod_0002aa274", "prod_0003aa411"]
+    # Literal winner: SHA-256 min (starts 10ee...) is the middle id, not
+    # the lexicographic/first (prod_0001aa137) nor the maximum.
+    assert catalog_module._representative_id(ids) == "prod_0002aa274"
+    assert catalog_module._representative_id(list(reversed(ids))) == "prod_0002aa274"
+
+
+def test_representative_id_tiebreaks_on_product_id_when_hashes_collide(monkeypatch):
+    # Real SHA-256 collisions are infeasible to exhibit, so stub a constant
+    # digest: with every hexdigest equal, only the product_id tiebreak can
+    # pick prod_0001aa137 (first-seen/order mutants would keep prod_0003).
+    class _Digest:
+        def hexdigest(self):
+            return "0" * 64
+
+    class _Hashlib:
+        @staticmethod
+        def sha256(_data):
+            return _Digest()
+
+    monkeypatch.setattr(catalog_module, "hashlib", _Hashlib)
+    ids = ["prod_0003aa411", "prod_0002aa274", "prod_0001aa137"]
+    assert catalog_module._representative_id(ids) == "prod_0001aa137"
+    assert catalog_module._representative_id(list(reversed(ids))) == "prod_0001aa137"
+
+
+def test_append_v2_bucket_dedupe_emits_only_hash_representative(monkeypatch):
+    fresh = {}
+    monkeypatch.setattr(catalog_module, "CATALOG", fresh)
+
+    catalog_module._append_v2_bucket(
+        "phones",
+        0,
+        "aa",
+        3,
+        [("Fake Phone X", "FakeBrand", 100, 0.2)],
+        ["128GB", "256GB", "512GB"],
+        dedupe_storage_variants=True,
+    )
+
+    assert list(fresh) == ["prod_0002aa274"]
+    record = fresh["prod_0002aa274"]
+    assert record["name"] == "Fake Phone X 256GB"
+    assert record["brand"] == "FakeBrand"
+    assert record["weight_kg"] == 0.2
+    assert record["category"] == "phones"
+    # seq 2 rotation (china, libre) and derived prices preserved exactly.
+    assert list(record["prices_by_store"]) == ["china_store", "libre_store"]
+    for store, price in record["prices_by_store"].items():
+        assert price == derive_price_brl(store, "prod_0002aa274", 100)
+
+
+def test_append_v2_bucket_default_flag_preserves_all_variants(monkeypatch):
+    fresh = {}
+    monkeypatch.setattr(catalog_module, "CATALOG", fresh)
+
+    catalog_module._append_v2_bucket(
+        "phones",
+        0,
+        "aa",
+        3,
+        [("Fake Phone X", "FakeBrand", 100, 0.2)],
+        ["128GB", "256GB", "512GB"],
+    )
+
+    assert list(fresh) == ["prod_0001aa137", "prod_0002aa274", "prod_0003aa411"]
+    assert [record["name"] for record in fresh.values()] == [
+        "Fake Phone X 128GB",
+        "Fake Phone X 256GB",
+        "Fake Phone X 512GB",
+    ]
+
+
+def test_append_v2_bucket_dedupe_target_cutoff_mid_line(monkeypatch):
+    fresh = {}
+    monkeypatch.setattr(catalog_module, "CATALOG", fresh)
+
+    catalog_module._append_v2_bucket(
+        "phones",
+        0,
+        "aa",
+        4,
+        [
+            ("Fake Phone X", "FakeBrand", 100, 0.2),
+            ("Fake Phone Y", "FakeBrand", 200, 0.2),
+        ],
+        ["128GB", "256GB", "512GB"],
+        dedupe_storage_variants=True,
+    )
+
+    # Line X collapses to its seq1-3 hash winner; line Y only reached
+    # seq 4 (candidate cutoff preserved), so its sole candidate emits.
+    assert list(fresh) == ["prod_0002aa274", "prod_0004aa548"]
+    assert fresh["prod_0004aa548"]["name"] == "Fake Phone Y 128GB"
+
+    # Empty variants under dedupe: the empty-candidates guard must return
+    # silently (deleting it makes the winner pick raise on an empty dict).
+    fresh.clear()
+    catalog_module._append_v2_bucket(
+        "phones", 0, "aa", 3, [("Fake Phone X", "FakeBrand", 100, 0.2)], [],
+        dedupe_storage_variants=True,
+    )
+    assert fresh == {}
+
+    # target=0: seq 1 already satisfies seq >= target, so exactly the first
+    # candidate emits (a seq == target mutant would emit the line winner).
+    fresh.clear()
+    catalog_module._append_v2_bucket(
+        "phones", 0, "aa", 0, [("Fake Phone X", "FakeBrand", 100, 0.2)],
+        ["128GB", "256GB"], dedupe_storage_variants=True,
+    )
+    assert list(fresh) == ["prod_0001aa137"]
+
+
+def test_catalog_dedupe_key_trailing_capacity_cases():
+    cases = [
+        ("Fake Phone X 128GB", "FakeBrand", ("fakebrand", "fake phone x")),
+        ("Fake Phone X 256GB", "FakeBrand", ("fakebrand", "fake phone x")),
+        ("Fake Phone X 512GB", "FakeBrand", ("fakebrand", "fake phone x")),
+        ("Fake Phone X 1TB", "FakeBrand", ("fakebrand", "fake phone x")),
+        ("Fake Phone X 1.5TB", "FakeBrand", ("fakebrand", "fake phone x")),
+        # Non-trailing capacity is NOT stripped.
+        ("Kingston NV3 1TB SSD", "Kingston", ("kingston", "kingston nv3 1tb ssd")),
+        # Only ONE trailing token is stripped.
+        ("Fake Phone 128GB 256GB", "FakeBrand", ("fakebrand", "fake phone 128gb")),
+        # The token needs its leading whitespace and digits (regex \s+\d+).
+        ("FakePhoneX128GB", "FakeBrand", ("fakebrand", "fakephonex128gb")),
+        ("Fake Phone GB", "FakeBrand", ("fakebrand", "fake phone gb")),
+        # Distinct models stay distinct.
+        (
+            "Samsung Galaxy S25 256GB",
+            "Samsung",
+            ("samsung", "samsung galaxy s25"),
+        ),
+        (
+            "Samsung Galaxy S25 FE 128GB",
+            "Samsung",
+            ("samsung", "samsung galaxy s25 fe"),
+        ),
+        (
+            "Samsung Galaxy A57 5G 128GB",
+            "Samsung",
+            ("samsung", "samsung galaxy a57 5g"),
+        ),
+    ]
+    for name, brand, expected in cases:
+        assert catalog_module._catalog_dedupe_key({"name": name, "brand": brand}) == expected
+
+
+def test_catalog_dedupe_key_iphone_cluster_and_case_exclusion():
+    cases = [
+        ("Apple iPhone 16e 128GB", "Apple", ("apple", "iphone")),
+        ("Apple iPhone 17 256GB", "Apple", ("apple", "iphone")),
+        ("Apple iPhone 17e 128GB", "Apple", ("apple", "iphone")),
+        (
+            "Apple iPhone 17 Case Capa de Silicone",
+            "Apple",
+            ("apple", "apple iphone 17 case capa de silicone"),
+        ),
+        # Each exclusion word alone excludes (dropping either clause, or
+        # swapping or->and, would wrongly cluster these).
+        (
+            "Apple iPhone 17 Case Silicone",
+            "Apple",
+            ("apple", "apple iphone 17 case silicone"),
+        ),
+        (
+            "Apple iPhone 17 Capa de Silicone",
+            "Apple",
+            ("apple", "apple iphone 17 capa de silicone"),
+        ),
+        # Generation regex is iphone\s*\d: no space still clusters, and a
+        # digit is required (iPhone SE has none and stays its own key).
+        ("Apple iPhone17 128GB", "Apple", ("apple", "iphone")),
+        ("Apple iPhone SE", "Apple", ("apple", "apple iphone se")),
+        (
+            "Samsung iPhone 17 256GB",
+            "Samsung",
+            ("samsung", "samsung iphone 17"),
+        ),
+    ]
+    for name, brand, expected in cases:
+        assert catalog_module._catalog_dedupe_key({"name": name, "brand": brand}) == expected
+
+
+def test_collapse_close_clusters_fake_catalog_literal_winner():
+    fake = {
+        "prod_1004el730": {"name": "Apple iPhone 16e 128GB", "brand": "Apple"},
+        "prod_1011el9w4": {"name": "Apple iPhone 17 256GB", "brand": "Apple"},
+        "prod_5028ph891": {"name": "Apple iPhone 17e 128GB", "brand": "Apple"},
+        "prod_9019ac702": {
+            "name": "Apple iPhone 17 Case Capa de Silicone",
+            "brand": "Apple",
+        },
+        "fake-s25": {"name": "Samsung Galaxy S25 256GB", "brand": "Samsung"},
+        "fake-a57": {"name": "Samsung Galaxy A57 5G 128GB", "brand": "Samsung"},
+        "fake-s25fe": {"name": "Samsung Galaxy S25 FE 128GB", "brand": "Samsung"},
+    }
+
+    catalog_module._collapse_close_clusters(fake)
+
+    # Hash-min winner of the iPhone cluster is prod_1004el730 (literal);
+    # the case accessory and the distinct Galaxy models survive.
+    assert list(fake) == [
+        "prod_1004el730",
+        "prod_9019ac702",
+        "fake-s25",
+        "fake-a57",
+        "fake-s25fe",
+    ]
+
+
+def test_collapse_close_clusters_default_catalog_is_module_catalog(monkeypatch):
+    fresh = {
+        "prod_1004el730": {"name": "Apple iPhone 16e 128GB", "brand": "Apple"},
+        "prod_1011el9w4": {"name": "Apple iPhone 17 256GB", "brand": "Apple"},
+    }
+    monkeypatch.setattr(catalog_module, "CATALOG", fresh)
+
+    catalog_module._collapse_close_clusters()
+
+    assert list(fresh) == ["prod_1004el730"]

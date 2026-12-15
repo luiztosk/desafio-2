@@ -426,16 +426,16 @@ def test_simdata_search_products_direct_exact_and_crossed():
     assert [
         r["product_id"] for r in source.search_products("Galaxy", "Samsung")
     ] == [
-        "prod_5001ph192",
-        "prod_5002ph329",
         "prod_5003ph466",
         "prod_1003el263",
         "prod_5004ph603",
-        "prod_5005ph740",
-        "prod_5006ph877",
         "prod_1015el4v9",
         "prod_1010el5q7",
         "prod_1008el3x9",
+        "prod_9016ac291",
+        "prod_9018ac565",
+        "prod_9017ac428",
+        "prod_5007ph014",
     ]
     assert source.search_products("Galaxy", "Sony") == []
     # catalog-v2 haystack: "activision" matches via brand text now.
@@ -461,7 +461,6 @@ _LEGACY_PHONE_IDS = {
     "prod_1004el730",
     "prod_1008el3x9",
     "prod_1009el8m2",
-    "prod_1011el9w4",
     "prod_1015el4v9",
     "prod_1016el1z6",
     "prod_1018el3d8",
