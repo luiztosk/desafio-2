@@ -336,6 +336,14 @@ def _chat_response(task_id: str, session_id: str, outcome: Any) -> dict[str, Any
     }
 
 
+def _comparison_value(outcome: Any, comparison_payload: Any) -> Any:
+    """Explicit comparison payload verbatim, else outcome dict, else None."""
+    if comparison_payload is not None:
+        return comparison_payload
+    value = getattr(outcome, "comparison", None)
+    return value if isinstance(value, dict) else None
+
+
 def _finalize_turn(
     ledger: Any,
     trace_store: Any,
@@ -347,6 +355,7 @@ def _finalize_turn(
     commits_payload: list[dict[str, Any]] | None = None,
     blocked_payload: list[Any] | None = None,
     tool_calls_payload: list | None = None,
+    comparison_payload: Any = None,
 ) -> float | None:
     """Shared turn finalize (Plan 63 §6.3 step 5).
 
@@ -357,10 +366,11 @@ def _finalize_turn(
     Returns the settled spend; ``None`` when the remaining/trace
     computation faulted before spend could be computed.
 
-    ``commits_payload``/``blocked_payload``/``tool_calls_payload`` are
-    optional precomputed payloads (Plan 69 §D-C; Plan 80 BE-1): when
-    given, the trace uses them verbatim; when ``None`` (default), they
-    are computed here from ``outcome``.
+    ``commits_payload``/``blocked_payload``/``tool_calls_payload``/
+    ``comparison_payload`` are optional precomputed payloads (Plan 69
+    §D-C; Plan 80 BE-1): when given, the trace uses them verbatim;
+    when ``None`` (default), they are computed here from ``outcome``
+    (comparison attaches only when the resolved value is not ``None``).
     """
     _release_unsettled(ledger, task_id, outcome.unsettled)
     spend: float | None = None
@@ -383,6 +393,9 @@ def _finalize_turn(
             if tool_calls_payload is not None
             else list(getattr(outcome, "tool_calls", None) or []),
         }
+        comparison = _comparison_value(outcome, comparison_payload)
+        if comparison is not None:
+            trace["comparison"] = comparison
         trace_store.record(trace)
     except Exception:  # noqa: BLE001  (swallow; generic log only)
         log_trace_record_failure()
@@ -796,6 +809,7 @@ def create_app(
                 tool_calls_payload=list(
                     getattr(outcome, "tool_calls", None) or []
                 ),
+                comparison_payload=getattr(outcome, "comparison", None),
             )
             assistant_entry = {
                 "role": "assistant",

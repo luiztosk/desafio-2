@@ -227,3 +227,30 @@ def test_prompt_portuguese_only_is_last_line():
     assert line in SYSTEM_PROMPT
     non_empty = [entry for entry in SYSTEM_PROMPT.splitlines() if entry.strip()]
     assert non_empty[-1] == line
+
+
+def test_prompt_totals_table_winner_rule_and_trap_before_portuguese():
+    header = "Loja | Preço | Cupom | Desconto R$ | Subtotal | Frete | TOTAL"
+    winner = (
+        "Vencedor = MENOR TOTAL (preço − desconto + frete). "
+        "Maior desconto % ou frete grátis NUNCA decidem sozinhos."
+    )
+    assert header in SYSTEM_PROMPT
+    assert winner in SYSTEM_PROMPT
+    assert "728,87" in SYSTEM_PROMPT and "853,44" in SYSTEM_PROMPT
+    assert "store X has 25% off" in SYSTEM_PROMPT
+    assert "store Y has free shipping" in SYSTEM_PROMPT
+    assert "never restated" in SYSTEM_PROMPT
+    assert '"economia" (savings)' in SYSTEM_PROMPT
+    pt = "- Always answer the user in Portuguese, never in English."
+    assert SYSTEM_PROMPT.count(pt) == 1
+    assert SYSTEM_PROMPT.index(header) < SYSTEM_PROMPT.index(pt)
+    assert SYSTEM_PROMPT.index(winner) < SYSTEM_PROMPT.index(pt)
+    worked = "Worked buy-intent example"
+    assert SYSTEM_PROMPT.index(header) < SYSTEM_PROMPT.index(worked)
+    assert SYSTEM_PROMPT.index(winner) < SYSTEM_PROMPT.index(worked)
+    assert SYSTEM_PROMPT.index("728,87") < SYSTEM_PROMPT.index(worked)
+    assert SYSTEM_PROMPT.index("853,44") < SYSTEM_PROMPT.index(worked)
+    assert SYSTEM_PROMPT.index(worked) < SYSTEM_PROMPT.index(pt)
+    non_empty = [e for e in SYSTEM_PROMPT.splitlines() if e.strip()]
+    assert non_empty[-1] == pt

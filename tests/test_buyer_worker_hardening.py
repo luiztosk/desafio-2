@@ -1659,9 +1659,10 @@ def test_mirror_finalize_capture_kwargs_exact_and_spend_sentinel():
     kwargs = captured["kwargs"]
     assert set(kwargs) == {
         "task_id", "user_id", "cap_usdc", "outcome", "commits_payload", "blocked_payload",
-        "tool_calls_payload",
+        "tool_calls_payload", "comparison_payload",
     }
     assert kwargs["tool_calls_payload"] == []
+    assert kwargs["comparison_payload"] is None
     assert kwargs["task_id"] == seeded.task_id
     assert kwargs["user_id"] == "mirror-user"
     assert kwargs["cap_usdc"] == pytest.approx(0.08)

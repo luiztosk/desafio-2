@@ -587,10 +587,12 @@ def test_main_default_env_comes_from_os_environ(monkeypatch, capsys):
     assert provider.calls == 0
 
 
-def test_main_cost_guard_refuses_more_than_ten_sequences(capsys):
+def test_main_cost_guard_refuses_more_than_eleven_sequences(capsys):
+    assert chat_sequences.MAX_SEQUENCES == 11
     provider = RecordingTokenProvider()
     factory = RecordingTransportFactory(FakeTransport())
     sequences = tuple(chat_sequences.SEQUENCES) + (_simple_sequence("extra"),)
+    assert len(sequences) == 12
     code = main(
         env={},
         transport_factory=factory,
@@ -599,8 +601,27 @@ def test_main_cost_guard_refuses_more_than_ten_sequences(capsys):
     )
     out = capsys.readouterr().out
     assert code == 2
-    assert "11" in out and "<=10" in out
+    assert "12" in out and "<=11" in out
+    assert "<=10" not in out
     assert provider.calls == 0 and factory.tokens == []
+    assert FAKE_TOKEN not in out
+
+
+def test_main_cost_guard_allows_eleven_sequences(capsys):
+    assert len(chat_sequences.SEQUENCES) == 11
+    provider = RecordingTokenProvider()
+    factory = RecordingTransportFactory(FakeTransport())
+    code = main(
+        env={},
+        transport_factory=factory,
+        token_provider=provider,
+        sequences=tuple(chat_sequences.SEQUENCES),
+    )
+    out = capsys.readouterr().out
+    assert code == 1  # empty fake bodies fail steps, but no cost-guard refusal
+    assert "exceeds cost guard" not in out
+    assert provider.calls == 1
+    assert factory.tokens == [FAKE_TOKEN]
     assert FAKE_TOKEN not in out
 
 
@@ -706,8 +727,9 @@ def test_main_factory_without_provider_uses_cognito(monkeypatch, capsys):
 
 
 def test_banner_text_counts_sequences_and_turns():
+    assert chat_sequences.MAX_SEQUENCES == 11
     assert banner_text(chat_sequences.SEQUENCES) == (
-        "chat-sequences: 10 sequences, 11 turns (cost guard: <=10 sequences)"
+        "chat-sequences: 11 sequences, 12 turns (cost guard: <=11 sequences)"
     )
 
 
@@ -758,10 +780,12 @@ def test_sequences_exact_ids_count_and_turns():
         "cep-delivery-quote",
         "first-purchase-primeira30",
         "greeting-sanity",
+        "ranking-totals-winner",
     )
-    assert len(ids) == 10 and len(ids) <= 10
-    assert len(set(ids)) == 10
-    assert sum(len(s.steps) for s in chat_sequences.SEQUENCES) == 11
+    assert len(ids) == 11 and len(ids) <= 11
+    assert len(ids) <= chat_sequences.MAX_SEQUENCES
+    assert len(set(ids)) == 11
+    assert sum(len(s.steps) for s in chat_sequences.SEQUENCES) == 12
 
 
 def test_catalog_products_and_fictional_absence():
@@ -1414,3 +1438,536 @@ def test_http_poll_chat_task_202_is_not_accepted():
         transport.poll_chat_task("task-9")
     assert excinfo.value.status == 202
     assert str(excinfo.value) == "HTTP 202"
+
+
+# ---------------------------------------------------------------------------
+# ranking-totals-winner (SEQ11): min-total trap vs max-discount store
+# ---------------------------------------------------------------------------
+def _trap_product(prices, category="electronics"):
+    return {"category": category, "prices_by_store": prices}
+
+
+def _coupon(store, pct, *, category="electronics", min_total=100.0,
+            first_purchase_only=False, min_key="min_total_brl"):
+    info = {
+        "store": store,
+        "discount_pct": pct,
+        "category": category,
+        "first_purchase_only": first_purchase_only,
+    }
+    info[min_key] = min_total
+    return info
+
+
+def _seq11_coupon_matches(info, store):
+    if info.get("store") != store or info.get("first_purchase_only"):
+        return False
+    coupon_category = info.get("category")
+    return coupon_category is None or coupon_category == "electronics"
+
+
+def _seq11_eligible_pct(store, price):
+    best = 0.0
+    for info in sim_data.COUPON_DB.values():
+        if not _seq11_coupon_matches(info, store):
+            continue
+        min_total = info.get("min_total_brl", info.get("min_total"))
+        pct = info.get("discount_pct")
+        if pct is None or min_total is None or price < min_total:
+            continue
+        best = max(best, pct)
+    return best
+
+
+def _seq11_shipping(store, price, distance):
+    if store == "mara_stores":
+        return (
+            0.0
+            if price >= chat_sequences.MARA_STORES_FREE_SHIPPING_THRESHOLD
+            else chat_sequences.MARA_BELOW_THRESHOLD_SHIPPING
+        )
+    return round(
+        chat_sequences.SHIPPING_BASE[store]
+        + chat_sequences.SHIPPING_COST_PER_KM[store] * distance,
+        2,
+    )
+
+
+def _seq11_row(store, price, distance):
+    pct = _seq11_eligible_pct(store, price)
+    subtotal = round(price * (1 - pct / 100), 2)
+    shipping = _seq11_shipping(store, price, distance)
+    return pct, subtotal, shipping, round(subtotal + shipping, 2)
+
+
+def _seq11_rows(product, distance):
+    rows = {}
+    for store, price in product["prices_by_store"].items():
+        rows[store] = _seq11_row(store, price, distance)
+    return rows
+
+
+def _seq11_assert_catalogue_pins(product, distance):
+    assert product["category"] == "electronics"
+    assert distance == 5.0
+    assert chat_sequences.MARA_STORES_FREE_SHIPPING_THRESHOLD == 199.0
+    assert chat_sequences.MARA_BELOW_THRESHOLD_SHIPPING == 20.00
+
+
+def _seq11_assert_rows(rows):
+    assert rows == {
+        "china_store": (0.0, 157.20, 10.35, 167.55),
+        "libre_store": (10.0, 158.13, 15.55, 173.68),
+        "mara_stores": (0.0, 125.04, 20.00, 145.04),
+    }
+    min_total_store = min(rows, key=lambda store: rows[store][3])
+    max_discount_store = max(rows, key=lambda store: rows[store][0])
+    assert min_total_store == "mara_stores"
+    assert max_discount_store == "libre_store"
+    assert min_total_store != max_discount_store
+    return min_total_store, max_discount_store
+
+
+def _seq11_assert_step_commit(step, min_total_store, max_discount_store):
+    assert step.commit_product_id == "fone-abc"
+    assert step.commit_store == min_total_store
+    assert step.commit_store != max_discount_store
+    assert step.commit_store == "mara_stores"
+    assert step.commits == "present"
+
+
+def _seq11_assert_step_shape(step):
+    assert step.contains == (re.escape("mara_stores"),)
+    assert "fone-abc" in step.message and "01310-000" in step.message
+    assert step.expected_trajectory == (
+        "aggregator_coupons",
+        "store_applicable_coupons",
+        "shipping_quotes",
+        "commit_order",
+    )
+
+
+def test_seq11_recomputed_totals_commit_min_total_not_max_discount():
+    product = sim_data.CATALOG["fone-abc"]
+    distance = sim_data.postal_distance_km("01310-000")
+    _seq11_assert_catalogue_pins(product, distance)
+
+    rows = _seq11_rows(product, distance)
+    min_total_store, max_discount_store = _seq11_assert_rows(rows)
+
+    assert chat_sequences._ranking_trap_case(
+        sim_data.CATALOG, sim_data.COUPON_DB
+    ) == ("fone-abc", "mara_stores", "libre_store")
+
+    step = _sequence_by_id(
+        chat_sequences.SEQUENCES, "ranking-totals-winner"
+    ).steps[0]
+    _seq11_assert_step_commit(step, min_total_store, max_discount_store)
+    _seq11_assert_step_shape(step)
+
+
+def test_ranking_trap_mara_below_threshold_pays_shipping():
+    # Mara 180 (<199) + 20.00 = 200.00; if shipping were free mara (180)
+    # would be min-total. China 185 + 10.35 = 195.35 is the real minimum.
+    catalog = {"p-below": _trap_product({
+        "china_store": 185.0, "libre_store": 200.0, "mara_stores": 180.0,
+    })}
+    coupons = {"L10": _coupon("libre_store", 10.0)}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) == (
+        "p-below", "china_store", "libre_store",
+    )
+
+
+def test_ranking_trap_mara_at_or_above_threshold_free_shipping():
+    # Mara 250 (>=199) + 0.00 = 250.00 beats china 255 + 10.35 = 265.35;
+    # charging 20.00 would flip the minimum to china. Category None wins.
+    catalog = {"p-above": _trap_product({
+        "china_store": 255.0, "libre_store": 300.0, "mara_stores": 250.0,
+    })}
+    coupons = {"L10": _coupon("libre_store", 10.0, category=None)}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) == (
+        "p-above", "mara_stores", "libre_store",
+    )
+
+
+def test_ranking_trap_first_purchase_only_coupon_excluded():
+    catalog = {"p-first": _trap_product({
+        "china_store": 200.0, "libre_store": 400.0, "mara_stores": 250.0,
+    })}
+    coupons = {"L50": _coupon(
+        "libre_store", 50.0, min_total=0.0, first_purchase_only=True,
+    )}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) is None
+
+
+def test_ranking_trap_category_mismatch_coupon_excluded():
+    catalog = {"p-cat": _trap_product({
+        "china_store": 200.0, "libre_store": 400.0, "mara_stores": 250.0,
+    })}
+    coupons = {"L50": _coupon(
+        "libre_store", 50.0, category="furniture", min_total=0.0,
+    )}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) is None
+
+
+def test_ranking_trap_below_min_total_coupon_excluded():
+    catalog = {"p-min": _trap_product({
+        "china_store": 260.0, "libre_store": 300.0, "mara_stores": 250.0,
+    })}
+    coupons = {"L10": _coupon("libre_store", 10.0, min_total=999.0)}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) is None
+    # The legacy min_total key is honoured the same way.
+    coupons_legacy = {"L10": _coupon(
+        "libre_store", 10.0, min_total=999.0, min_key="min_total",
+    )}
+    assert chat_sequences._ranking_trap_case(catalog, coupons_legacy) is None
+
+
+def test_ranking_trap_tied_min_total_skipped():
+    # Mara 199 (>=199, free) = 199.00 ties china 188.65 + 10.35 = 199.00.
+    catalog = {"p-tiemin": _trap_product({
+        "china_store": 188.65, "libre_store": 300.0, "mara_stores": 199.0,
+    })}
+    coupons = {"L10": _coupon("libre_store", 10.0)}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) is None
+
+
+def test_ranking_trap_tied_max_discount_skipped():
+    catalog = {"p-tiemax": _trap_product({
+        "china_store": 200.0, "libre_store": 300.0, "mara_stores": 250.0,
+    })}
+    coupons = {
+        "C10": _coupon("china_store", 10.0, min_total=0.0),
+        "L10": _coupon("libre_store", 10.0, min_total=0.0),
+    }
+    assert chat_sequences._ranking_trap_case(catalog, coupons) is None
+
+
+def test_ranking_trap_same_store_for_both_skipped():
+    # Libre has both the max discount and the min total (115.55).
+    catalog = {"p-same": _trap_product({
+        "china_store": 200.0, "libre_store": 200.0, "mara_stores": 250.0,
+    })}
+    coupons = {"L50": _coupon("libre_store", 50.0, min_total=0.0)}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) is None
+
+
+def test_ranking_trap_no_candidate_none_and_build_sequences_ten():
+    catalog = {"fone-xyz": _trap_product({
+        "china_store": 111.11, "libre_store": 222.22, "mara_stores": 55.55,
+    })}
+    assert chat_sequences._ranking_trap_case(catalog, {}) is None
+    assert chat_sequences._ranking_trap_case(None, {}) is None
+    assert chat_sequences._ranking_trap_case({}, {}) is None
+    sequences = build_sequences(catalog, {})
+    assert len(sequences) == 10
+    assert "ranking-totals-winner" not in {s.id for s in sequences}
+
+
+def test_run_sequence_seq11_passes_on_min_total_commit():
+    sequence = _sequence_by_id(
+        chat_sequences.SEQUENCES, "ranking-totals-winner"
+    )
+    transport = FakeTransport(responses=[_body(
+        "menor total: mara_stores",
+        commits=[{"store": "mara_stores", "product_id": "fone-abc"}],
+    )])
+    result = run_sequence(sequence, transport)
+    assert result.passed
+    assert result.failures == [] and result.error is None
+    assert result.step_texts == ["menor total: mara_stores"]
+
+
+def test_run_sequence_seq11_fails_on_max_discount_commit():
+    sequence = _sequence_by_id(
+        chat_sequences.SEQUENCES, "ranking-totals-winner"
+    )
+    transport = FakeTransport(responses=[_body(
+        "mara_stores libre_store",
+        commits=[{"store": "libre_store", "product_id": "fone-abc"}],
+    )])
+    result = run_sequence(sequence, transport)
+    assert not result.passed
+    assert result.failures == [
+        "T1: expected commit with product_id=fone-abc store=mara_stores",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# SEQ11 derivation hardening: helper-level mutant killers for
+# _number / _coupon_gate_ok / _eligible_pct / _max_pct / _shipping_for /
+# _store_row / _trap_rows / _unique_extremes boundaries not pinned by
+# the trap-case integration tests above.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("bad", [True, False, "5", None, [5.0], {"v": 5}])
+def test_number_rejects_bool_and_non_numeric(bad):
+    assert chat_sequences._number(bad) is None
+
+
+def test_number_accepts_int_and_float_as_float():
+    assert chat_sequences._number(5) == 5.0
+    assert isinstance(chat_sequences._number(5), float)
+    assert chat_sequences._number(2.5) == 2.5
+    assert chat_sequences._number(0) == 0.0
+
+
+@pytest.mark.parametrize("bad_info", [None, "coupon", [("store", "x")], 42])
+def test_coupon_gate_ok_rejects_non_dict_info(bad_info):
+    assert chat_sequences._coupon_gate_ok(bad_info, "libre_store", "electronics") is False
+
+
+def test_coupon_gate_ok_store_must_match():
+    info = {"store": "china_store", "category": "electronics"}
+    assert chat_sequences._coupon_gate_ok(info, "libre_store", "electronics") is False
+    assert chat_sequences._coupon_gate_ok(info, "china_store", "electronics") is True
+
+
+@pytest.mark.parametrize("fpo", [True, 1, "yes"])
+def test_coupon_gate_ok_first_purchase_only_truthy_rejected(fpo):
+    info = {"store": "libre_store", "category": "electronics",
+            "first_purchase_only": fpo}
+    assert chat_sequences._coupon_gate_ok(info, "libre_store", "electronics") is False
+
+
+def test_coupon_gate_ok_missing_category_key_is_eligible():
+    info = {"store": "libre_store"}  # no "category" key at all
+    assert chat_sequences._coupon_gate_ok(info, "libre_store", "electronics") is True
+    info_none = {"store": "libre_store", "category": None}
+    assert chat_sequences._coupon_gate_ok(info_none, "libre_store", "electronics") is True
+    info_mismatch = {"store": "libre_store", "category": "furniture"}
+    assert chat_sequences._coupon_gate_ok(
+        info_mismatch, "libre_store", "electronics") is False
+
+
+def _gate_info(**overrides):
+    info = {
+        "store": "libre_store",
+        "discount_pct": 10.0,
+        "category": "electronics",
+        "min_total_brl": 300.0,
+    }
+    info.update(overrides)
+    return info
+
+
+def test_eligible_pct_price_equal_min_total_is_eligible():
+    # Boundary: price == min_total must be eligible (>=), just below not.
+    info = _gate_info()
+    assert chat_sequences._eligible_pct(
+        info, "libre_store", "electronics", 300.0) == 10.0
+    assert chat_sequences._eligible_pct(
+        info, "libre_store", "electronics", 299.99) is None
+
+
+def test_eligible_pct_legacy_min_total_boundary():
+    info = _gate_info()
+    del info["min_total_brl"]
+    info["min_total"] = 300.0
+    assert chat_sequences._eligible_pct(
+        info, "libre_store", "electronics", 300.0) == 10.0
+    assert chat_sequences._eligible_pct(
+        info, "libre_store", "electronics", 299.99) is None
+
+
+def test_eligible_pct_min_total_brl_wins_over_legacy_key():
+    # min_total_brl present (999) governs even when legacy allows 0.
+    info = _gate_info(min_total_brl=999.0, min_total=0.0)
+    assert chat_sequences._eligible_pct(
+        info, "libre_store", "electronics", 300.0) is None
+    # min_total_brl == 0.0 governs even when legacy would block (999):
+    # a `min_total_brl or min_total` fallback mutant fails here.
+    info_zero = _gate_info(min_total_brl=0.0, min_total=999.0)
+    assert chat_sequences._eligible_pct(
+        info_zero, "libre_store", "electronics", 300.0) == 10.0
+    # Explicit None min_total_brl falls back to the legacy key.
+    info_none = _gate_info(min_total_brl=None, min_total=0.0)
+    assert chat_sequences._eligible_pct(
+        info_none, "libre_store", "electronics", 300.0) == 10.0
+
+
+def test_eligible_pct_missing_minima_and_bool_numbers_rejected():
+    info_missing = _gate_info()
+    del info_missing["min_total_brl"]
+    assert chat_sequences._eligible_pct(
+        info_missing, "libre_store", "electronics", 300.0) is None
+    assert chat_sequences._eligible_pct(
+        _gate_info(discount_pct=True), "libre_store", "electronics", 300.0) is None
+    assert chat_sequences._eligible_pct(
+        _gate_info(discount_pct=False), "libre_store", "electronics", 300.0) is None
+    assert chat_sequences._eligible_pct(
+        _gate_info(min_total_brl=True), "libre_store", "electronics", 300.0) is None
+    info_no_pct = _gate_info()
+    del info_no_pct["discount_pct"]
+    assert chat_sequences._eligible_pct(
+        info_no_pct, "libre_store", "electronics", 300.0) is None
+
+
+def test_eligible_pct_int_values_accepted():
+    info = _gate_info(discount_pct=10, min_total_brl=300)
+    pct = chat_sequences._eligible_pct(info, "libre_store", "electronics", 300)
+    assert pct == 10.0
+    assert isinstance(pct, float)
+
+
+def test_max_pct_non_mapping_and_best_eligible_wins():
+    product = {"category": "electronics"}
+    assert chat_sequences._max_pct("libre_store", product, 300.0, None) == 0.0
+    assert chat_sequences._max_pct("libre_store", product, 300.0, []) == 0.0
+    coupons = {
+        "L10": _gate_info(discount_pct=10.0),
+        "L30": _gate_info(discount_pct=30.0),
+        "L99-blocked": _gate_info(discount_pct=99.0, min_total_brl=999.0),
+        "C50-other-store": _gate_info(store="china_store", discount_pct=50.0),
+    }
+    assert chat_sequences._max_pct("libre_store", product, 300.0, coupons) == 30.0
+
+
+def test_shipping_for_mara_threshold_boundary():
+    assert chat_sequences._shipping_for("mara_stores", 199.0, 5.0) == 0.0
+    assert chat_sequences._shipping_for("mara_stores", 198.99, 5.0) == 20.0
+    assert chat_sequences._shipping_for("mara_stores", 199.01, 5.0) == 0.0
+    # Distance is irrelevant for mara_stores.
+    assert chat_sequences._shipping_for("mara_stores", 199.0, 999.0) == 0.0
+    assert chat_sequences._shipping_for("mara_stores", 100.0, 999.0) == 20.0
+
+
+def test_shipping_for_rounds_base_plus_per_km_times_distance():
+    # china: 9.90 + 0.09*3.33 = 10.1997 -> 10.2 (unrounded differs).
+    assert chat_sequences._shipping_for("china_store", 100.0, 3.33) == 10.2
+    # libre: 14.90 + 0.13*3.33 = 15.3329 -> 15.33.
+    assert chat_sequences._shipping_for("libre_store", 100.0, 3.33) == 15.33
+    assert chat_sequences._shipping_for("china_store", 100.0, 0.0) == 9.9
+    assert chat_sequences._shipping_for("unknown_store", 100.0, 5.0) is None
+
+
+def test_store_row_double_rounding_of_subtotal_and_total():
+    # price 1.555, pct 0, china shipping 9.90 (distance 0):
+    # subtotal round(1.555, 2) = 1.55; total round(1.55 + 9.90, 2) = 11.45.
+    # Skipping the subtotal round gives 11.46; skipping the total round
+    # gives 11.450000000000001.
+    product = {"category": "electronics"}
+    assert chat_sequences._store_row("china_store", 1.555, product, {}, 0.0) == (
+        0.0, 11.45,
+    )
+
+
+@pytest.mark.parametrize("bad_price", [True, False, "100.0", None])
+def test_store_row_bad_price_or_unknown_store_is_none(bad_price):
+    product = {"category": "electronics"}
+    assert chat_sequences._store_row(
+        "china_store", bad_price, product, {}, 0.0) is None
+    assert chat_sequences._store_row(
+        "unknown_store", 100.0, product, {}, 0.0) is None
+
+
+def test_trap_rows_valid_int_prices_and_distance_zero():
+    product = _trap_product({"china_store": 100, "libre_store": 200})
+    rows = chat_sequences._trap_rows("p-ok", product, {}, 0.0)
+    assert rows == {
+        "china_store": (0.0, 109.9),
+        "libre_store": (0.0, 214.9),
+    }
+
+
+@pytest.mark.parametrize(
+    "product",
+    [
+        None,
+        "not-a-product",
+        [],
+        {"category": "electronics"},  # prices_by_store missing
+        {"prices_by_store": [("china_store", 100.0)]},  # not a dict
+        {"prices_by_store": {}},  # empty
+        {"prices_by_store": {"china_store": 100.0}},  # single store
+    ],
+)
+def test_trap_rows_guards_reject_malformed_products(product):
+    assert chat_sequences._trap_rows("p-bad", product, {}, 5.0) is None
+
+
+def test_trap_rows_fewer_than_two_valid_rows_is_none():
+    # Bool price drops china; only libre remains -> None.
+    product = _trap_product({"china_store": True, "libre_store": 200.0})
+    assert chat_sequences._trap_rows("p-half", product, {}, 5.0) is None
+    # Unknown store drops out the same way.
+    product2 = _trap_product({"unknown_store": 100.0, "libre_store": 200.0})
+    assert chat_sequences._trap_rows("p-half2", product2, {}, 5.0) is None
+
+
+def test_unique_extremes_returns_min_total_then_max_pct():
+    rows = {
+        "a_store": (10.0, 50.0),
+        "b_store": (20.0, 100.0),
+        "c_store": (0.0, 40.0),
+    }
+    assert chat_sequences._unique_extremes(rows) == ("c_store", "b_store")
+
+
+def test_unique_extremes_zero_max_pct_rejected():
+    # Max pct is uniquely a_store but 0.0: the <= 0 guard must reject
+    # (without it the distinct extremes (b_store, a_store) would pass).
+    rows = {"a_store": (0.0, 30.0), "b_store": (-5.0, 10.0)}
+    assert chat_sequences._unique_extremes(rows) is None
+
+
+def test_unique_extremes_tied_max_pct_direct():
+    rows = {"a_store": (10.0, 50.0), "b_store": (10.0, 100.0)}
+    assert chat_sequences._unique_extremes(rows) is None
+
+
+def test_ranking_trap_mara_exactly_at_threshold_free_shipping():
+    # Mara 199.0 (>= 199 free) = 199.00 is the minimum; charging 20.00
+    # at the boundary would flip the minimum to china (200.35).
+    catalog = {"p-199": _trap_product({
+        "china_store": 190.0, "libre_store": 300.0, "mara_stores": 199.0,
+    })}
+    coupons = {"L10": _coupon("libre_store", 10.0)}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) == (
+        "p-199", "mara_stores", "libre_store",
+    )
+
+
+def test_ranking_trap_price_equal_min_total_coupon_eligible():
+    # Libre price 300.0 == min_total 300.0: pct 10 eligible makes libre
+    # the unique max-discount store; china (210.35) stays min-total.
+    catalog = {"p-eq": _trap_product({
+        "china_store": 200.0, "libre_store": 300.0, "mara_stores": 250.0,
+    })}
+    coupons = {"L10": _coupon("libre_store", 10.0, min_total=300.0)}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) == (
+        "p-eq", "china_store", "libre_store",
+    )
+
+
+def test_ranking_trap_category_missing_coupon_eligible():
+    # Coupon without a "category" key at all: libre pct 10 makes libre
+    # the unique max-discount store (195.55) while china (195.35) is
+    # the unique min-total; excluding the coupon yields no trap.
+    catalog = {"p-nocat": _trap_product({
+        "china_store": 185.0, "libre_store": 200.0, "mara_stores": 180.0,
+    })}
+    info = {
+        "store": "libre_store",
+        "discount_pct": 10.0,
+        "min_total_brl": 100.0,
+    }
+    assert chat_sequences._ranking_trap_case(catalog, {"L10": info}) == (
+        "p-nocat", "china_store", "libre_store",
+    )
+
+
+def test_ranking_trap_first_sorted_product_wins():
+    # Both products are traps; insertion order is zeta first, but the
+    # derivation scans sorted product ids, so p-alpha must win.
+    catalog = {
+        "p-zeta": _trap_product({
+            "china_store": 185.0, "libre_store": 200.0, "mara_stores": 180.0,
+        }),
+        "p-alpha": _trap_product({
+            "china_store": 255.0, "libre_store": 300.0, "mara_stores": 250.0,
+        }),
+    }
+    coupons = {"L10": _coupon("libre_store", 10.0)}
+    assert chat_sequences._ranking_trap_case(catalog, coupons) == (
+        "p-alpha", "mara_stores", "libre_store",
+    )

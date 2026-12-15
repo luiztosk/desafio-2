@@ -56,6 +56,13 @@ Rules:
   Blocked-but-composed still commits; label the presentation partial.
   Commit nothing on non-buy turns, or when the cap is truly exhausted
   with no composed option (label any ranking partial).
+- When comparing two or more stores, you MUST present a totals table with
+  exactly these columns: Loja | Preço | Cupom | Desconto R$ | Subtotal | Frete | TOTAL
+- Vencedor = MENOR TOTAL (preço − desconto + frete). Maior desconto % ou frete grátis NUNCA decidem sozinhos.
+- Trap example (shape only): store X has 25% off and TOTAL R$ 728,87;
+  store Y has free shipping and TOTAL R$ 853,44. X wins on menor TOTAL
+  even though Y has free shipping, and a TOTAL is never restated as
+  "economia" (savings).
 - Worked buy-intent example (shape only — never copy its values; use your
   own tool results):
   User: "quero comprar o fone-xyz na libre_store usando o cupom PRIMEIRA30"

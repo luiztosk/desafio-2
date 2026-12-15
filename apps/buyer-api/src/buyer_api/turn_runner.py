@@ -71,6 +71,7 @@ class TurnOutcome:
     blocked: list[dict] = field(default_factory=list)
     unsettled: list[UnsettledReservation] = field(default_factory=list)
     tool_calls: list[dict] = field(default_factory=list)
+    comparison: dict | None = None
 
 
 class TurnRunner(Protocol):
@@ -97,6 +98,27 @@ def _tool_calls_snapshot(collector: Any) -> list[dict]:
         return copy.deepcopy(list(snapshot))
     except Exception:  # noqa: BLE001  (snapshot never fails the turn)
         return []
+
+
+def _committed_store(commits: list) -> str | None:
+    if not commits:
+        return None
+    store = getattr(commits[0], "store", None)
+    return store if isinstance(store, str) and store else None
+
+
+def _comparison_snapshot(collector: Any, committed_store: str | None) -> dict | None:
+    """Collector comparison; ``None`` when absent, faulty, or non-dict."""
+    if collector is None:
+        return None
+    fn = getattr(collector, "comparison", None)
+    if not callable(fn):
+        return None
+    try:
+        result = fn(committed_store)
+    except Exception:  # noqa: BLE001  (comparison never fails the turn)
+        return None
+    return result if isinstance(result, dict) else None
 
 
 def _warm_sellers(tools: Any) -> None:
@@ -280,11 +302,15 @@ class StrandsTurnRunner:
         # status/clarification/blocked/unsettled rely on the TurnOutcome
         # dataclass defaults ("completed"/None/fresh lists) — explicit
         # kwargs equal to the defaults were equivalent mutants.
-        # ``tool_calls`` is the exception: it is a computed snapshot of
-        # the collector, passed explicitly even when it equals the
-        # ``[]`` default, so removing it loses recorded entries.
+        # ``tool_calls``/``comparison`` are exceptions: computed snapshots
+        # passed explicitly even when empty/None, so removing them loses
+        # recorded entries / the totals verification.
+        commits = _commits_from_agent_state(request.agent_state)
         return TurnOutcome(
             text=_result_text(result),
-            commits=_commits_from_agent_state(request.agent_state),
+            commits=commits,
             tool_calls=_tool_calls_snapshot(tool_trajectory),
+            comparison=_comparison_snapshot(
+                tool_trajectory, _committed_store(commits)
+            ),
         )

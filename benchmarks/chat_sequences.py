@@ -23,8 +23,15 @@ from typing import Any, Protocol
 # this file runs as a script from the repository root.
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "packages", "sim-data", "src"))
+sys.path.insert(0, os.path.join(REPO_ROOT, "packages", "shared-python", "src"))
 
 import sim_data
+from shared_python.oracle import MARA_BELOW_THRESHOLD_SHIPPING
+from sim_data.postal_code_distance import (
+    MARA_STORES_FREE_SHIPPING_THRESHOLD,
+    SHIPPING_BASE,
+    SHIPPING_COST_PER_KM,
+)
 
 __all__ = [
     "MAX_SEQUENCES",
@@ -47,7 +54,7 @@ __all__ = [
     "run_sequence",
 ]
 
-MAX_SEQUENCES = 10
+MAX_SEQUENCES = 11
 REQUIRED_ENV_NAMES = (
     "BUYER_API_BASE_URL",
     "E2E_TEST_USERNAME",
@@ -168,17 +175,148 @@ def _step(
     )
 
 
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _coupon_gate_ok(info: Any, store: Any, category: Any) -> bool:
+    if not isinstance(info, dict) or info.get("store") != store:
+        return False
+    if info.get("first_purchase_only"):
+        return False
+    coupon_category = info.get("category")
+    return coupon_category is None or coupon_category == category
+
+
+def _eligible_pct(info: Any, store: Any, category: Any, price: float) -> float | None:
+    if not _coupon_gate_ok(info, store, category):
+        return None
+    min_raw = info.get("min_total_brl")
+    if min_raw is None:
+        min_raw = info.get("min_total")
+    pct = _number(info.get("discount_pct"))
+    min_total = _number(min_raw)
+    if pct is None or min_total is None or price < min_total:
+        return None
+    return pct
+
+
+def _max_pct(store: Any, product: dict, price: float, coupons: Any) -> float:
+    if not isinstance(coupons, Mapping):
+        return 0.0
+    category = product.get("category")
+    best = 0.0
+    for info in coupons.values():
+        pct = _eligible_pct(info, store, category, price)
+        if pct is not None and pct > best:
+            best = pct
+    return best
+
+
+def _shipping_for(store: Any, price: float, distance: float) -> float | None:
+    if store == "mara_stores":
+        if price >= MARA_STORES_FREE_SHIPPING_THRESHOLD:
+            return 0.0
+        return MARA_BELOW_THRESHOLD_SHIPPING
+    base = _number(SHIPPING_BASE.get(store))
+    per_km = _number(SHIPPING_COST_PER_KM.get(store))
+    if base is None or per_km is None:
+        return None
+    return round(base + per_km * distance, 2)
+
+
+def _store_row(
+    store: Any, price: Any, product: dict, coupons: Any, distance: float
+) -> tuple[float, float] | None:
+    price_num = _number(price)
+    if price_num is None:
+        return None
+    shipping = _shipping_for(store, price_num, distance)
+    if shipping is None:
+        return None
+    pct = _max_pct(store, product, price_num, coupons)
+    subtotal = round(price_num * (1 - pct / 100), 2)
+    return pct, round(subtotal + shipping, 2)
+
+
+def _trap_rows(
+    product_id: str, product: Any, coupons: Any, distance: float
+) -> dict[Any, tuple[float, float]] | None:
+    if not isinstance(product, dict):
+        return None
+    prices = product.get("prices_by_store")
+    if not isinstance(prices, dict) or len(prices) < 2:
+        return None
+    rows: dict[Any, tuple[float, float]] = {}
+    for store, price in prices.items():
+        row = _store_row(store, price, product, coupons, distance)
+        if row is not None:
+            rows[store] = row
+    if len(rows) < 2:
+        return None
+    return rows
+
+
+def _stores_with(
+    rows: dict[Any, tuple[float, float]], index: int, value: float
+) -> list[Any]:
+    stores: list[Any] = []
+    for store, row in rows.items():
+        if row[index] == value:
+            stores.append(store)
+    return stores
+
+
+def _unique_extremes(
+    rows: dict[Any, tuple[float, float]],
+) -> tuple[Any, Any] | None:
+    max_pct = max(row[0] for row in rows.values())
+    min_total = min(row[1] for row in rows.values())
+    max_stores = _stores_with(rows, 0, max_pct)
+    min_stores = _stores_with(rows, 1, min_total)
+    if max_pct <= 0 or len(max_stores) != 1 or len(min_stores) != 1:
+        return None
+    if max_stores[0] == min_stores[0]:
+        return None
+    return min_stores[0], max_stores[0]
+
+
+def _trap_for_product(pid: str, product: Any, coupons: Any, distance: float):
+    rows = _trap_rows(pid, product, coupons, distance)
+    if rows is None:
+        return None
+    extremes = _unique_extremes(rows)
+    if extremes is None:
+        return None
+    min_store, max_store = extremes
+    return pid, min_store, max_store
+
+
+def _ranking_trap_case(catalog: Any, coupons: Any):
+    """First sorted product where min-total differs from max-discount."""
+    if not isinstance(catalog, Mapping):
+        return None
+    distance = sim_data.postal_distance_km("01310-000")
+    for pid in sorted(catalog):
+        case = _trap_for_product(pid, catalog.get(pid), coupons, distance)
+        if case is not None:
+            return case
+    return None
+
+
 def build_sequences(
     catalog: Mapping[str, Any], coupons: Mapping[str, Any]
 ) -> tuple[Sequence, ...]:
-    """Build the ten Plan 77 sequences, deriving prices and coupons."""
+    """Build the Plan 77 sequences, deriving prices and coupons."""
     prices = catalog["fone-xyz"]["prices_by_store"]
     china_pattern = _price_pattern(prices["china_store"])
     libre_pattern = _price_pattern(prices["libre_store"])
     best_pattern = _price_pattern(min(prices.values()))
     coupon_patterns = _coupon_codes_for_stores(coupons, prices)
     primeira_pattern = re.escape("PRIMEIRA30")
-    return (
+    sequences = (
         Sequence(
             id="price-lookup-fone-xyz-china-store",
             steps=(
@@ -302,6 +440,32 @@ def build_sequences(
             ),
         ),
     )
+    trap = _ranking_trap_case(catalog, coupons)
+    if trap is None:
+        return sequences
+    pid, min_store, _max_store = trap
+    return sequences + (
+        Sequence(
+            id="ranking-totals-winner",
+            steps=(
+                _step(
+                    f"quero comprar o {pid} para o CEP 01310-000. "
+                    "compare todas as lojas pelo total e compre na loja "
+                    "de menor total.",
+                    contains=(re.escape(min_store),),
+                    commits="present",
+                    commit_product_id=pid,
+                    commit_store=min_store,
+                    trajectory=(
+                        "aggregator_coupons",
+                        "store_applicable_coupons",
+                        "shipping_quotes",
+                        "commit_order",
+                    ),
+                ),
+            ),
+        ),
+    )
 
 
 SEQUENCES = build_sequences(sim_data.CATALOG, sim_data.COUPON_DB)
@@ -403,58 +567,55 @@ class HttpChatTransport:
         self.token = token
         self.client = client if client is not None else _default_http_client()
 
-    def post_chat(self, session_id: str | None, message: str) -> dict:
-        """Post one turn; raise ChatTransportError on any failure."""
+    def _request_json(
+        self,
+        method: str,
+        url: str,
+        expected_status: int,
+        payload: dict | None = None,
+    ) -> dict:
         try:
-            response = self.client.post(
-                f"{self.base_url}/chat",
-                json=_chat_payload(session_id, message),
-                headers={"Authorization": f"Bearer {self.token}"},
-                timeout=CHAT_TIMEOUT_SECONDS,
-            )
+            kwargs: dict[str, Any] = {
+                "headers": {"Authorization": f"Bearer {self.token}"},
+                "timeout": CHAT_TIMEOUT_SECONDS,
+            }
+            if payload is not None:
+                kwargs["json"] = payload
+            response = getattr(self.client, method)(url, **kwargs)
         except Exception as exc:
             raise ChatTransportError(type(exc).__name__) from exc
-        if response.status_code != 200:
+        if response.status_code != expected_status:
             raise ChatTransportError(
                 f"HTTP {response.status_code}", status=response.status_code
             )
         return response.json()
 
+    def post_chat(self, session_id: str | None, message: str) -> dict:
+        """Post one turn; raise ChatTransportError on any failure."""
+        return self._request_json(
+            "post",
+            f"{self.base_url}/chat",
+            200,
+            _chat_payload(session_id, message),
+        )
+
     def post_chat_task(self, session_id: str | None, message: str) -> dict:
         """Create one async task (202); missing task_id is a transport error."""
-        try:
-            response = self.client.post(
-                f"{self.base_url}/chat/tasks",
-                json=_chat_payload(session_id, message),
-                headers={"Authorization": f"Bearer {self.token}"},
-                timeout=CHAT_TIMEOUT_SECONDS,
-            )
-        except Exception as exc:
-            raise ChatTransportError(type(exc).__name__) from exc
-        if response.status_code != 202:
-            raise ChatTransportError(
-                f"HTTP {response.status_code}", status=response.status_code
-            )
-        body = response.json()
+        body = self._request_json(
+            "post",
+            f"{self.base_url}/chat/tasks",
+            202,
+            _chat_payload(session_id, message),
+        )
         if not isinstance(body, dict) or not body.get("task_id"):
             raise ChatTransportError("missing task_id")
         return body
 
     def poll_chat_task(self, task_id: str) -> dict:
         """Poll one async task once; return the parsed poll body."""
-        try:
-            response = self.client.get(
-                f"{self.base_url}/chat/tasks/{task_id}",
-                headers={"Authorization": f"Bearer {self.token}"},
-                timeout=CHAT_TIMEOUT_SECONDS,
-            )
-        except Exception as exc:
-            raise ChatTransportError(type(exc).__name__) from exc
-        if response.status_code != 200:
-            raise ChatTransportError(
-                f"HTTP {response.status_code}", status=response.status_code
-            )
-        return response.json()
+        return self._request_json(
+            "get", f"{self.base_url}/chat/tasks/{task_id}", 200
+        )
 
 
 def _error_label(exc: Exception) -> str:
@@ -620,7 +781,7 @@ def banner_text(sequences: Any) -> str:
     turns = sum(len(sequence.steps) for sequence in sequences)
     return (
         f"chat-sequences: {len(sequences)} sequences, {turns} turns "
-        "(cost guard: <=10 sequences)"
+        "(cost guard: <=11 sequences)"
     )
 
 
@@ -681,7 +842,7 @@ def _exceeds_cost_guard(sequences: Any) -> bool:
         return False
     print(
         f"chat-sequences: {len(sequences)} sequences exceeds cost guard "
-        "(<=10 sequences)"
+        "(<=11 sequences)"
     )
     return True
 
