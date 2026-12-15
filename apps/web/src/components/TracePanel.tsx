@@ -157,26 +157,30 @@ function TraceExpansion({
   const response = turn?.response ?? null;
   return (
     <div className="trace-expansion">
-      {turn === null ? (
-        <p>Mensagem não carregada nesta conversa.</p>
-      ) : (
-        <>
-          <p className="trace-user-label">
-            <span className="bubble-author">Você</span>{" "}
-            <span>{turn.userMessage}</span>
-          </p>
-          {response !== null ? (
-            <TurnOutcomeView response={response} />
-          ) : null}
-        </>
-      )}
-      {response !== null ? null : (
-        <>
-          <CommitList commits={trace.commits} />
-          <BlockedList entries={trace.blocked} />
-        </>
-      )}
-      <ToolCallDetails trace={trace} />
+      {/* Independent horizontal scroll (ACC-119): wide content scrolls
+          inside the expansion, never widening pane/grid/page. */}
+      <div className="trace-expansion-scroll">
+        {turn === null ? (
+          <p>Mensagem não carregada nesta conversa.</p>
+        ) : (
+          <>
+            <p className="trace-user-label">
+              <span className="bubble-author">Você</span>{" "}
+              <span>{turn.userMessage}</span>
+            </p>
+            {response !== null ? (
+              <TurnOutcomeView response={response} />
+            ) : null}
+          </>
+        )}
+        {response !== null ? null : (
+          <>
+            <CommitList commits={trace.commits} />
+            <BlockedList entries={trace.blocked} />
+          </>
+        )}
+        <ToolCallDetails trace={trace} />
+      </div>
     </div>
   );
 }

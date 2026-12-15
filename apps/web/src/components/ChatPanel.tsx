@@ -486,7 +486,6 @@ export default function ChatPanel(props: ChatPanelProps) {
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={handleKeyDown}
-                disabled={sending}
               />
               <InputGroupAddon align="block-end" className="justify-end">
                 <InputGroupButton

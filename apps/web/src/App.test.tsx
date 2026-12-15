@@ -1624,6 +1624,19 @@ describe("App traces split toggle + auto-refresh (Plan 80 FE-2, ACC-120)", () =>
     expect(loadOwnTracesMock).toHaveBeenCalledWith(TOKEN);
   });
 
+  it("shows the visible Mostrar traces caption inside the Traces toggle", async () => {
+    await enterDevToken(TOKEN);
+    const toggle = tracesToggle();
+    // Accessible name/title stay "Traces" (aria-label owns the name);
+    // the caption is visible stacked text, never sr-only, icon intact.
+    expect(toggle.getAttribute("aria-label")).toBe("Traces");
+    expect(toggle.getAttribute("title")).toBe("Traces");
+    const label = toggle.querySelector(".traces-toggle-label");
+    expect(label?.textContent).toBe("Mostrar traces");
+    expect(label?.classList.contains("sr-only")).toBe(false);
+    expect(toggle.querySelector("svg")).not.toBeNull();
+  });
+
   it("fires no traces fetch for a terminal turn while closed", async () => {
     loadOwnTracesMock.mockResolvedValue(tracesResponse("task-trace-1"));
     await enterDevToken(TOKEN);

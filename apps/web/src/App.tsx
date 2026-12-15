@@ -730,6 +730,7 @@ export default function App() {
             onClick={handleToggleTraces}
           >
             <ActivityIcon />
+            <span className="traces-toggle-label">Mostrar traces</span>
           </button>
           <AccountSheet
             token={idToken ?? ""}
