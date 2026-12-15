@@ -42,6 +42,7 @@ from buyer_api.main import (
     ChatRequest,
     InviteRequest,
     SettingsRequest,
+    _catalog_ordered_disabled,
     _chat_response,
     _commit_payload,
     _invite_response,
@@ -54,6 +55,7 @@ from buyer_api.main import (
     _run_invite,
     _settings_payload,
     _settings_snapshot,
+    _unknown_disabled_labels,
     _unsettled_parts,
 )
 from buyer_api.main import (
@@ -2752,6 +2754,7 @@ def chatmirror_seed_full(client, headers=CHAT_MIRROR_AUTH_A):
             "shipping_method": "standard",
             "customer_profile": {"first_purchase": ["libre_store"]},
             "per_turn_spending_usdc": 0.05,
+            "disabled_tools": [],
         },
     )
 
@@ -2930,11 +2933,21 @@ def test_chatmirror_settings_snapshot_defaults_and_copy_isolation():
     assert unset.shipping_method is None
     assert unset.customer_profile == {}
     assert unset.per_turn_spending_usdc == 0.05
+    stored_disabled = [
+        "shipping_quotes",
+        "commit_order",
+        "shipping_quotes",
+        "bogus_tool",
+        7,
+        ["commit_order"],
+        "aggregator_coupons",
+    ]
     stored = AccountSettings(
         postal_code="01310-000",
         shipping_method="standard",
         customer_profile={"first_purchase": ["libre_store"]},
         per_turn_spending_usdc=5,
+        disabled_tools=stored_disabled,
     )
     store.save("user-a", stored)
     snapshot = _settings_snapshot(store, "user-a")
@@ -2943,14 +2956,18 @@ def test_chatmirror_settings_snapshot_defaults_and_copy_isolation():
         shipping_method="standard",
         customer_profile={"first_purchase": ["libre_store"]},
         per_turn_spending_usdc=5.0,
+        disabled_tools=["commit_order", "aggregator_coupons", "shipping_quotes"],
     )
     assert isinstance(snapshot.per_turn_spending_usdc, float)
     assert snapshot is not stored
     assert snapshot.customer_profile is not stored.customer_profile
+    assert snapshot.disabled_tools is not stored.disabled_tools
     snapshot.customer_profile["injected"] = True
     snapshot.postal_code = "99999-000"
+    snapshot.disabled_tools.append("get_checkout_context")
     assert stored.customer_profile == {"first_purchase": ["libre_store"]}
     assert stored.postal_code == "01310-000"
+    assert stored.disabled_tools == stored_disabled
 
 
 def test_chatmirror_present_or_present_falsy_vs_absent():
@@ -2969,6 +2986,7 @@ def test_chatmirror_merged_settings_first_save_defaults_and_present_fields():
         shipping_method="express",
         customer_profile={"tier": "gold"},
         per_turn_spending_usdc=0.05,
+        disabled_tools=["shipping_quotes", "commit_order", "shipping_quotes", "bogus_tool"],
     )
     merged = _merged_settings(None, payload)
     assert merged == AccountSettings(
@@ -2976,6 +2994,7 @@ def test_chatmirror_merged_settings_first_save_defaults_and_present_fields():
         shipping_method="express",
         customer_profile={"tier": "gold"},
         per_turn_spending_usdc=0.05,
+        disabled_tools=["commit_order", "shipping_quotes"],
     )
     only_spending = _merged_settings(
         None, SettingsRequest(per_turn_spending_usdc=0.03)
@@ -2994,6 +3013,7 @@ def test_chatmirror_merged_settings_absent_keeps_and_falsy_present_replaces():
         shipping_method="standard",
         customer_profile={"first_purchase": ["libre_store"]},
         per_turn_spending_usdc=0.05,
+        disabled_tools=["commit_order", "shipping_quotes"],
     )
     kept = _merged_settings(stored, SettingsRequest())
     assert kept == stored
@@ -3035,6 +3055,7 @@ def test_chatmirror_settings_payload_exact_shape_and_profile_copy():
         shipping_method="standard",
         customer_profile={"first_purchase": ["libre_store"]},
         per_turn_spending_usdc=5,
+        disabled_tools=["shipping_quotes", "commit_order", "commit_order", "bogus_tool"],
     )
     payload = _settings_payload(settings)
     assert payload == {
@@ -3042,23 +3063,68 @@ def test_chatmirror_settings_payload_exact_shape_and_profile_copy():
         "shipping_method": "standard",
         "customer_profile": {"first_purchase": ["libre_store"]},
         "per_turn_spending_usdc": 5.0,
+        "disabled_tools": ["commit_order", "shipping_quotes"],
     }
     assert set(payload) == {
         "postal_code",
         "shipping_method",
         "customer_profile",
         "per_turn_spending_usdc",
+        "disabled_tools",
     }
     assert isinstance(payload["per_turn_spending_usdc"], float)
     payload["customer_profile"]["injected"] = True
+    payload["disabled_tools"].append("aggregator_coupons")
     assert settings.customer_profile == {"first_purchase": ["libre_store"]}
+    assert settings.disabled_tools == [
+        "shipping_quotes",
+        "commit_order",
+        "commit_order",
+        "bogus_tool",
+    ]
     empty = _settings_payload(AccountSettings())
     assert empty == {
         "postal_code": None,
         "shipping_method": None,
         "customer_profile": {},
         "per_turn_spending_usdc": 0.05,
+        "disabled_tools": [],
     }
+
+
+@pytest.mark.parametrize(
+    "values,expected",
+    [
+        (None, []),
+        ([], []),
+        (["commit_order"], ["commit_order"]),
+        (
+            ["shipping_quotes", "commit_order", "shipping_quotes", "bogus_tool", 7, ["x"]],
+            ["commit_order", "shipping_quotes"],
+        ),
+        (
+            ["shipping_quotes", "store_applicable_coupons", "aggregator_coupons"],
+            ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"],
+        ),
+    ],
+)
+def test_chatmirror_catalog_ordered_disabled_exact(values, expected):
+    assert _catalog_ordered_disabled(values) == expected
+
+
+@pytest.mark.parametrize(
+    "values,expected",
+    [
+        (None, []),
+        ([], []),
+        (["commit_order", "shipping_quotes"], []),
+        (["bogus_tool"], ["bogus_tool"]),
+        (["commit_order", "bogus_tool", 7], ["bogus_tool", "7"]),
+        ([7, None, ["x"]], ["7", "None", "['x']"]),
+    ],
+)
+def test_chatmirror_unknown_disabled_labels_exact(values, expected):
+    assert _unknown_disabled_labels(values) == expected
 
 
 def test_chatmirror_request_model_defaults_and_profile_independence():
@@ -3245,6 +3311,7 @@ def test_chatmirror_authed_turn_exact_response_request_and_history():
         "shipping_method": None,
         "customer_profile": {},
         "per_turn_spending_usdc": 0.05,
+        "disabled_tools": [],
     }
     response = stack.client.post(
         "/chat", json={"message": "buy a phone"}, headers=CHAT_MIRROR_AUTH_A
@@ -3498,6 +3565,7 @@ def test_chatmirror_settings_put_auth_and_per_account_isolation():
             "shipping_method": "express",
             "customer_profile": {"tier": "b"},
             "per_turn_spending_usdc": 0.07,
+            "disabled_tools": [],
         },
     )
     before_a = copy.deepcopy(stack.settings_store.get("user-a"))
@@ -3525,6 +3593,7 @@ def test_chatmirror_settings_put_auth_and_per_account_isolation():
         "shipping_method": "standard",
         "customer_profile": {"first_purchase": ["libre_store"]},
         "per_turn_spending_usdc": 0.09,
+        "disabled_tools": [],
     }
     assert stack.settings_store.get("user-b") == before_b
     echoed_b = chatmirror_put(stack.client, CHAT_MIRROR_AUTH_B, {})
@@ -3533,6 +3602,7 @@ def test_chatmirror_settings_put_auth_and_per_account_isolation():
         "shipping_method": "express",
         "customer_profile": {"tier": "b"},
         "per_turn_spending_usdc": 0.07,
+        "disabled_tools": [],
     }
 
 
@@ -3547,6 +3617,7 @@ def test_chatmirror_settings_partial_merge_null_and_falsy_present_via_http():
         "shipping_method": "standard",
         "customer_profile": {"first_purchase": ["libre_store"]},
         "per_turn_spending_usdc": 0.05,
+        "disabled_tools": [],
     }
     cleared_shipping = chatmirror_put(
         stack.client, CHAT_MIRROR_AUTH_A, {"shipping_method": None}
@@ -3689,6 +3760,7 @@ def test_chatmirror_settings_persist_across_sessions_per_account():
             "shipping_method": "express",
             "customer_profile": {"tier": "b"},
             "per_turn_spending_usdc": 0.07,
+            "disabled_tools": [],
         },
     )
     response_a = stack.client.post(
@@ -3905,6 +3977,7 @@ def test_chatmirror_create_app_authorizer_wiring_empty_pool_strings():
         "/sessions",
         "/sessions/{session_id}",
         "/traces",
+        "/tools",
     }
     for path in (
         "/chat",
@@ -3916,6 +3989,7 @@ def test_chatmirror_create_app_authorizer_wiring_empty_pool_strings():
         "/sessions",
         "/sessions/{session_id}",
         "/traces",
+        "/tools",
     ):
         authorizer = authorizers[path]
         assert authorizer.user_pool_id == ""
@@ -4075,6 +4149,32 @@ def test_strandsmirror_default_construction_wiring_exact_and_defaults():
     assert defaults._tools_factory is None
     assert defaults._agent_factory is _strandsmirror_build_agent
     assert outcome.status == "completed"
+
+
+def test_strandsmirror_disabled_tools_kwarg_from_snapshot_exact_and_copied():
+    agent = StrandsMirrorAgent()
+    factory = StrandsMirrorFactory(agent)
+    runner = StrandsTurnRunner(agent_factory=factory)
+    request = _strandsmirror_request(
+        settings_snapshot=AccountSettings(
+            disabled_tools=["commit_order", "shipping_quotes"]
+        )
+    )
+    runner.run(request)
+    kwargs = factory.calls[0]
+    assert kwargs["disabled_tools"] == ["commit_order", "shipping_quotes"]
+    assert set(kwargs) == {
+        "ledger",
+        "profile",
+        "state",
+        "paid_tools",
+        "disabled_tools",
+    }
+    kwargs["disabled_tools"].append("aggregator_coupons")
+    assert request.settings_snapshot.disabled_tools == [
+        "commit_order",
+        "shipping_quotes",
+    ]
 
 
 def test_strandsmirror_custom_profile_and_model_pass_through():
@@ -7255,6 +7355,7 @@ _SETTINGSLOAD_DEFAULTS = {
     "shipping_method": None,
     "customer_profile": {},
     "per_turn_spending_usdc": 0.05,
+    "disabled_tools": [],
 }
 _SETTINGSLOAD_STORED = AccountSettings(
     postal_code="01310-000",
@@ -7267,6 +7368,7 @@ _SETTINGSLOAD_STORED_PAYLOAD = {
     "shipping_method": "express",
     "customer_profile": {"first_purchase": ["libre_store", "mara_stores"]},
     "per_turn_spending_usdc": 0.03,
+    "disabled_tools": [],
 }
 
 
@@ -7385,6 +7487,7 @@ def test_settingsload_zero_cap_round_trips_as_zero():
     assert response.json() == {
         **_SETTINGSLOAD_DEFAULTS,
         "per_turn_spending_usdc": 0.0,
+        "disabled_tools": [],
     }
 
 
@@ -7406,6 +7509,7 @@ def test_settingsload_put_then_get_partial_merge_consistency():
         "shipping_method": None,
         "customer_profile": {},
         "per_turn_spending_usdc": 0.03,
+        "disabled_tools": [],
     }
 
 
@@ -7461,6 +7565,7 @@ def test_settingsload_dynamo_store_partial_item_and_overwrite():
 from buyer_api.main import _resolve_settings_store as _settingsload_resolve
 from buyer_api.main import _user_settings_table as _settingsload_table_fn
 from buyer_api.stores import _cap_from_item as _settingsload_cap
+from buyer_api.stores import _disabled_tools_from_item as _settingsload_disabled
 from buyer_api.stores import _profile_from_item as _settingsload_profile
 from buyer_api.stores import _settings_from_item as _settingsload_from_item
 
@@ -7476,6 +7581,7 @@ _SETTINGSLOAD_FULL_ITEM = {
         "nested": {"ratio": Decimal("0.25"), "flag": False},
     },
     "per_turn_spending_usdc": Decimal("0.07"),
+    "disabled_tools": [],
 }
 _SETTINGSLOAD_FULL_SETTINGS = AccountSettings(
     postal_code="01310-000",
@@ -7629,6 +7735,7 @@ def test_settingsload_resolver_unknown_backend_pinned_value_error():
                 "shipping_method": None,
                 "customer_profile": None,
                 "per_turn_spending_usdc": Decimal("0.0"),
+                "disabled_tools": [],
             },
             AccountSettings(per_turn_spending_usdc=0.0),
         ),
@@ -7641,6 +7748,10 @@ def test_settingsload_resolver_unknown_backend_pinned_value_error():
                 postal_code="20040-020",
                 customer_profile={"first_purchase": ["china_store"]},
             ),
+        ),
+        (
+            {"disabled_tools": ["commit_order", 7, None, "shipping_quotes"]},
+            AccountSettings(disabled_tools=["commit_order", "shipping_quotes"]),
         ),
     ],
 )
@@ -7693,6 +7804,22 @@ def test_settingsload_cap_from_item_values(item, expected):
 
 
 @pytest.mark.parametrize(
+    "item,expected",
+    [
+        ({}, []),
+        ({"disabled_tools": None}, []),
+        ({"disabled_tools": "commit_order"}, []),
+        (
+            {"disabled_tools": ["commit_order", 7, None, "shipping_quotes"]},
+            ["commit_order", "shipping_quotes"],
+        ),
+    ],
+)
+def test_settingsload_disabled_tools_from_item_exact(item, expected):
+    assert _settingsload_disabled(item) == expected
+
+
+@pytest.mark.parametrize(
     "response", [None, [], "raw", 7, {"Item": None}, {"Other": 1}]
 )
 def test_settingsload_dynamo_get_non_item_responses_return_none(response):
@@ -7728,6 +7855,7 @@ def test_settingsload_dynamo_save_exact_item_shape():
             "tags": ["libre_store"],
         },
         per_turn_spending_usdc=0.07,
+        disabled_tools=["commit_order"],
     )
     store = _SettingsLoadDynamoStore(table)
     assert store.save("user-a", settings) is settings
@@ -7745,6 +7873,7 @@ def test_settingsload_dynamo_save_exact_item_shape():
                     "tags": ["libre_store"],
                 },
                 "per_turn_spending_usdc": Decimal("0.07"),
+                "disabled_tools": ["commit_order"],
             }
         }
     ]
@@ -7765,6 +7894,7 @@ def test_settingsload_dynamo_save_null_fields_present_with_default_cap():
                 "shipping_method": None,
                 "customer_profile": {},
                 "per_turn_spending_usdc": Decimal("0.05"),
+                "disabled_tools": [],
             }
         }
     ]
@@ -7829,6 +7959,7 @@ def test_settingsload_create_app_settings_table_beats_injected_ledger(monkeypatc
             "postal_code": "01310-000",
             "shipping_method": "express",
             "per_turn_spending_usdc": 0.04,
+            "disabled_tools": [],
         },
         headers=_SETTINGSLOAD_AUTH_A,
     )
@@ -7844,6 +7975,7 @@ def test_settingsload_create_app_settings_table_beats_injected_ledger(monkeypatc
         "shipping_method": "express",
         "customer_profile": {},
         "per_turn_spending_usdc": 0.04,
+        "disabled_tools": [],
     }
 
 

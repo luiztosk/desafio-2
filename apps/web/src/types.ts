@@ -98,6 +98,7 @@ export interface SettingsPayload {
   shipping_method: ShippingMethod | null;
   customer_profile: Record<string, unknown>;
   per_turn_spending_usdc: number;
+  disabled_tools: string[];
 }
 
 /**
@@ -110,6 +111,15 @@ export interface SettingsPatch {
   shipping_method?: ShippingMethod | null;
   customer_profile?: Record<string, unknown>;
   per_turn_spending_usdc?: number;
+  disabled_tools?: string[];
+}
+
+/** One GET /tools entry (Plan 80 §B.7.4): catalog order, verbatim id. */
+export interface ToolInfo {
+  id: string;
+  kind: "free" | "paid";
+  price_usdc: number | null;
+  enabled: boolean;
 }
 
 /** POST /admin/invites request body (Plan 55 §D5.1). */

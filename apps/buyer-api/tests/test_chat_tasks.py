@@ -382,6 +382,7 @@ def test_post_chat_tasks_happy_202_record_order_and_poll_queued():
         "shipping_method": "standard",
         "customer_profile": {"first_purchase": ["libre_store"]},
         "per_turn_spending_usdc": 0.05,
+        "disabled_tools": [],
     }
     assert type(record["settings_snapshot"]["per_turn_spending_usdc"]) is float
     assert record["invocation_state"] == {

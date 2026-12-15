@@ -44,6 +44,7 @@ DEFAULTS = {
     "shipping_method": None,
     "customer_profile": {},
     "per_turn_spending_usdc": 0.05,
+    "disabled_tools": [],
 }
 
 
@@ -143,6 +144,7 @@ STORED_PAYLOAD = {
     "shipping_method": "express",
     "customer_profile": {"first_purchase": ["libre_store", "mara_stores"]},
     "per_turn_spending_usdc": 0.03,
+    "disabled_tools": [],
 }
 
 
@@ -243,6 +245,7 @@ def test_get_after_put_partial_merge_preserves_unseen_fields():
         "shipping_method": None,
         "customer_profile": {},
         "per_turn_spending_usdc": 0.03,
+        "disabled_tools": [],
     }
 
 
@@ -782,6 +785,7 @@ def test_dynamo_save_exact_item_shape():
                     "tags": ["libre_store"],
                 },
                 "per_turn_spending_usdc": Decimal("0.07"),
+                "disabled_tools": [],
             }
         }
     ]
@@ -802,6 +806,7 @@ def test_dynamo_save_null_fields_present_with_default_cap():
                 "shipping_method": None,
                 "customer_profile": {},
                 "per_turn_spending_usdc": Decimal("0.05"),
+                "disabled_tools": [],
             }
         }
     ]
@@ -884,6 +889,7 @@ def test_create_app_settings_table_beats_injected_ledger(monkeypatch):
         "shipping_method": "express",
         "customer_profile": {},
         "per_turn_spending_usdc": 0.04,
+        "disabled_tools": [],
     }
 
 

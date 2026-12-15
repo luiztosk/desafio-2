@@ -18,24 +18,42 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPanel, { useSettingsState } from "./SettingsPanel";
-import type { SettingsPayload } from "../types";
+import type { SettingsPayload, ToolInfo } from "../types";
 
 vi.mock("../apiClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../apiClient")>();
-  return { ...actual, saveSettings: vi.fn(), loadSettings: vi.fn() };
+  return {
+    ...actual,
+    saveSettings: vi.fn(),
+    loadSettings: vi.fn(),
+    loadTools: vi.fn(),
+  };
 });
 
-import { ApiError, loadSettings, saveSettings } from "../apiClient";
+import { ApiError, loadSettings, loadTools, saveSettings } from "../apiClient";
 
 const saveSettingsMock = vi.mocked(saveSettings);
 const loadSettingsMock = vi.mocked(loadSettings);
+const loadToolsMock = vi.mocked(loadTools);
 
 const ECHO: SettingsPayload = {
   postal_code: "01310100",
   shipping_method: "standard",
   customer_profile: { first_purchase: [] },
   per_turn_spending_usdc: 0.25,
+  disabled_tools: [],
 };
+
+// Seven-tool catalog (Plan 80 §B.7.1) consistent with fixture echoes.
+const TOOL_CATALOG: ToolInfo[] = [
+  { id: "get_checkout_context", kind: "free", price_usdc: null, enabled: true },
+  { id: "commit_order", kind: "free", price_usdc: null, enabled: true },
+  { id: "clear_product_lock", kind: "free", price_usdc: null, enabled: true },
+  { id: "product_catalog", kind: "free", price_usdc: null, enabled: true },
+  { id: "aggregator_coupons", kind: "paid", price_usdc: 0.01, enabled: true },
+  { id: "store_applicable_coupons", kind: "paid", price_usdc: 0.03, enabled: true },
+  { id: "shipping_quotes", kind: "paid", price_usdc: 0.02, enabled: true },
+];
 
 const HELPER_TEXT =
   "Teto de gasto por tarefa: cada mensagem sua inicia uma tarefa — o ciclo do agente até a resposta — e este valor limita o gasto de toda a tarefa. Alterações valem a partir da próxima mensagem.";
@@ -48,6 +66,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   saveSettingsMock.mockResolvedValue(ECHO);
   loadSettingsMock.mockResolvedValue(ECHO);
+  loadToolsMock.mockResolvedValue(TOOL_CATALOG);
 });
 
 // Plan 78 P2-3: the hook owns the state above the Sheet; this harness
@@ -138,6 +157,7 @@ const STORED: SettingsPayload = {
   shipping_method: "express",
   customer_profile: { first_purchase: ["libre_store", "mara_stores"] },
   per_turn_spending_usdc: 0.03,
+  disabled_tools: [],
 };
 
 const LOAD_FAILURE_COPY =
@@ -506,5 +526,97 @@ describe("SettingsPanel lifted-state wiring (Plan 78 P2-3)", () => {
     expect(
       screen.queryByText("Nenhuma alteração para salvar."),
     ).toBeNull();
+  });
+});
+
+// --- Tool toggles (Plan 80 §B.7.7): Ferramentas panel, optimistic flip,
+// immediate single-key save, echo adoption, rollback on error. ---
+
+function toolSwitch(id: string): HTMLInputElement {
+  return screen.getByRole("switch", {
+    name: `Ferramenta ${id}`,
+  }) as HTMLInputElement;
+}
+
+describe("SettingsPanel tool toggles (Plan 80 §B.7.7)", () => {
+  it("renders Ferramentas with Gratuitas/Pagas, all ids, paid prices only", async () => {
+    renderSettings();
+    await awaitLoaded();
+    expect(screen.getByText("Ferramentas")).toBeTruthy();
+    expect(screen.getByText("Gratuitas")).toBeTruthy();
+    expect(screen.getByText("Pagas")).toBeTruthy();
+    for (const tool of TOOL_CATALOG) {
+      expect(document.body.textContent).toContain(tool.id);
+      expect(toolSwitch(tool.id).checked).toBe(true);
+    }
+    expect(document.body.textContent).toContain("US$ 0,01 por uso");
+    expect(document.body.textContent).toContain("US$ 0,03 por uso");
+    expect(document.body.textContent).toContain("US$ 0,02 por uso");
+    const freeRow = toolSwitch("commit_order").closest("div");
+    expect(freeRow?.textContent).not.toContain("US$");
+    const paidRow = toolSwitch("shipping_quotes").closest("div");
+    expect(paidRow?.textContent).toContain("shipping_quotes");
+    expect(paidRow?.textContent).toContain("US$ 0,02 por uso");
+  });
+
+  it("toggle off saves only disabled_tools and unchecks after success echo", async () => {
+    saveSettingsMock.mockResolvedValue({
+      ...ECHO,
+      disabled_tools: ["commit_order"],
+    });
+    renderSettings();
+    await awaitLoaded();
+    fireEvent.click(toolSwitch("commit_order"));
+    await waitFor(() => {
+      expect(toolSwitch("commit_order").checked).toBe(false);
+    });
+    expect(saveSettingsMock).toHaveBeenCalledTimes(1);
+    expect(saveSettingsMock).toHaveBeenCalledWith("test-token", {
+      disabled_tools: ["commit_order"],
+    });
+    expect(screen.queryByText("Configurações salvas")).toBeNull();
+  });
+
+  it("toggle error rolls back the switch, routes onError, never claims saved", async () => {
+    saveSettingsMock.mockRejectedValue(new ApiError(500));
+    const { onError } = renderSettings();
+    await awaitLoaded();
+    fireEvent.click(toolSwitch("aggregator_coupons"));
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+    expect(toolSwitch("aggregator_coupons").checked).toBe(true);
+    expect(saveSettingsMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Configurações salvas")).toBeNull();
+  });
+
+  it("initial disabled state from settings echo renders unchecked", async () => {
+    loadSettingsMock.mockResolvedValue({
+      ...STORED,
+      disabled_tools: ["shipping_quotes"],
+    });
+    loadToolsMock.mockResolvedValue(
+      TOOL_CATALOG.map((tool) =>
+        tool.id === "shipping_quotes" ? { ...tool, enabled: false } : tool,
+      ),
+    );
+    renderSettings();
+    await awaitLoaded();
+    expect(toolSwitch("shipping_quotes").checked).toBe(false);
+    expect(toolSwitch("commit_order").checked).toBe(true);
+  });
+
+  it("absent echo disabled_tools keeps the optimistic list", async () => {
+    const { disabled_tools: _omit, ...echoWithoutTools } = ECHO;
+    saveSettingsMock.mockResolvedValue(echoWithoutTools as SettingsPayload);
+    renderSettings();
+    await awaitLoaded();
+    fireEvent.click(toolSwitch("commit_order"));
+    await waitFor(() => {
+      expect(toolSwitch("commit_order").checked).toBe(false);
+    });
+    expect(saveSettingsMock).toHaveBeenCalledWith("test-token", {
+      disabled_tools: ["commit_order"],
+    });
   });
 });

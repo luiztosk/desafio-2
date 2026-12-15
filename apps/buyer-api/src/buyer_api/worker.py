@@ -31,7 +31,7 @@ import os
 import time
 from datetime import UTC, datetime, timedelta
 
-from .stores import AccountSettings, SessionVersionConflict
+from .stores import AccountSettings, SessionVersionConflict, _disabled_tools_from_item
 from .traces import log_trace_record_failure
 
 logger = logging.getLogger("buyer_api.worker")
@@ -173,6 +173,7 @@ def _settings_from_record(record: dict, cap_usdc: float) -> AccountSettings:
         shipping_method=snapshot.get("shipping_method"),
         customer_profile=copy.deepcopy(profile) if isinstance(profile, dict) else {},
         per_turn_spending_usdc=spend,
+        disabled_tools=_disabled_tools_from_item(snapshot),
     )
 
 

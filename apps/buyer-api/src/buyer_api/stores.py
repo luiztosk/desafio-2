@@ -33,6 +33,8 @@ class AccountSettings:
     # D7 (human gate): a JSON-number float, deviating from the §6
     # Decimal-string recommendation. The ledger consumes it as float.
     per_turn_spending_usdc: float = 0.05
+    # Tool ids the user disabled (Plan 80 §B.7.2); [] = all enabled.
+    disabled_tools: list[str] = field(default_factory=list)
 
 
 class SettingsStore(Protocol):
@@ -76,6 +78,14 @@ def _cap_from_item(item: dict) -> float:
     return float(item["per_turn_spending_usdc"])
 
 
+def _disabled_tools_from_item(item: dict) -> list[str]:
+    """Stored ``disabled_tools`` string list ([] when absent/non-list)."""
+    raw = item.get("disabled_tools")
+    if not isinstance(raw, list):
+        return []
+    return [entry for entry in raw if isinstance(entry, str)]
+
+
 def _settings_from_item(item: dict) -> AccountSettings:
     """Settings for one stored item; defaults fill absent fields.
 
@@ -88,6 +98,7 @@ def _settings_from_item(item: dict) -> AccountSettings:
         shipping_method=item.get("shipping_method"),
         customer_profile=_profile_from_item(item),
         per_turn_spending_usdc=_cap_from_item(item),
+        disabled_tools=_disabled_tools_from_item(item),
     )
 
 
@@ -124,6 +135,7 @@ class DynamoSettingsStore:
             "per_turn_spending_usdc": Decimal(
                 str(float(settings.per_turn_spending_usdc))
             ),
+            "disabled_tools": list(settings.disabled_tools or []),
         }
         self._table.put_item(Item=item)
         return settings

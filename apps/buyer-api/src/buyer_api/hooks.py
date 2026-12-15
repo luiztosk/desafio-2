@@ -36,6 +36,26 @@ TOOL_PRICES_USDC: dict[str, Decimal] = {
     "shipping_quotes": Decimal("0.02"),
 }
 
+# Per-tool toggle catalog (Plan 80 §B.7.1): the single backend source for
+# tool ids/kinds/prices. Free ids keep this exact order; paid ids are the
+# TOOL_PRICES_USDC keys in dict order, priced only via float(Decimal) of
+# the table above — no other price literal exists anywhere.
+FREE_TOOL_IDS: tuple[str, ...] = (
+    "get_checkout_context",
+    "commit_order",
+    "clear_product_lock",
+    "product_catalog",
+)
+PAID_TOOL_IDS: tuple[str, ...] = tuple(TOOL_PRICES_USDC)
+TOOL_CATALOG_IDS: tuple[str, ...] = FREE_TOOL_IDS + PAID_TOOL_IDS
+TOOL_CATALOG: tuple[tuple[str, str, float | None], ...] = tuple(
+    [(tool_id, "free", None) for tool_id in FREE_TOOL_IDS]
+    + [
+        (tool_id, "paid", float(TOOL_PRICES_USDC[tool_id]))
+        for tool_id in PAID_TOOL_IDS
+    ]
+)
+
 # Shipping headroom the exact applicable-coupons call must not strand:
 # single-sourced from the shipping price so the two can never drift.
 SHIPPING_RESERVE_USDC = TOOL_PRICES_USDC["shipping_quotes"]

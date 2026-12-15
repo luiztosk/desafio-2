@@ -224,6 +224,7 @@ def test_chat_authed_turn_copies_cap_before_runner():
         "shipping_method": None,
         "customer_profile": {},
         "per_turn_spending_usdc": 0.05,
+        "disabled_tools": [],
     }
 
     response = stack.client.post(
@@ -301,6 +302,7 @@ def test_settings_put_saves_per_account_only():
         "shipping_method": "standard",
         "customer_profile": {"first_purchase": ["libre_store"]},
         "per_turn_spending_usdc": 0.05,
+        "disabled_tools": [],
     }
     assert stack.settings_store.get("user-b") == before_b
     # B echoes only its own stored settings on an empty (keep-all) save.
@@ -310,6 +312,7 @@ def test_settings_put_saves_per_account_only():
         "shipping_method": "express",
         "customer_profile": {"tier": "b"},
         "per_turn_spending_usdc": 0.07,
+        "disabled_tools": [],
     }
 
 
@@ -347,6 +350,7 @@ def test_settings_partial_merge_explicit_null_and_first_save_defaults():
         "shipping_method": None,
         "customer_profile": {},
         "per_turn_spending_usdc": 0.05,
+        "disabled_tools": [],
     }
     seed_full_settings(stack.client)
 
@@ -356,6 +360,7 @@ def test_settings_partial_merge_explicit_null_and_first_save_defaults():
         "shipping_method": "standard",
         "customer_profile": {"first_purchase": ["libre_store"]},
         "per_turn_spending_usdc": 0.05,
+        "disabled_tools": [],
     }
     cleared_shipping = put_settings(stack.client, AUTH_A, {"shipping_method": None})
     assert cleared_shipping["shipping_method"] is None

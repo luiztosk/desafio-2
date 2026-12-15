@@ -16,7 +16,7 @@ from shared_python.profiles import PROFILES
 from shared_python.prompts import SYSTEM_PROMPT
 from shared_python.schemas import InvocationState
 
-from .hooks import create_budget_guard
+from .hooks import FREE_TOOL_IDS, create_budget_guard
 from .progress import create_progress_hook
 from .tool_trajectory import create_tool_trajectory_hook
 from .tools import PaidTools, free_model_tools
@@ -89,7 +89,17 @@ def _system_prompt_for(state: Any) -> str:
     return SYSTEM_PROMPT[:idx] + line + "\n" + SYSTEM_PROMPT[idx:]
 
 
-def _resolve_profile_tools(profile: str, paid_tools: Any) -> list:
+def _paid_tool_index(paid_tools: Any) -> dict[str, Any]:
+    """Index inventory tools by string ``__name__``; first entry per name wins."""
+    index: dict[str, Any] = {}
+    for tool in paid_tools or []:
+        name = getattr(tool, "__name__", None)
+        if isinstance(name, str) and name not in index:
+            index[name] = tool
+    return index
+
+
+def _resolve_profile_tools(profile: str, paid_tools: Any, disabled: Any = None) -> list:
     """Resolve shared PROFILES entries to callables via the paid inventory.
 
     String entries resolve by ``__name__`` (first inventory entry per name
@@ -101,16 +111,17 @@ def _resolve_profile_tools(profile: str, paid_tools: Any) -> list:
     An unknown profile raises KeyError from the PROFILES lookup.
     """
     entries = PROFILES[profile]
-    index: dict[str, Any] = {}
-    for tool in paid_tools or []:
-        name = getattr(tool, "__name__", None)
-        if isinstance(name, str) and name not in index:
-            index[name] = tool
+    index = _paid_tool_index(paid_tools)
     resolved: list = []
     missing: list[str] = []
     for entry in entries:
         if not isinstance(entry, str):
             resolved.append(entry)
+        elif disabled is not None and entry in disabled:
+            # Plan 80 §B.7.5: a disabled id never triggers an
+            # unresolved-profile error; resolution failures may only
+            # surface for enabled tools.
+            continue
         elif entry in index:
             resolved.append(index[entry])
         else:
@@ -145,7 +156,7 @@ def _model_tools_for_resolved(resolved: list) -> list:
     return transformed
 
 
-def _catalog_tools_for_inventory(inventory: list) -> list:
+def _catalog_tools_for_inventory(inventory: list, disabled: Any = None) -> list:
     """Return the free catalog tool for the first ``PaidTools`` owner.
 
     Scans the raw (profile-independent) inventory for the first entry
@@ -154,11 +165,46 @@ def _catalog_tools_for_inventory(inventory: list) -> list:
     owner — ``None``/empty inventory or plain fakes — returns ``[]``,
     leaving construction identical to a catalog-free build.
     """
+    if disabled is not None and "product_catalog" in disabled:
+        return []
     for entry in inventory:
         owner = getattr(entry, "__self__", None)
         if isinstance(owner, PaidTools):
             return [owner.model_tools()["product_catalog"]]
     return []
+
+
+def _offered_tools(profile: str, inventory: list, disabled_tools: Any) -> list:
+    """Tools offered to the model, in build order.
+
+    Free trio (filtered), then ``product_catalog`` (unless disabled),
+    then profile-resolved paid tools transformed to model wrappers.
+    Plan 80 §B.7.5: disabled ids are simply not offered; unknown ids
+    are ignored silently (membership only). Empty/default yields the
+    identical offering to a toggle-free build.
+    """
+    disabled = {
+        entry for entry in (disabled_tools or []) if isinstance(entry, str)
+    }
+    resolved = _resolve_profile_tools(profile, inventory, disabled)
+    transformed = _model_tools_for_resolved(resolved)
+    catalog_tools = _catalog_tools_for_inventory(inventory, disabled)
+    free_tools = [
+        tool
+        for tool_id, tool in zip(FREE_TOOL_IDS[:3], free_model_tools())
+        if tool_id not in disabled
+    ]
+    return [*free_tools, *catalog_tools, *transformed]
+
+
+def _hooks_for(ledger: Any, progress: Any, tool_trajectory: Any) -> list:
+    """Agent hooks in order: budget guard, progress, tool trajectory."""
+    hooks = [create_budget_guard(ledger)]
+    if progress is not None:
+        hooks.append(create_progress_hook(progress))
+    if tool_trajectory is not None:
+        hooks.append(create_tool_trajectory_hook(tool_trajectory))
+    return hooks
 
 
 def build_agent(
@@ -170,6 +216,7 @@ def build_agent(
     progress: Any = None,
     tool_trajectory: Any = None,
     history: Any = None,
+    disabled_tools: Any = None,
 ) -> Any:
     """Build the strands Agent (strands imported lazily, here only).
 
@@ -193,9 +240,7 @@ def build_agent(
     entirely otherwise, keeping construction identical to no history).
     """
     inventory = list(paid_tools) if paid_tools is not None else []
-    resolved = _resolve_profile_tools(profile, inventory)
-    transformed = _model_tools_for_resolved(resolved)
-    catalog_tools = _catalog_tools_for_inventory(inventory)
+    tools = _offered_tools(profile, inventory, disabled_tools)
 
     from strands import Agent  # lazy: LLM framework only in the agent path
 
@@ -204,18 +249,10 @@ def build_agent(
 
         model = BedrockModel(model_id=model, temperature=0)
 
-    hooks = [create_budget_guard(ledger)]
-    if progress is not None:
-        hooks.append(create_progress_hook(progress))
-    if tool_trajectory is not None:
-        hooks.append(create_tool_trajectory_hook(tool_trajectory))
+    hooks = _hooks_for(ledger, progress, tool_trajectory)
     agent_kwargs: dict[str, Any] = {
         "model": model,
-        "tools": [
-            *free_model_tools(),
-            *catalog_tools,
-            *transformed,
-        ],
+        "tools": tools,
         "system_prompt": _system_prompt_for(state),
         "hooks": hooks,
         "state": state

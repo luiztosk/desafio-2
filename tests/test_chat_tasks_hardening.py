@@ -108,6 +108,7 @@ def seed_rows(store: InMemoryTaskStore, tid: str, owner: str = "alice") -> None:
                 "shipping_method": None,
                 "customer_profile": {},
                 "per_turn_spending_usdc": 0.09,
+                "disabled_tools": [],
             },
             "agent_state": {"product_id": None, "locked_store": None, "coupon_code": None},
             "session_version": 4,
@@ -174,6 +175,7 @@ def test_mirror_post_carriage_and_agent_silence():
             "shipping_method": "express",
             "customer_profile": {"vip": ["prime"]},
             "per_turn_spending_usdc": 0.09,
+            "disabled_tools": [],
         },
         headers=ALICE,
     )
@@ -201,6 +203,7 @@ def test_mirror_post_carriage_and_agent_silence():
         "shipping_method": "express",
         "customer_profile": {"vip": ["prime"]},
         "per_turn_spending_usdc": 0.09,
+        "disabled_tools": [],
     }
     assert row["invocation_state"]["usage_limits"] == {"remaining_credits": 1000}
     assert "cap" not in row["invocation_state"]
