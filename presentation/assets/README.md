@@ -1,7 +1,10 @@
 # Plano B assets (enunciate: "Tenha um vídeo curto ou capturas de tela como plano B")
 
-Drop captures here before presenting; `script.md` references this folder if
-the live AWS demo fails.
+**Assembled 2026-12-15: see `plan-b/index.md`** — stills copied from
+existing evidence captures (`apps/web/evidence/p2-1/*`, slide checks),
+each visually verified credential-free. Honest gaps are recorded there
+(no video, no Basescan capture, no true cap-refusal screenshot).
+`script.md` references this folder if the live AWS demo fails.
 
 Suggested shots (1200px+ wide, dark UI):
 

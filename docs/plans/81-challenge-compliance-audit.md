@@ -293,3 +293,30 @@ PASS mutation
 
 Challenge file, `docs/README.md`, and `presentation/**` were not
 touched. Integration is PR-only; this slice never merges.
+
+## 7. Recheck addendum (2026-12-15, against `main` `00f3ae7`)
+
+Coordinator-requested re-verification after parallel slices landed
+(catalog v2 PR #148, seed keywords #149, reseed #150, presentation
+sweep #146; this audit merged as PR #147). Cheap probes re-run (no
+token, no paid call): web 200; buyer `POST /chat` no-token 401;
+seller `/offers` 200, aggregator 402, shipping with CEP `99999-000`
+→ 402 (no 422).
+
+| Item | Was | Now | Evidence |
+|---|---|---|---|
+| T5c / G-05 (CEP coverage) | PARTIAL | **DONE** (seller route) | `postal_distance_km` fallback: any valid CEP → deterministic 5–434 km (`packages/sim-data/src/sim_data/postal_code_distance.py`); seller uses it (`apps/seller-api/src/seller_api/main.py:51,546-552`); live 402 probe above. Residual nuance: `oracle.py` still table-only (benchmark-internal path, not the seller route) — noted for the re-freeze slice |
+| A13 (rehearsal) | PARTIAL | PARTIAL (improved) | `presentation/timing.py` landed (PR #146); still no recorded timed run |
+| A7 (AWS demo) | PARTIAL | PARTIAL (evidence improved) | PR #146 live captures (`pedido-9-login-live-r2.png`, `solucao-3-traces-ao-vivo-r2.png`); the demo act remains presentation-time |
+| D1,D3,D5,D7,D9,D10,D11,D12,D13,D15 / G-02,G-08 | PARTIAL | **Fixed in the follow-up slice** | README “Technical delivery” rewritten as assembled records (repo URL, deployed endpoints + local-off runbook, tx `0xe6ff…a88e` + delivered-resource shape, both 401 layers + no-side-effect basis, KMS custody, authorized/blocked records, scenario table request·cap·result) |
+| I11 / G-03 (CLI leg) | PARTIAL | PARTIAL (documented) | No CLI on `main` (either/or satisfied by UI/API); README now states the UI/API surface honestly |
+| A14 / G-01 (plan B) | MISSING | **Fixed in the follow-up slice** | `presentation/assets/plan-b/` assembled from existing stills + honest index (no video, no fabricated tx screenshot; cap-refusal capture still absent — flagged in the index) |
+| I19 / G-04, V8 / G-06, I29 / G-07 | PARTIAL/PARTIAL/MISSING | Unchanged | Smoke script and Plan 53 untouched since `a48b1a2` (empty diff); recorded planned slices stand (§4) |
+
+New finding from the recheck: the catalog-v2 shipping-stakes change
+(PR #148) moved the benchmark KPI — recomputed 2026-12-15 on the
+current oracle (n=7): R$ 188.27 → R$ 185.67 (−R$ 2.60, −1.4%),
+PRIMEIRA30 −R$ 18.20. `presentation/data.md` still carries the
+2026-12-13 figures (201.41/204.27); the README scenario record uses
+today’s recomputed numbers and flags the slide refresh as tracked
+separately.
