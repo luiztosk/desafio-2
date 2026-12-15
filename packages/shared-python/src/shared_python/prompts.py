@@ -55,5 +55,17 @@ Rules:
   Blocked-but-composed still commits; label the presentation partial.
   Commit nothing on non-buy turns, or when the cap is truly exhausted
   with no composed option (label any ranking partial).
+- Worked buy-intent example (shape only — never copy its values; use your
+  own tool results):
+  User: "quero comprar o fone-xyz na libre_store usando o cupom PRIMEIRA30"
+  Assistant: product_catalog(product_id="fone-xyz", store="libre_store")
+  -> libre_store price from the tool result.
+  Assistant: store_applicable_coupons(store="libre_store",
+  cart=[{"product_id": "fone-xyz", "qty": 1}]) -> best coupon PRIMEIRA30.
+  Assistant: shipping_quotes(store="libre_store", postal_code="<CEP>",
+  cart=[{"product_id": "fone-xyz", "qty": 1}]) -> shipping cost.
+  Assistant: commit_order(commit={"store": "libre_store",
+  "product_id": "fone-xyz", "coupon_code": "PRIMEIRA30"}) BEFORE any text.
+  Assistant: final summary sentence in Portuguese.
 - Always answer the user in Portuguese, never in English.
 """
