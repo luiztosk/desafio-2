@@ -7,13 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import ChatPanel from "./components/ChatPanel";
 import type { LocalConversation } from "./components/ChatPanel";
 import { createConversation, newId, projectHistory } from "./components/ChatPanel";
-import SettingsPanel from "./components/SettingsPanel";
+import AccountSheet from "./components/AccountSheet";
 import AuthScreen from "./components/AuthScreen";
-import AdminInvitePanel from "./components/AdminInvitePanel";
-import TracePanel from "./components/TracePanel";
-import CollapsiblePanel from "./components/CollapsiblePanel";
-import AccountPanel from "./components/AccountPanel";
-import UserWidget from "./components/UserWidget";
 import { Button } from "./components/ui/button";
 import { ApiError, createChatTask, getChatTask, loadSession, loadSessions } from "./apiClient";
 import { pollChatTask } from "./lib/chatPolling";
@@ -129,7 +124,6 @@ export default function App() {
   const [activeId, setActiveId] = useState(initialConversation.id);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<UiError | null>(null);
-  const [sidePanelOpen, setSidePanelOpen] = useState(false);
 
   const activeConversation =
     conversations.find((c) => c.id === activeId) ?? conversations[0];
@@ -631,11 +625,14 @@ export default function App() {
     <div className="app-shell">
       <header className="app-header">
         <h1 className="app-title">desafio-2 — Agente x402</h1>
-        <UserWidget
+        <AccountSheet
+          token={idToken ?? ""}
+          resolveToken={resolveToken}
+          resetEpoch={tokenEpoch}
+          onError={handlePanelError}
+          onSignOut={handleSignOut}
           email={accountEmail}
           isAdmin={isAdmin}
-          open={sidePanelOpen}
-          onToggle={() => setSidePanelOpen((prev) => !prev)}
         />
       </header>
 
@@ -673,52 +670,6 @@ export default function App() {
           onSend={handleSend}
           onRetry={handleRetry}
         />
-        <aside
-          className="side-panel"
-          id="side-panel"
-          aria-label="Painel do usuário"
-          hidden={!sidePanelOpen}
-        >
-          <div className="side-panel-header">
-            <h2 className="side-panel-title">Painel</h2>
-            <button
-              type="button"
-              className="btn-secondary side-panel-close"
-              aria-label="Fechar painel"
-              onClick={() => setSidePanelOpen(false)}
-            >
-              Fechar
-            </button>
-          </div>
-          <AccountPanel
-            email={accountEmail}
-            isAdmin={isAdmin}
-            onSignOut={handleSignOut}
-          />
-          <CollapsiblePanel panelId="panel-settings" title="Configurações">
-            <SettingsPanel
-              token={idToken ?? ""}
-              resolveToken={resolveToken}
-              resetEpoch={tokenEpoch}
-              onError={handlePanelError}
-            />
-          </CollapsiblePanel>
-          {isAdmin ? (
-            <CollapsiblePanel panelId="panel-invites" title="Convidar usuário">
-              <AdminInvitePanel
-                token={idToken ?? ""}
-                onError={handlePanelError}
-              />
-            </CollapsiblePanel>
-          ) : null}
-          <CollapsiblePanel panelId="panel-traces" title="Traces">
-            <TracePanel
-              token={idToken ?? ""}
-              resolveToken={resolveToken}
-              onError={handlePanelError}
-            />
-          </CollapsiblePanel>
-        </aside>
       </main>
     </div>
   );

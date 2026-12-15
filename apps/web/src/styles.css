@@ -123,46 +123,20 @@ select:focus-visible {
 }
 
 .app-main {
-  display: flex;
-  gap: var(--space-md);
-  align-items: flex-start;
+  display: block;
 }
 
-.side-panel {
-  flex: 0 0 360px;
-  max-width: 400px;
-  min-width: 0;
-  background: var(--surface-card);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-panel);
+/* Sheet surface (Plan 78 P2-3): the vendored SheetContent drawer carries
+   its own positioning/sizing; this authored class adds only the padded,
+   scrollable layout from tokens. Panel treatments mirror the retired
+   side-panel rules so sections read as sheet rows, not boxed cards. */
+.account-sheet-content {
   padding: var(--space-md);
-  box-sizing: border-box;
   overflow-y: auto;
-  color: var(--text-primary);
+  box-sizing: border-box;
 }
 
-.side-panel[hidden] {
-  display: none;
-}
-
-.side-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
-}
-
-.side-panel-title {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.4;
-  margin: 0;
-  color: var(--text-primary);
-}
-
-.side-panel .panel {
+.account-sheet-content .panel {
   background: transparent;
   border: 0;
   border-bottom: 1px solid var(--border-hairline);
@@ -171,7 +145,7 @@ select:focus-visible {
   padding: var(--space-sm) 0;
 }
 
-.side-panel .panel:last-child {
+.account-sheet-content .panel:last-child {
   border-bottom: 0;
 }
 
@@ -284,12 +258,6 @@ select:focus-visible {
 
 .panel-body[hidden] {
   display: none;
-}
-
-.account-email {
-  margin: 0 0 var(--space-sm);
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
 }
 
 /* --- Form fields and buttons --- */
@@ -770,21 +738,6 @@ legend {
 
   .auth-card {
     padding: var(--space-md);
-  }
-
-  .app-main {
-    flex-direction: column;
-  }
-
-  .side-panel {
-    position: fixed;
-    top: 0;
-    right: 0;
-    height: 100dvh;
-    width: min(100vw, 380px);
-    max-width: 100vw;
-    flex: none;
-    z-index: 40;
   }
 
   .user-widget-email {

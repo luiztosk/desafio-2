@@ -7,6 +7,11 @@
 // mount/resetEpoch and adopts them; until the load settles every
 // control is disabled, so a blank form can never be saved over stored
 // values (the profile whole-replace clobber, Plan 62 §1.4).
+//
+// Plan 78 P2-3 (ACC-115, state-persistence law §7.1): all panel state
+// lives in useSettingsState, owned ABOVE the Sheet by AccountSheet, so
+// closing/reopening the Sheet never resets dirty drafts or refetches.
+// SettingsPanel itself is a controlled presentational component.
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -38,7 +43,7 @@ function extractFirstPurchase(profile: Record<string, unknown>): string[] {
   );
 }
 
-interface SettingsPanelProps {
+interface UseSettingsStateArgs {
   token: string;
   /** Refresh the ID token at save time (App-owned, §D6); optional. */
   resolveToken?: () => Promise<string>;
@@ -47,12 +52,12 @@ interface SettingsPanelProps {
   onError: (error: ApiError) => void;
 }
 
-export default function SettingsPanel({
+export function useSettingsState({
   token,
   resolveToken,
   resetEpoch,
   onError,
-}: SettingsPanelProps) {
+}: UseSettingsStateArgs) {
   const [spendInput, setSpendInput] = useState("");
   const [postalInput, setPostalInput] = useState("");
   const [shippingInput, setShippingInput] = useState("");
@@ -243,13 +248,47 @@ export default function SettingsPanel({
     }
   };
 
+  return {
+    spendInput,
+    setSpendInput,
+    postalInput,
+    setPostalInput,
+    shippingInput,
+    setShippingInput,
+    firstPurchase,
+    setSpendDirty,
+    setPostalDirty,
+    setShippingDirty,
+    postalCleared,
+    setPostalCleared,
+    shippingCleared,
+    setShippingCleared,
+    saving,
+    savedMessage,
+    setSavedMessage,
+    localError,
+    loadState,
+    toggleStore,
+    clearPostal,
+    clearShipping,
+    handleSave,
+  };
+}
+
+type SettingsPanelState = ReturnType<typeof useSettingsState>;
+
+interface SettingsPanelProps {
+  state: SettingsPanelState;
+}
+
+export default function SettingsPanel({ state }: SettingsPanelProps) {
   // Disabled until the load settles (Plan 62 §6.5): no blank form can
   // be edited or submitted over stored values before adoptEcho runs.
-  const controlsDisabled = loadState !== "loaded";
+  const controlsDisabled = state.loadState !== "loaded";
 
   return (
     <>
-      <form onSubmit={handleSave}>
+      <form onSubmit={state.handleSave}>
         <div className="field">
           <label htmlFor="spend-cap">Gasto por tarefa (USDC)</label>
           <input
@@ -258,13 +297,13 @@ export default function SettingsPanel({
             min="0"
             step="any"
             inputMode="decimal"
-            value={spendInput}
+            value={state.spendInput}
             disabled={controlsDisabled}
             aria-describedby="spend-cap-help"
             onChange={(event) => {
-              setSpendInput(event.target.value);
-              setSpendDirty(true);
-              setSavedMessage(null);
+              state.setSpendInput(event.target.value);
+              state.setSpendDirty(true);
+              state.setSavedMessage(null);
             }}
           />
           <p id="spend-cap-help" className="field-help">Teto de gasto por tarefa: cada mensagem sua inicia uma tarefa — o ciclo do agente até a resposta — e este valor limita o gasto de toda a tarefa. Alterações valem a partir da próxima mensagem.</p>
@@ -275,37 +314,37 @@ export default function SettingsPanel({
           <input
             id="postal-code"
             type="text"
-            value={postalInput}
+            value={state.postalInput}
             disabled={controlsDisabled}
             onChange={(event) => {
-              setPostalInput(event.target.value);
-              setPostalCleared(false);
-              setPostalDirty(true);
-              setSavedMessage(null);
+              state.setPostalInput(event.target.value);
+              state.setPostalCleared(false);
+              state.setPostalDirty(true);
+              state.setSavedMessage(null);
             }}
           />{" "}
           <button
             type="button"
             className="btn-secondary"
-            onClick={clearPostal}
+            onClick={state.clearPostal}
             disabled={controlsDisabled}
           >
             Limpar CEP
           </button>
-          {postalCleared ? <p className="field-help">Será removido ao salvar.</p> : null}
+          {state.postalCleared ? <p className="field-help">Será removido ao salvar.</p> : null}
         </div>
 
         <div className="field">
           <label htmlFor="shipping-method">Forma de entrega</label>{" "}
           <select
             id="shipping-method"
-            value={shippingInput}
+            value={state.shippingInput}
             disabled={controlsDisabled}
             onChange={(event) => {
-              setShippingInput(event.target.value);
-              setShippingCleared(false);
-              setShippingDirty(true);
-              setSavedMessage(null);
+              state.setShippingInput(event.target.value);
+              state.setShippingCleared(false);
+              state.setShippingDirty(true);
+              state.setSavedMessage(null);
             }}
           >
             <option value="">Manter atual</option>
@@ -318,12 +357,12 @@ export default function SettingsPanel({
           <button
             type="button"
             className="btn-secondary"
-            onClick={clearShipping}
+            onClick={state.clearShipping}
             disabled={controlsDisabled}
           >
             Limpar forma de entrega
           </button>
-          {shippingCleared ? <p className="field-help">Será removido ao salvar.</p> : null}
+          {state.shippingCleared ? <p className="field-help">Será removido ao salvar.</p> : null}
         </div>
 
         <fieldset className="field">
@@ -334,10 +373,10 @@ export default function SettingsPanel({
                 <input
                   id={`store-${store.id}`}
                   type="checkbox"
-                  checked={firstPurchase.includes(store.id)}
+                  checked={state.firstPurchase.includes(store.id)}
                   disabled={controlsDisabled}
                   onChange={(event) =>
-                    toggleStore(store.id, event.target.checked)
+                    state.toggleStore(store.id, event.target.checked)
                   }
                 />{" "}
                 {store.displayName}
@@ -350,13 +389,13 @@ export default function SettingsPanel({
         <button
           type="submit"
           className="btn-primary"
-          disabled={saving || controlsDisabled}
+          disabled={state.saving || controlsDisabled}
         >
           Salvar
         </button>
       </form>
-      <p aria-live="polite">{localError ?? ""}</p>
-      <p aria-live="polite">{savedMessage ?? ""}</p>
+      <p aria-live="polite">{state.localError ?? ""}</p>
+      <p aria-live="polite">{state.savedMessage ?? ""}</p>
     </>
   );
 }
