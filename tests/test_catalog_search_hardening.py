@@ -6,8 +6,9 @@ The mutmut runner collects only root ``tests/`` (its ``mutants/`` copy holds
 identical assertion strength, plus direct helper calls that HTTP legs mask:
 ``_normalize_search_text`` (combining-strip, casefold, whitespace collapse),
 ``_normalized_name_if_match`` (AND semantics, fields-only), ``_search_products``
-(normalized-name sort with product_id tiebreak, ``[:10]`` bound at 9/10/11,
-Decimal->float), both ``CatalogSource.search_products`` impls (SimData direct,
+(relevance-tier then normalized-name sort with product_id tiebreak,
+``[:10]`` cap applied AFTER the tier sort, Decimal->float), both
+``CatalogSource.search_products`` impls (SimData direct,
 Dynamo two/three-page scan with ``ExclusiveStartKey``), and the nested
 ``GET /catalog/products/search`` route (422 both-absent/blank, stores sorted,
 not swallowed by ``/{product_id}``; mutmut generates no mutants for nested
@@ -26,6 +27,7 @@ from seller_api.main import (
     _normalized_name_if_match,
     _product_record_from_item,
     _search_products,
+    _search_relevance_tier,
 )
 
 SEARCH = "/catalog/products/search"
@@ -110,28 +112,30 @@ def test_search_products_fields_only_and_semantics():
         ("p-gadget", _record("Target Gadget", "OtherBrand")),
     ]
 
-    # catalog-v2 haystack: the name query also matches brand text, so
-    # p-brandonly (brand TargetBrand) joins the "target" name results.
+    # Relevance tiers (slice/search-relevance): name-field hits (tier 0)
+    # sort before the brand-field hit (tier 1), alphabetical within tier.
     by_name = _search_products(records, "target", None)
     assert [r["product_id"] for r in by_name] == [
-        "p-brandonly",
         "p-gadget",
         "p-both",
         "p-nameonly",
+        "p-brandonly",
     ]
     by_brand = _search_products(records, None, "targetbrand")
     assert [r["product_id"] for r in by_brand] == ["p-brandonly", "p-both"]
+    # p-both (name-field hit, tier 0) sorts before p-brandonly (name query
+    # matched its brand field only, tier 1).
     assert _search_products(records, "target", "targetbrand") == [
         {
-            "product_id": "p-brandonly",
-            "name": "Alpha Widget",
+            "product_id": "p-both",
+            "name": "Target Widget",
             "brand": "TargetBrand",
             "category": "electronics",
             "prices_by_store": {"china_store": 10.0},
         },
         {
-            "product_id": "p-both",
-            "name": "Target Widget",
+            "product_id": "p-brandonly",
+            "name": "Alpha Widget",
             "brand": "TargetBrand",
             "category": "electronics",
             "prices_by_store": {"china_store": 10.0},
@@ -207,6 +211,120 @@ def test_search_products_sort_equal_keys_stable_no_record_compare():
     result = _search_products(records, "dup", None)
 
     assert [r["brand"] for r in result] == ["BrandX", "BrandY"]
+
+
+# ---------------------------------------------------------------------------
+# _search_relevance_tier: best-field tier per provided param (0 best)
+# ---------------------------------------------------------------------------
+_TIER_RECORD = {
+    "name": "Alpha Thing",
+    "brand": "ZebraBrand",
+    "category": "electronics",
+    "keywords": ["gadget"],
+}
+
+
+@pytest.mark.parametrize(
+    ("name_query", "brand_query", "category_query", "expected"),
+    [
+        ("alpha", "", "", 0),
+        ("thing", "", "", 0),
+        ("zebrabrand", "", "", 1),
+        ("zebra", "", "", 1),
+        ("gadget", "", "", 2),
+        ("electronics", "", "", 2),
+        ("", "zebra", "", 1),
+        ("", "", "electronics", 0),
+        ("", "", "gad", 2),
+        ("gadget", "zebra", "", 1),
+        ("gadget", "", "electronics", 0),
+        ("alpha", "zebra", "gad", 0),
+        ("", "", "", 0),
+    ],
+)
+def test_search_relevance_tier_matrix(
+    name_query, brand_query, category_query, expected
+):
+    assert (
+        _search_relevance_tier(_TIER_RECORD, name_query, brand_query, category_query)
+        == expected
+    )
+
+
+def test_search_relevance_tier_missing_fields_do_not_fabricate_hits():
+    assert _search_relevance_tier({"brand": "ZebraBrand"}, "x", "", "") == 2
+    assert _search_relevance_tier({"name": "Alpha Thing"}, "x", "", "") == 2
+    assert _search_relevance_tier({"name": "Alpha Thing"}, "", "", "xxxx") == 2
+
+
+def test_search_products_brand_param_supplies_best_tier():
+    keyword_hit = {**_record("Aaa Item", "BrandA"), "keywords": ["targetkw"]}
+    brand_hit = _record("Zzz Item", "BrandA Targetkw")
+
+    result = _search_products(
+        [("p-brandhit", brand_hit), ("p-keywordhit", keyword_hit)],
+        "targetkw",
+        "BrandA",
+    )
+
+    # Both tier 1 (brand param for p-keywordhit, brand-field name hit for
+    # p-brandhit), so alphabetical order decides.
+    assert [r["product_id"] for r in result] == ["p-keywordhit", "p-brandhit"]
+
+
+def test_search_products_tier_beats_alphabetical_name_order():
+    records = [
+        (
+            "p-keyword",
+            {**_record("Aardvark Widget", "OtherBrand"), "keywords": ["targetkw"]},
+        ),
+        ("p-brand", _record("Middle Widget", "TargetkwBrand")),
+        ("p-name", _record("Zebra Targetkw Pro", "OtherBrand")),
+    ]
+
+    result = _search_products(records, "targetkw", None)
+
+    assert [r["product_id"] for r in result] == ["p-name", "p-brand", "p-keyword"]
+
+
+def test_search_products_category_exact_beats_keyword_fallback():
+    exact = {**_record("Zebra Phone", "Acme"), "category": "phones", "keywords": []}
+    fallback = {
+        **_record("Alpha Phone", "Acme"),
+        "category": "electronics",
+        "keywords": ["phones"],
+    }
+
+    result = _search_products(
+        [("p-fallback", fallback), ("p-exact", exact)],
+        None,
+        None,
+        category="phones",
+    )
+
+    assert [r["product_id"] for r in result] == ["p-exact", "p-fallback"]
+
+
+def test_search_products_cap_applies_after_tier_sort():
+    keyword_records = [
+        (
+            f"kw-{index:02d}",
+            {**_record(f"Aaa Item {index:02d}", "OtherBrand"), "keywords": ["targetkw"]},
+        )
+        for index in range(1, 10)
+    ]
+    name_records = [
+        (f"nm-{index:02d}", _record(f"Zzz Targetkw {index:02d}", "OtherBrand"))
+        for index in range(1, 4)
+    ]
+
+    result = _search_products(keyword_records + name_records, "targetkw", None)
+
+    assert [r["product_id"] for r in result] == [
+        "nm-01",
+        "nm-02",
+        "nm-03",
+    ] + [f"kw-{index:02d}" for index in range(1, 8)]
 
 
 def _bound_records(count):
@@ -331,6 +449,74 @@ def test_simdata_search_products_direct_exact_and_crossed():
     )
     assert source.search_products(None, "galaxy") == []
     assert len(source.search_products(None, None)) == 10
+
+
+# ---------------------------------------------------------------------------
+# Sim-data relevance (slice/search-relevance): keyword hygiene + tiers
+# over the real catalog — phone queries return phone products only, Echo
+# products never match "smartphone", fone name-hits lead the audio block.
+# ---------------------------------------------------------------------------
+_LEGACY_PHONE_IDS = {
+    "prod_1003el263",
+    "prod_1004el730",
+    "prod_1008el3x9",
+    "prod_1009el8m2",
+    "prod_1011el9w4",
+    "prod_1015el4v9",
+    "prod_1016el1z6",
+    "prod_1018el3d8",
+}
+
+
+@pytest.mark.parametrize("query", ["celular", "smartphone", "smartfone"])
+def test_simdata_phone_queries_return_only_phone_products(query):
+    results = SimDataCatalogSource().search_products(query, None)
+
+    assert len(results) == 10
+    assert all(
+        result["category"] == "phones"
+        or result["product_id"] in _LEGACY_PHONE_IDS
+        for result in results
+    )
+
+
+def test_simdata_smartphone_query_excludes_echo_products():
+    ids = [
+        result["product_id"]
+        for result in SimDataCatalogSource().search_products("smartphone", None)
+    ]
+
+    assert "prod_1006el624" not in ids
+    assert "prod_1023el4a9" not in ids
+
+
+def test_simdata_fone_query_name_hits_first_then_audio():
+    results = SimDataCatalogSource().search_products("fone", None)
+    ids = [result["product_id"] for result in results]
+
+    assert ids[:2] == ["fone-abc", "fone-xyz"]
+    assert all(
+        result["category"] == "audio" or result["product_id"] == "prod_1021el6j4"
+        for result in results[2:8]
+    )
+
+
+def test_simdata_category_phones_returns_tier0_phones_only():
+    results = SimDataCatalogSource().search_products(
+        None, None, category="phones"
+    )
+
+    assert len(results) == 10
+    assert all(result["category"] == "phones" for result in results)
+
+
+def test_simdata_smartfone_brand_triangulation_keeps_legacy_phone():
+    ids = [
+        result["product_id"]
+        for result in SimDataCatalogSource().search_products("smartfone", "Samsung")
+    ]
+
+    assert "prod_1003el263" in ids
 
 
 # ---------------------------------------------------------------------------

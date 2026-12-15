@@ -174,6 +174,42 @@ def _normalized_name_if_match(record, name_query, brand_query, category_query=""
     return _normalize_search_text(str(record.get("name") or ""))
 
 
+def _name_query_tier(record, name_query):
+    """Tier of the name param's best field: 0 name, 1 brand, else 2."""
+    normalized_name = _normalize_search_text(str(record.get("name") or ""))
+    if name_query in normalized_name:
+        return 0
+    normalized_brand = _normalize_search_text(str(record.get("brand") or ""))
+    return 1 if name_query in normalized_brand else 2
+
+
+def _search_relevance_tier(record, name_query, brand_query, category_query):
+    """Best-field relevance tier for an already AND-matched record (0 best).
+
+    Per provided param, the tier of its best matching field: name -> 0 for
+    a name-field substring hit, 1 for a brand-field substring hit, else 2
+    (category-field/keyword haystack only); brand -> 1 (the brand param
+    matches the brand field only, as ``_brand_query_matches`` enforces);
+    category -> 0 for an exact normalized-category match, else 2 (the
+    keyword-substring fallback ``_category_query_matches`` enforces).
+    The record tier is the minimum over provided params; with no params
+    every record is tier 0, so an unfiltered listing keeps pure name
+    order. AND matching itself is unchanged (``_normalized_name_if_match``);
+    tiers only order the matches.
+    """
+    tiers = []
+    if name_query:
+        tiers.append(_name_query_tier(record, name_query))
+    if brand_query:
+        tiers.append(1)
+    if category_query:
+        normalized_category = _normalize_search_text(
+            str(record.get("category") or "")
+        )
+        tiers.append(0 if category_query == normalized_category else 2)
+    return min(tiers) if tiers else 0
+
+
 def _search_products(records, name, brand, category=None):
     name_query = _normalize_search_text(name) if name is not None else ""
     brand_query = _normalize_search_text(brand) if brand is not None else ""
@@ -184,8 +220,11 @@ def _search_products(records, name, brand, category=None):
             record, name_query, brand_query, category_query
         )
         if normalized_name is not None:
-            matches.append((normalized_name, product_id, record))
-    matches.sort(key=lambda entry: (entry[0], entry[1]))
+            tier = _search_relevance_tier(
+                record, name_query, brand_query, category_query
+            )
+            matches.append((tier, normalized_name, product_id, record))
+    matches.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
     return [
         {
             "product_id": product_id,
@@ -196,7 +235,9 @@ def _search_products(records, name, brand, category=None):
                 store: float(price) for store, price in record["prices_by_store"].items()
             },
         }
-        for _normalized_name, product_id, record in matches[:PRODUCT_SEARCH_LIMIT]
+        for _tier, _normalized_name, product_id, record in matches[
+            :PRODUCT_SEARCH_LIMIT
+        ]
     ]
 
 
