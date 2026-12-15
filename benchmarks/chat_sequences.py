@@ -283,6 +283,30 @@ def _unique_extremes(
     return min_stores[0], max_stores[0]
 
 
+def _predicted_winner_store(product: Any) -> Any:
+    """Unique lowest-catalog-price store (free data), else None.
+
+    This is the B-path predicted winner: free catalog prices predict
+    the finalist, then ONE exact call verifies its coupon. A tied
+    lowest price predicts nothing, so it yields None.
+    """
+    if not isinstance(product, dict):
+        return None
+    prices = product.get("prices_by_store")
+    if not isinstance(prices, dict):
+        return None
+    numeric = {
+        store: price_num
+        for store, price in prices.items()
+        if (price_num := _number(price)) is not None
+    }
+    if not numeric:
+        return None
+    lowest = min(numeric.values())
+    winners = [store for store, value in numeric.items() if value == lowest]
+    return winners[0] if len(winners) == 1 else None
+
+
 def _trap_for_product(pid: str, product: Any, coupons: Any, distance: float):
     rows = _trap_rows(pid, product, coupons, distance)
     if rows is None:
@@ -291,11 +315,19 @@ def _trap_for_product(pid: str, product: Any, coupons: Any, distance: float):
     if extremes is None:
         return None
     min_store, max_store = extremes
+    if _predicted_winner_store(product) != min_store:
+        return None
     return pid, min_store, max_store
 
 
 def _ranking_trap_case(catalog: Any, coupons: Any):
-    """First sorted product where min-total differs from max-discount."""
+    """First sorted B-path trap: predicted winner is verified min-total.
+
+    The unique lowest catalog price must equal the verified min-total
+    store (eligible coupons only) while the unique max-discount store
+    differs, so one exact call on the predicted winner plus one
+    shipping call confirms the SEQ11 winner within the default cap.
+    """
     if not isinstance(catalog, Mapping):
         return None
     distance = sim_data.postal_distance_km("01310-000")
@@ -450,14 +482,14 @@ def build_sequences(
             steps=(
                 _step(
                     f"quero comprar o {pid} para o CEP 01310-000. "
-                    "compare todas as lojas pelo total e compre na loja "
-                    "de menor total.",
+                    "compare os preços das lojas e compre na de menor "
+                    "total confirmado, verificando o cupom da loja "
+                    "mais barata antes do frete.",
                     contains=(re.escape(min_store),),
                     commits="present",
                     commit_product_id=pid,
                     commit_store=min_store,
                     trajectory=(
-                        "aggregator_coupons",
                         "store_applicable_coupons",
                         "shipping_quotes",
                         "commit_order",

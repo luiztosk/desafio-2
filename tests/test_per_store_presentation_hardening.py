@@ -321,3 +321,35 @@ def test_prompt_portuguese_only_is_last_line():
     assert line in SYSTEM_PROMPT
     non_empty = [entry for entry in SYSTEM_PROMPT.splitlines() if entry.strip()]
     assert non_empty[-1] == line
+
+
+def test_prompt_aggregator_coupon_unverified_never_committed():
+    text = _prompt_text()
+    assert (
+        "Cupom do agregador é público e NÃO confirmado: commite SOMENTE "
+        "cupom confirmado pelo endpoint exato (best_coupon retornado), "
+        "ou commite sem cupom quando o exato foi bloqueado por "
+        "orçamento — nunca copie cupom do agregador para o commit sem "
+        "confirmação. Categoria do cupom deve ser compatível com a do "
+        "produto." in text
+    )
+    assert (
+        "coupon_code null (never an aggregator-only coupon; commit a "
+        "coupon only when the exact endpoint confirmed it)" in text
+    )
+    assert SYSTEM_PROMPT.index("Cupom do agregador") < SYSTEM_PROMPT.index(
+        "Worked buy-intent example"
+    )
+
+
+def test_prompt_exact_before_shipping_when_one_exact_one_shipping():
+    text = _prompt_text()
+    assert (
+        "ANTES de shipping nos finalistas quando o orçamento permitir "
+        "exatamente um exato + um frete" in text
+    )
+    assert "store_applicable_coupons) do finalista previsto" in text
+    assert "(shipping_quotes)." in text
+    assert SYSTEM_PROMPT.index(
+        "ANTES de shipping nos finalistas"
+    ) < SYSTEM_PROMPT.index("Worked buy-intent example")

@@ -1778,4 +1778,97 @@ PASS test (4514 passed, 34 skipped), PASS lint, PASS complexity
 3 pre-existing timeouts ignored). No live runs in slice
 (coordinator deploys Buyer + witnesses SEQ11 + session replay).
 
+## 20. Outcome — ranking follow-up: feasible B-path SEQ11 + anti-unverified-coupon prompt (2026-12-15, branch `slice/ranking-followup`, base main `70d3c12`)
+
+Coordinator live evidence (SEQ11 witness run): the model committed
+`china_store` + `AUDIO40` (total claimed 104,67) WITHOUT exact
+verification — the exact call was blocked `budget_reserve` after
+aggregator + 2× shipping spent (0.01 + 0.02 + 0.02 = 0.05).
+`comparison` was correctly absent/null: no store had both exact and
+shipping, so no verified totals could be joined. Backend
+comparison/`winner_mismatch` semantics are kept as-is in this slice —
+absent when <2 verified totals is CORRECT and must not be loosened to
+fabricate a comparison.
+
+Two design flaws in the §19 SEQ11 as written:
+
+1. **Infeasible at the default cap.** The expected trajectory
+   aggregator (0.01) + exact (0.03) + shipping (0.02) = 0.06 exceeds
+   the default per-turn cap 0.05 (`TOOL_PRICES_USDC`), so the exact
+   call could only ever be blocked after an aggregator call plus
+   shipping calls — exactly what the witness run showed.
+2. **Unverified public coupon.** Aggregator coupons are public and
+   unconfirmed. `AUDIO40` (china_store, 40%, min 150) is
+   `category: "audio"`; `fone-abc` is `electronics`, so the seller
+   exact filter rejects it (157.20 × 0.6 + 10.35 = 104.67 claimed).
+   The model committed it from the aggregator listing alone.
+
+Redesign (B-style verified path, feasible at 0.05): free catalog
+prices predict the finalist → ONE exact call (0.03) on the predicted
+winner → shipping (0.02) → commit with the EXACT-confirmed coupon
+(`best_coupon` returned) or no coupon. Paid cost 0.03 + 0.02 = 0.05
+≤ default cap, computed from `TOOL_PRICES_USDC` in the offline
+derivation test. SEQ11 trajectory now asserts
+`store_applicable_coupons + shipping_quotes + commit_order` only (no
+aggregator); the user message asks for the lowest confirmed total
+with the cheapest store's coupon verified before shipping.
+
+Derivation (`_ranking_trap_case`, recomputed at build time from
+sim-data): the first sorted product with ≥2 priced stores, a unique
+max-discount-% store (pct > 0, exact-eligible: category / min-total /
+first-purchase gates, CEP 01310-000 shipping) distinct from the
+unique verified min-total store, AND a unique lowest catalog price
+equal to that verified min-total store (`_predicted_winner_store`) —
+so one exact call on the free-data prediction confirms the winner.
+Chosen case remains `fone-abc`: china_store 157.20, 0% verified,
+total 167.55; libre_store 175.70, ELETRO10 10% verified, subtotal
+158.13 + 15.55 = 173.68 (higher-discount store LOSES on total);
+mara_stores 125.04, 0% verified (DESCONTO20 min 200 unmet; CASA20 /
+JOGO20 category-gated; SMART5 first-purchase + category-gated) +
+20.00 = 145.04 — unique min catalog price AND verified min-total.
+`AUDIO40` is gate-rejected for this electronics product. Verified
+winner: `mara_stores`, committed without a coupon. Synthetic
+mara-threshold cases were re-based so predicted == verified-min
+while the boundary mutants still flip the derivation; new skippers
+pin predicted-mismatch and tied-min-price products.
+
+Prompt (`prompts.py`, ranking block before the worked example; PT
+bullet remains last; few-shot penultimate ≤12-line pin intact):
+
+- Anti-unverified-coupon rule (PT): "Cupom do agregador é público e
+  NÃO confirmado: commite SOMENTE cupom confirmado pelo endpoint
+  exato (best_coupon retornado), ou commite sem cupom quando o exato
+  foi bloqueado por orçamento — nunca copie cupom do agregador para
+  o commit sem confirmação. Categoria do cupom deve ser compatível
+  com a do produto."
+- Order rule (PT): call the exact ANTES de shipping nos finalistas
+  quando o orçamento permitir exatamente um exato + um frete
+  (verify the predicted finalist's coupon before quoting shipping).
+- The `budget_reserve` bullet now commits `coupon_code null` (never
+  an aggregator-only coupon; exact-confirmed only), preserving its
+  pinned substrings.
+
+Tests: root prompt pins for both new rules plus the amended
+`coupon_code null` clause (root `tests/` pins kill shared-python
+string mutants); SEQ11 offline recomputation incl. predicted-winner,
+AUDIO40 category gate, and the feasible-cost assertion (paid
+trajectory tools priced from `TOOL_PRICES_USDC` sum to 0.05 ≤ the
+0.05 default cap, no aggregator in trajectory); synthetic
+predicted-mismatch / tied-price skippers and `_predicted_winner_store`
+helper boundaries. No live runs in slice (coordinator deploys and
+witnesses SEQ11 within cap).
+
+Gates: duplication-first PASS (0.72%). `./scripts/gates/check.sh`
+run 1 FAIL complexity only (CRAP 10.0 in the SEQ11 recomputation
+test; loop-back 1: asserts extracted into cc≤4 helpers). Run 2
+exit 0: PASS test (4531 passed, 34 skipped), PASS lint, PASS
+complexity (874 functions, 0 at/over CRAP 10), PASS deps, PASS
+duplication (0.72%), PASS mutation (`survived=0 unchecked=0`, 8103
+mutants). QA independent PASS: recomputed `fone-abc` rows
+(china 167.55 / libre 173.68 / mara 145.04), predicted == verified
+winner `mara_stores`, AUDIO40 category-gated, paid trajectory cost
+0.05 ≤ cap, prompt rules/ordering/PT-last confirmed, backend
+comparison untouched, diff scope exactly the five allowed files;
+focused seq11/prompt-pin probes green (31 + 8 passed).
+
 
