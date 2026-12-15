@@ -1052,6 +1052,27 @@ def test_adapter_settle_branches(duration, exception, expected_remaining):
     assert ledger.remaining(TASK_ID) == pytest.approx(expected_remaining)
 
 
+def test_adapter_settle_commit_reminder_append_and_guards():
+    guard = hooks_module.create_budget_guard(CountingLedger(1.00))
+    assert guard.core._commit_reminder_sent is False
+    failed = _adapter_event(
+        exception=RuntimeError("x"), result={"content": [{"text": "r"}]}
+    )
+    guard.settle_or_release(failed)
+    assert failed.result["content"] == [{"text": "r"}]
+    assert guard.core._commit_reminder_sent is False
+    ok = _adapter_event(result={"content": [{"text": "r"}]})
+    guard.check_and_reserve(ok)
+    guard.settle_or_release(ok)
+    assert ok.result["content"] == [
+        {"text": "r"},
+        {"text": hooks_module.COMMIT_REMINDER},
+    ]
+    assert guard.core._commit_reminder_sent is True
+    guard.reset_commit_reminder(SimpleNamespace())
+    assert guard.core._commit_reminder_sent is False
+
+
 def test_adapter_class_cached_and_getattr_contract():
     first = hooks_module.create_budget_guard(CountingLedger(0.0))
     second = hooks_module.create_budget_guard(CountingLedger(0.0))
@@ -2058,6 +2079,7 @@ def test_adapter_identity_and_register_hooks_wiring():
     guard.register_hooks(Registry())
     assert calls == [
         (BeforeInvocationEvent, guard.check_quota),
+        (BeforeInvocationEvent, guard.reset_commit_reminder),
         (BeforeToolCallEvent, guard.check_and_reserve),
         (AfterToolCallEvent, guard.settle_or_release),
     ]

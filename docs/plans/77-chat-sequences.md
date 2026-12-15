@@ -1377,3 +1377,99 @@ ELETRO10-vs-PRIMEIRA30 tie-break (§14 FLAG: Dynamo `list_coupons`
 sorts by code, so ELETRO10 wins ties) is pre-existing, unchanged
 here, and out of scope for this slice.
 
+## 16. Outcome — commit contingency: few-shot transcript + shipping commit-reminder hook (2026-12-15, branch `slice/commit-fewshot-hook`, base main `650a7eb`)
+
+Trigger: the §15 trigger-surface fix was deployed and live-rerun
+(2026-12-15); seq3/seq9 STILL returned `commits=[]` — the model ends
+the turn with ranking text and never calls `commit_order`. §15's
+ranked diagnosis stands: loop-exit asymmetry is primary (a text
+block ends the turn; the commit must self-insert before any final
+text), with the nested `commit={...}` shape still un-implicated (zero
+attempts, zero validation errors in traces).
+
+Changes (only these files; `agent.py`, `tools.py`, `features/**`,
+benchmarks, seller-api, infra zero-diff):
+
+- (a) Few-shot transcript — `prompts.py`: an 11-line worked
+  buy-intent example inserted as the penultimate block (immediately
+  before the Portuguese bullet, which stays byte-identical, unique,
+  and LAST): user asks to buy `fone-xyz` at a chosen store with a
+  coupon (B-path shape, store set) -> `product_catalog` ->
+  `store_applicable_coupons` (best coupon) -> `shipping_quotes` ->
+  `commit_order(commit={...winner...})` BEFORE any text -> final
+  summary sentence in Portuguese. Header forbids copying example
+  values ("shape only — never copy its values; use your own tool
+  results"). Pins: presence/order substrings, block <= 12 lines,
+  PT-last intact.
+- (b) Commit-reminder hook — `hooks.py` only (embedded in the
+  existing `BudgetGuard` provider, so `agent.py` and the hooks-list
+  composition are untouched): after the first successful
+  `shipping_quotes` of an invocation, the adapter appends
+  `{"text": COMMIT_REMINDER}` to that tool result's content —
+  `Antes da resposta final: se houve intenção de compra, chame
+  commit_order com a oferta vencedora.` Once per invocation
+  (flag on `BudgetGuardCore`, re-armed on `BeforeInvocationEvent`);
+  no-op for other tools, exceptions, and cancelled calls
+  (`duration is None`); misshapen/missing results never crash the
+  tool call. Feasibility evidence (strands 1.69.0, inspected +
+  empirically probed with a capturing scripted model):
+  `AfterToolCallEvent.result` is a sanctioned writable field
+  (`_can_write` = `result`/`retry`) and an appended text block is
+  visible in the next model step's messages; `AfterToolsEvent.message`
+  content mutation also works empirically but bypasses the
+  writable-field guard, and `agent.messages` appends / the internal
+  continuation API are private surface — all rejected as hacks.
+  Residual (QA-noted, non-blocking): the due-flag is consumed before
+  the result-shape check, so a hypothetical misshapen first shipping
+  result would spend the once-per-invocation reminder without
+  appending; strands success results are well-formed, so the real
+  path is unaffected.
+- (c) Flat-schema wrapper: NOT implemented. Probe verdict: the
+  real-agent scripted buy-intent probe through `build_agent`
+  (catalog -> applicable -> shipping -> commit with the in-process
+  winner `ELETRO10` -> PT text) commits with `model.calls == 5` and
+  sees the reminder exactly once at the commit step — commit is
+  reachable with winner args through the nested schema, so the
+  brief's contingency condition (few-shot+hook insufficient) is
+  false on probe evidence, consistent with §15 (zero attempts /
+  zero rejections). Scripted probes prove plumbing + visibility
+  only, never live model choice; if the coordinator's post-deploy
+  seq3/seq9 witness still yields `commits=[]`, the flat wrapper
+  remains a separate frozen slice decision.
+
+Tests: new root `tests/test_commit_fewshot_hook.py` (14: prompt
+pins, core once/exception/cancel/duration-0.0/reset pins, adapter
+append+misshapen pins, real-agent buy-intent probe, once-only and
+re-arm probes through `build_agent`) + adapter pins in
+`tests/test_buyer_hardening.py` (settle append/guard/flag-identity
+killing the survived mutmut mutants; wiring pin updated for the
+reset callback). ACC-001..066 green inside the test gate.
+
+Gauntlet (time-cut brief: duplication-first, exact files): loops —
+adapter-integration x2 (gate run 1: fake settle events without
+`result` crashed the append -> shape guard; run 2: exact wiring pin
+-> pin updated), mutation x1 (run 3: survived=5 — flag
+False->None x2, exception-arg, append text-key x2 — killed by
+hardener pins added to `test_buyer_hardening.py`). Final
+principal-run `./scripts/gates/check.sh` **exit 0** (run 4,
+docs-only §16 append after the green run, code zero-delta):
+
+```
+PASS test
+PASS lint
+PASS complexity
+PASS deps
+PASS duplication (27 clones)
+PASS mutation (survived=0, unchecked=0)
+```
+
+QA verdict: **PASS (CF-01..08)** — independent clean-context QA
+with its own capturing-model real-agent probe (state trio =
+`fone-xyz`/`libre_store`/`ELETRO10`, `model.calls=5`, reminder
+counts per step `[0,0,0,1,1]`, re-arm on second invocation),
+CF-04 nested-schema spec pin, CF-06 scope check (only `prompts.py`,
+`hooks.py`, `tests/**` changed). **No live runs in this slice** —
+the coordinator deploys post-merge and witnesses seq3/seq9 async
+within cap; live model choice remains unproven offline by design.
+
+

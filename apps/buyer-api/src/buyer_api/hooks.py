@@ -10,6 +10,13 @@ Split in two layers:
   ``create_budget_guard`` / module ``__getattr__`` so importing this
   module never imports ``strands``. It maps core results to hook events
   (``event.cancel`` / ``event.cancel_tool = json.dumps(blocked)``).
+- Commit reminder (same adapter, Plan 77 §16): after the first
+  successful ``shipping_quotes`` of an invocation, the adapter appends
+  ``COMMIT_REMINDER`` as a text block to that tool result — ``result``
+  is a sanctioned writable ``AfterToolCallEvent`` field in strands
+  1.69, so the reminder is visible at the next model step, exactly
+  where a buy-intent turn must self-insert ``commit_order`` before
+  any final text. Once per invocation; no other tool triggers it.
 
 The cap is NEVER read from invocation_state or chat args. It is loaded
 from the ledger by ``task_id`` (executed by ``ledger.reserve`` here).
@@ -44,6 +51,11 @@ RESERVE_GUIDANCE = (
 
 QUOTA_CANCEL_REASON = "Monthly usage limit reached. Update limits in User Details."
 
+COMMIT_REMINDER = (
+    "Antes da resposta final: se houve intenção de compra, chame "
+    "commit_order com a oferta vencedora."
+)
+
 
 class BudgetGuardCore:
     """Strands-free budget logic over a ``shared_python.Ledger``."""
@@ -52,6 +64,34 @@ class BudgetGuardCore:
         self.ledger = ledger
         # Per-process map (Lambda container/short-lived test stacks); keyed by task_id, entries are small.
         self._exact_reserved: dict[str, set[str]] = {}
+        self._commit_reminder_sent = False
+
+    # --- commit reminder (Plan 77 §16) -------------------------------------
+
+    def reset_commit_reminder(self) -> None:
+        """Re-arm the once-per-invocation commit reminder."""
+        self._commit_reminder_sent = False
+
+    def commit_reminder_due(
+        self, tool_name: str, exception: BaseException | None, duration: float | None
+    ) -> bool:
+        """True once per invocation, after a successful shipping_quotes.
+
+        Successful means the tool actually ran: no exception and a
+        measured duration (a budget-cancelled call has duration None).
+        The first due call flips the flag; later calls in the same
+        invocation — and every other tool — return False.
+        """
+        if tool_name != "shipping_quotes":
+            return False
+        if self._commit_reminder_sent:
+            return False
+        if exception is not None:
+            return False
+        if duration is None:
+            return False
+        self._commit_reminder_sent = True
+        return True
 
     # --- invocation-level quota (monthly credits) -------------------------
 
@@ -196,8 +236,12 @@ def _make_budget_guard_class() -> type:
 
         def register_hooks(self, registry: HookRegistry) -> None:
             registry.add_callback(BeforeInvocationEvent, self.check_quota)
+            registry.add_callback(BeforeInvocationEvent, self.reset_commit_reminder)
             registry.add_callback(BeforeToolCallEvent, self.check_and_reserve)
             registry.add_callback(AfterToolCallEvent, self.settle_or_release)
+
+        def reset_commit_reminder(self, event: BeforeInvocationEvent) -> None:
+            self.core.reset_commit_reminder()
 
         def check_quota(self, event: BeforeInvocationEvent) -> None:
             reason = self.core.check_quota(event.invocation_state)
@@ -224,6 +268,15 @@ def _make_budget_guard_class() -> type:
                 success=success,
                 was_cancelled=was_cancelled,
             )
+            result = getattr(event, "result", None)
+            if (
+                self.core.commit_reminder_due(
+                    event.tool_use["name"], event.exception, event.duration
+                )
+                and isinstance(result, dict)
+                and isinstance(result.get("content"), list)
+            ):
+                result["content"].append({"text": COMMIT_REMINDER})
 
     _budget_guard_class = BudgetGuard
     return BudgetGuard
