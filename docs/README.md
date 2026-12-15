@@ -89,6 +89,7 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 | `77-chat-sequences.md` | On-demand live-chat peace-of-mind checks (`benchmarks/chat_sequences.py`): 10 pt-BR sequences, NOT frozen acceptance; §8 first live run (H1 confirmed), §10 catalog-tool fix record | Landed via PR #123 (2026-12-14) — catalog tool exposed to the model |
 | `78-shadcn-p2-chat-spec.md` | shadcn Plan 72 P2 chat spec: MessageScroller, variant-owned bubbles, InputGroup composer, Sheet + state lifting (ACC-108…116 frozen by human) | Frozen spec (2026-12-14); P2-1/P2-2 landed via PRs #124/#125; P2-3 pending |
 | `79-green-blue-flow.md` | Green/blue per-turn flow diagram: free GREEN product resolve → fork A/B paid comparison → converge → D success (widget/feed cycle) / C failure (pre-blue retry), with state+budget tables, node→implementation mapping, assumptions, pt-BR slide lines | Docs-only spec (2026-12-15) — diagram of the human model; gaps marked honestly in §5 |
+| `80-traces-split-widget-spec.md` | Traces split-view + user-widget restructure spec: per-turn tool-trajectory enrichment (free/paid, done/blocked) into TRACE records, green/yellow/red tool chips with per-turn spend only, expandable messages by `task_id`, auto-refresh on chat terminal + circular refresh, widget direct-opens the Sheet as its topmost header (reverses Plan 78 F2/ACC-115 menu) | Spec-only (2026-12-15) — ACC-115 amendment + ACC-117…121 PROPOSED for human refreeze; decisions D1…D7 open |
 
 ## 3. References (`docs/references/`)
 
