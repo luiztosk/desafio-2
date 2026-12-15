@@ -268,9 +268,8 @@ describe("App session restore (Plan 69 §D-E)", () => {
     // Chat-id row shows the (truncated) newest session id.
     expect(screen.getByText("ID da conversa")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Copiar ID da conversa" })
-        .textContent,
-    ).toContain("sess-new");
+      document.querySelector(".conversation-session-id")?.textContent,
+    ).toBe("sess-new");
     // Exactly one detail fetch (newest, just-signed-in token); the
     // older stub stays lazy and nothing is sent.
     expect(loadSessionMock).toHaveBeenCalledTimes(1);
@@ -349,9 +348,8 @@ describe("App session restore (Plan 69 §D-E)", () => {
     expect(screen.getByText("Loja: TiendaLibre")).toBeTruthy();
     expect(screen.queryByText("Resposta mais recente.")).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Copiar ID da conversa" })
-        .textContent,
-    ).toContain("sess-old");
+      document.querySelector(".conversation-session-id")?.textContent,
+    ).toBe("sess-old");
     expect(loadSessionMock).toHaveBeenCalledTimes(2);
     expect(loadSessionMock).toHaveBeenCalledWith(
       token,
@@ -506,8 +504,14 @@ describe("App session restore (Plan 69 §D-E)", () => {
           created_at: "2026-12-14T09:00:00+00:00",
           updated_at: "2026-12-14T10:00:00+00:00",
         },
+        {
+          session_id: "sess-older-long-id",
+          title: "conversa antiga",
+          created_at: "2026-12-14T08:00:00+00:00",
+          updated_at: "2026-12-14T09:00:00+00:00",
+        },
       ],
-      count: 1,
+      count: 2,
       limit: 100,
     });
     loadSessionMock.mockResolvedValue(
@@ -526,6 +530,18 @@ describe("App session restore (Plan 69 §D-E)", () => {
       await screen.findByText("Olá! Envie uma mensagem para começar."),
     ).toBeTruthy();
     expect(screen.queryByText("ID da conversa")).toBeNull();
+    // The fresh conversation prepends at the top; the hydrated stubs
+    // keep their original relative order below it.
+    const items = document.querySelectorAll(".conversation-item");
+    expect(items).toHaveLength(3);
+    expect(items[0].getAttribute("aria-current")).toBe("true");
+    expect(items[0].textContent).toContain("Sem mensagens ainda");
+    expect(items[1].textContent).toContain("quero um fone");
+    expect(items[2].textContent).toContain("conversa antiga");
+    // Selecting the previously-newest item still switches to it.
+    fireEvent.click(items[1] as HTMLElement);
+    expect(await screen.findByText("Aqui está.")).toBeTruthy();
+    expect(items[1].getAttribute("aria-current")).toBe("true");
   });
 
   it("expires the session when the list load returns 401", async () => {
@@ -626,9 +642,8 @@ describe("App session restore (Plan 69 §D-E)", () => {
     // the list resolves.
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: "Copiar ID da conversa" })
-          .textContent,
-      ).toContain("sess-loc");
+        document.querySelector(".conversation-session-id")?.textContent,
+      ).toBe("sess-loc");
     });
 
     await act(async () => {

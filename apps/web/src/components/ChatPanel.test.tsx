@@ -925,6 +925,18 @@ describe("ChatPanel send icon and conversation id (draft supplement)", () => {
     }) as HTMLButtonElement;
   }
 
+  function shortIdSpan() {
+    return document.querySelector(".conversation-session-id");
+  }
+
+  function expectShortId(full: string) {
+    const span = shortIdSpan();
+    expect(span?.tagName).toBe("SPAN");
+    expect(span?.textContent).toBe(full.slice(0, 8));
+    expect(span?.getAttribute("title")).toBe(full);
+    expect(copyButton().getAttribute("title")).toBe(full);
+  }
+
   it("T1: send button is an icon-only submit in the block-end addon", () => {
     const { container } = renderPanel();
     const btn = screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement;
@@ -960,16 +972,31 @@ describe("ChatPanel send icon and conversation id (draft supplement)", () => {
     ).toBeNull();
     expect(container.querySelector(".conversation-session")).toBeNull();
     expect(container.querySelector(".conversation-session-id")).toBeNull();
+    expect(container.querySelector(".conversation-session-copy")).toBeNull();
   });
 
-  it("T4: present session renders short id, full title, exact name, type button", () => {
+  it("T4: present session renders short id span, full titles, exact icon button", () => {
     const { container } = renderPanel({ sessionId: FULL_A });
     const btn = copyButton();
-    expect(btn.textContent).toBe(FULL_A.slice(0, 8));
-    expect(btn.getAttribute("title")).toBe(FULL_A);
+    expectShortId(FULL_A);
+    const span = container.querySelector(".conversation-session-id");
+    expect(span?.closest("button")).toBeNull();
+    expect(span?.nextElementSibling).toBe(btn);
+    expect(btn.textContent).toBe("");
     expect(btn.getAttribute("aria-label")).toBe("Copiar ID da conversa");
     expect(btn.getAttribute("type")).toBe("button");
     expect(btn.type).toBe("button");
+    expect(btn.classList.contains("conversation-session-copy")).toBe(true);
+    const svg = btn.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    const paths = Array.from(btn.querySelectorAll("path")).map((p) =>
+      p.getAttribute("d"),
+    );
+    expect(paths).toEqual([
+      "M8 10a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2Z",
+      "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
+    ]);
     const row = container.querySelector(".conversation-session");
     expect(row).not.toBeNull();
     const label = row?.querySelector("span");
@@ -994,8 +1021,7 @@ describe("ChatPanel send icon and conversation id (draft supplement)", () => {
     const { container } = renderPanel({ sessionId: FULL_A });
     const btn = copyButton();
     expect(() => fireEvent.click(btn)).not.toThrow();
-    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
-    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+    expectShortId(FULL_A);
     expect(container.querySelector(".conversation-session")).not.toBeNull();
   });
 
@@ -1008,8 +1034,7 @@ describe("ChatPanel send icon and conversation id (draft supplement)", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith(FULL_A);
-    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
-    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+    expectShortId(FULL_A);
     expect(container.querySelector(".conversation-session")).not.toBeNull();
   });
 
@@ -1034,12 +1059,10 @@ describe("ChatPanel send icon and conversation id (draft supplement)", () => {
     ).toBeNull();
 
     utils.rerender(renderWith(FULL_A));
-    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
-    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+    expectShortId(FULL_A);
 
     utils.rerender(renderWith(FULL_B));
-    expect(copyButton().textContent).toBe(FULL_B.slice(0, 8));
-    expect(copyButton().getAttribute("title")).toBe(FULL_B);
+    expectShortId(FULL_B);
 
     utils.rerender(renderWith(null));
     expect(
@@ -1072,8 +1095,7 @@ describe("ChatPanel send icon and conversation id (draft supplement)", () => {
     }
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith(FULL_A);
-    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
-    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+    expectShortId(FULL_A);
   });
 
   it("H2/T9: send and scroll-down svg path data are the exact arrow glyphs", () => {
@@ -1120,6 +1142,7 @@ describe("ChatPanel send icon and conversation id (draft supplement)", () => {
     ).toBeNull();
     expect(container.querySelector(".conversation-session")).toBeNull();
     expect(container.querySelector(".conversation-session-id")).toBeNull();
+    expect(container.querySelector(".conversation-session-copy")).toBeNull();
   });
 
   it("H5/T12: rejected writeText is handled on the returned promise, UI unchanged", async () => {
@@ -1162,8 +1185,7 @@ describe("ChatPanel send icon and conversation id (draft supplement)", () => {
     rejectWrite(new Error("denied"));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls).toEqual([FULL_A]);
-    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
-    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+    expectShortId(FULL_A);
   });
 
   it("H6/T13: id row and copy follow the active conversation, not the first or a stale render", () => {
@@ -1189,15 +1211,13 @@ describe("ChatPanel send icon and conversation id (draft supplement)", () => {
       />
     );
     const utils = render(renderWithActive(second));
-    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
-    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+    expectShortId(FULL_A);
     fireEvent.click(copyButton());
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith(FULL_A);
 
     utils.rerender(renderWithActive(first));
-    expect(copyButton().textContent).toBe(FULL_B.slice(0, 8));
-    expect(copyButton().getAttribute("title")).toBe(FULL_B);
+    expectShortId(FULL_B);
     fireEvent.click(copyButton());
     expect(writeText).toHaveBeenCalledTimes(2);
     expect(writeText).toHaveBeenLastCalledWith(FULL_B);

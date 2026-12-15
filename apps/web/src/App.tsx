@@ -382,7 +382,7 @@ export default function App() {
 
   const handleNewConversation = () => {
     const conversation = createConversation();
-    setConversations((prev) => [...prev, conversation]);
+    setConversations((prev) => [conversation, ...prev]);
     setActiveId(conversation.id);
     setError(null);
   };

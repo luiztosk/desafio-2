@@ -234,6 +234,16 @@ describe("styles.css dark scrollbars and table scroll frame (ACC-119)", () => {
     expect(stylesCss).not.toMatch(/:root\s*\{[^}]*color-scheme/);
   });
 
+  it("pins always-visible vertical scrollbars on the transcript viewport and traces pane", () => {
+    expect(stylesCss).toMatch(
+      /\.transcript \[data-slot="message-scroller-viewport"\]\s*\{[^}]*overflow-y:\s*scroll/,
+    );
+    // First `.traces-pane {` occurrence is the desktop rule.
+    expect(stylesCss).toMatch(
+      /\.traces-pane\s*\{[^}]*overflow-y:\s*scroll/,
+    );
+  });
+
   it("pins the markdown table wrap scroll contract", () => {
     expect(stylesCss).toMatch(
       /\.markdown-table-wrap\s*\{[^}]*overflow-x:\s*auto/,
