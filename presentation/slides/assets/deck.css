@@ -186,22 +186,24 @@ kbd {
 .chip-logic { border-color: #9a86d8; color: #d9d2f5; }
 .g-arrow { color: var(--muted); font-size: 20px; }
 
-/* gauntlet station (Como): vertical stage list + side merge + engraving */
+/* gauntlet station (Como): horizontal pill graph + badges + feedback strip */
 .gauntlet-station .kicker { margin-bottom: 16px; }
 .gauntlet-station h2 { margin-bottom: 20px; }
 .gauntlet-cols { display: grid; grid-template-columns: 1.25fr .75fr; gap: 24px; margin-top: 4px; }
-.stage-merge-row { display: flex; gap: 16px; align-items: center; }
-.stage-list { list-style: none; display: grid; gap: 14px; flex: 1; }
-.stage-list li { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; font-size: 19px; line-height: 1.3; color: var(--text-2); }
-.stage-list li::after { content: "↓"; position: absolute; left: 22px; top: 100%; height: 14px; line-height: 14px; font-size: 13px; color: var(--proof); font-weight: 700; }
-.stage-list li:last-child::after { display: none; }
-.stage-list li.human-gate { border-color: var(--proof); color: var(--text); font-weight: 700; }
-.merge-side { max-width: 250px; flex-shrink: 0; text-align: center; }
-.merge-side .g-chip { display: inline-block; white-space: nowrap; }
-.merge-side .small { margin-top: 8px; font-size: 15px; line-height: 1.45; }
-.gauntlet-cols .checks { margin-top: 14px; gap: 8px; }
-.gauntlet-cols .checks li { padding: 10px 14px 10px 40px; font-size: 18px; line-height: 1.4; }
-.gauntlet-cols .checks li::before { left: 14px; top: 10px; font-size: 18px; }
+.pill-flow { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 34px 28px; }
+.pill { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 8px 10px; text-align: center; }
+.pill::after { content: "→"; position: absolute; right: -22px; top: 50%; transform: translateY(-50%); color: var(--proof); font-weight: 700; }
+.pill-flow li:nth-child(4n)::after, .pill-flow li:last-child::after { display: none; }
+.pill.human { border-color: var(--proof); }
+.pill-name { display: block; font-weight: 700; font-size: 17px; line-height: 1.25; color: var(--text); }
+.pill-sub { display: block; margin-top: 2px; font-size: 12px; line-height: 1.25; color: var(--muted); }
+.pill-badge { position: absolute; left: 50%; top: calc(100% + 5px); transform: translateX(-50%); white-space: nowrap; font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); }
+.badge-crap { border-color: #f26d6d; color: #f2a0a0; }
+.badge-mut { border-color: #3fb68b; color: #3fb68b; }
+.feedback-strip { margin-top: 38px; border-top: 1px dashed var(--line); padding-top: 10px; font-family: var(--mono); font-size: 13px; line-height: 1.45; color: var(--muted); text-align: center; }
+.merge-row { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-top: 12px; }
+.merge-pill { display: inline-block; white-space: nowrap; }
+.merge-note { margin: 0; font-size: 14px; line-height: 1.45; text-align: right; }
 .gauntlet-img { display: block; width: 100%; height: 100%; max-height: 560px; object-fit: cover; object-position: center; border: 1px solid var(--line); border-radius: 16px; }
 
 /* ROI-1 pricing table (compact; numbers right-aligned mono, cost emphasized) */

@@ -39,8 +39,8 @@ Reserve 90s para demo, 90s para números:
 ## Gauntlet (reserva · antes de Mutação)
 
 - Uma frase: "Quem fez não julga o próprio código: aceite congelado por humano antes do código, gates determinísticos fixados são a verdade, e volta no máximo 2 vezes pelo mesmo motivo."
-- Caminhar pelos estágios (inglês, de cima para baixo): Specifier → Human freezes (o humano congela o aceite) → Coder → Cleaner → Architect → Hardender → QA clean (só diff + gates crus); à direita, o Merge (coordinator) fecha o loop — merge só com gates verdes.
-- Corredor polonês: autor ≠ revisor, cada juiz é outro agente; loop-back máx. 2 voltas pelo mesmo motivo, depois volta ao dono e escala ao humano.
+- Caminhar pelo grafo (inglês, pills da esquerda para a direita): Specifier (spec + deltas Gherkin) → Human freeze → Coder (TDD + testes focados) → Cleaner (duplicação + CRAP + dead code; teto CRAP < 10, só splits que preservam comportamento) → Architect (deps direction, report-only) → Hardender (mutmut survivor killing; survivors morrem por pins só-de-testes, PASS = survived=0 e unchecked=0) → QA clean-context (aceite congelado via interfaces públicas; não roda CRAP nem mutmut) → PASS → Human sign-off.
+- Bounce-backs tracejados (CRAP≥10/clones, survivors, bounce do QA) voltam ao Coder, máx. 2 voltas e depois escala ao humano; Merge (coordinator) fecha o loop, só com gates verdes. Corredor polonês: autor ≠ revisor em cada estação.
 - Gatilho: reserva/perguntas — não desloca demo (90s) nem KPI (90s). Detalhe: `presentation/gauntlet.md`.
 
 ## Mutação (reserva · perguntas de confiança)
