@@ -1,0 +1,25 @@
+%%{init: {'themeVariables': {'edgeLabelBackground': '#14171d', 'labelColor': '#c9ced6'}}}%%
+flowchart LR
+    subgraph DECIDIR["Decidir produto"]
+        direction LR
+        PC["product_catalog"]
+    end
+    F{"Loja específica?"}
+    CE["Caminho Exato<br/>store_applicable_coupons<br/>shipping_quotes"]
+    MO["Melhores Ofertas<br/>aggregator_coupons<br/>shipping_quotes *"]
+    AP["Apresentar melhor oferta"]
+    DECIDIR --> F
+    F --> CE
+    F --> MO
+    CE --> AP
+    MO --> AP
+
+    classDef gratis fill:#0f2e1d,stroke:#2ea043,stroke-width:2px,color:#e8e6df
+    classDef pago fill:#33270a,stroke:#e8b64c,stroke-width:2px,color:#f5d78a
+    classDef logica fill:#241a3d,stroke:#9a86d8,stroke-width:2px,color:#d9d2f5
+
+    class PC gratis
+    class CE,MO pago
+    class F,AP logica
+
+    style DECIDIR fill:transparent,stroke:#9a86d8,stroke-width:2px,color:#d9d2f5

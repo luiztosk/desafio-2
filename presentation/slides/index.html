@@ -53,13 +53,13 @@
 
     <!-- 2 · SOLUÇÃO (2 min) -->
     <section class="step station wide carrier-pill" data-x="3750" data-y="180" data-rotate="1.5" data-scale="1.1"
-             data-notes="Solução (1:20–3:20). Caminhar pelo diagrama do turno: caixa tracejada = um turno; verde grátis resolve o produto exato; fork violeta (lógica) — fixa vai ao exato + frete, aberta compara todas; converge na lógica e o sucesso abre o próximo turno na mesma sessão. Ênfases: (1) o teto é verificado ANTES de assinar e o chat não pode aumentá-lo; (2) cada consulta paga só é cobrada via x402 402→assinatura→retry; (3) o facilitador CDP liquida em USDC na Base Sepolia. Traces verde/amarelo/vermelho já construídos e no ar (split view Plan 80: chips por ferramenta + gasto por turno). Exemplo: carrinho na LojaMara com cupom PRIMEIRA30.">
+             data-notes="Solução (1:20–3:20). Decidir produto: tool call grátis product_catalog resolve o produto; Loja específica? (decisor violeta) — sim: Caminho Exato (store_applicable_coupons + shipping_quotes pagos); não: Melhores Ofertas (aggregator_coupons + shipping_quotes*, *só se couber no budget); fim: Apresentar melhor oferta. Ênfases: (1) o teto é verificado ANTES de assinar e o chat não pode aumentá-lo; (2) cada consulta paga só é cobrada via x402 402→assinatura→retry; (3) o facilitador CDP liquida em USDC na Base Sepolia. Traces verde/amarelo/vermelho já construídos e no ar (split view Plan 80: chips por ferramenta + gasto por turno). Exemplo: carrinho na LojaMara com cupom PRIMEIRA30.">
       <p class="kicker"><span class="phase">2 min</span> A solução</p>
       <h2>Um agente que só paga quando <em>vale a pena</em>.</h2>
-      <div class="solucao-diagram"><img src="../assets/turn-cycle.png" alt="Diagrama do turno: verde grátis resolve o produto; fork violeta de lógica; âmbar pago compara cupom e frete; converge e o sucesso abre o próximo turno"></div>
-      <p class="diagram-caption">Verde grátis resolve o produto; âmbar pago compara cupom e frete no orçamento do turno.</p>
+      <div class="solucao-diagram"><img src="../assets/solution-flow.png" alt="Diagrama: Decidir produto chama product_catalog (grátis); Loja específica? leva ao Caminho Exato (store_applicable_coupons, shipping_quotes) ou às Melhores Ofertas (aggregator_coupons, shipping_quotes); ambas convergem em Apresentar melhor oferta"></div>
+      <p class="diagram-caption">Verde grátis decide o produto; loja específica: caminho exato; sem loja: melhores ofertas — pago só onde muda a decisão.*</p>
       <p class="legend-chips"><span class="g-chip">Verde · grátis</span> <span class="g-chip chip-paid">Âmbar · pago</span> <span class="g-chip chip-logic">Violeta · lógica</span> <span class="g-chip"><strong>Traces ao vivo</strong>: verde grátis · amarelo pago · vermelho erro</span></p>
-      <p class="footnote">Se o facilitador rejeita, o recurso <strong>nunca</strong> é entregue: falha fechada (fail-closed), zero gasto.</p>
+      <p class="footnote">Se o facilitador rejeita, o recurso <strong>nunca</strong> é entregue: falha fechada (fail-closed), zero gasto. * Nas melhores ofertas, shipping_quotes só roda se couber no budget.</p>
     </section>
 
     <!-- 3 · RESULTADO (3 min) -->

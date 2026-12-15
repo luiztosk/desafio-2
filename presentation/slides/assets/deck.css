@@ -163,7 +163,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* solution diagram (turn-cycle PNG) + caption + legend chips.
+/* solution diagram (solution-flow PNG) + caption + legend chips.
    Solid .g-chip marks the traces legend as shipped (split view, Plan 80). */
 .solucao-diagram { width: 80%; margin: 8px auto 16px; }
 .solucao-diagram img { width: 100%; height: auto; display: block; }
@@ -180,7 +180,7 @@ kbd {
 .gauntlet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 32px; }
 .g-step { display: inline-flex; align-items: center; gap: 8px; }
 .g-chip.accent { border-color: var(--proof); color: var(--text); }
-/* turn-cycle legend: amber = paid tools, violet = logic/fork (diagram axis,
+/* solution-flow legend: amber = paid tools, violet = logic/decider (diagram axis,
    distinct from the traces traffic-light chip, which stays plain .g-chip) */
 .chip-paid { border-color: #e8b64c; color: #f5d78a; }
 .chip-logic { border-color: #9a86d8; color: #d9d2f5; }
