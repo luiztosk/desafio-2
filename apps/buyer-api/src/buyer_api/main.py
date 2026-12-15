@@ -102,6 +102,14 @@ class SettingsRequest(BaseModel):
     disabled_tools: list[Any] = Field(default_factory=list)
 
 
+class SessionStarRequest(BaseModel):
+    """Star toggle body (Plan 80 §B.7.8): required strict JSON bool."""
+
+    model_config = ConfigDict(strict=True)
+
+    starred: bool
+
+
 class InviteRequest(BaseModel):
     """Admin-invite body (Plan 55 §D5.1): strict types, no extra keys.
 
@@ -338,6 +346,7 @@ def _session_summary(record: SessionRecord) -> dict[str, Any]:
         "title": _session_display_title(record),
         "created_at": record.created_at,
         "updated_at": record.updated_at,
+        "starred": record.starred,
     }
 
 
@@ -1108,6 +1117,39 @@ def create_app(
             "agent_state": copy.deepcopy(record.agent_state),
             "history": copy.deepcopy(record.history),
         }
+
+    @app.patch("/sessions/{session_id}")
+    def patch_session_star(
+        session_id: str,
+        payload: SessionStarRequest,
+        claims: dict[str, Any] = auth_dependency,
+    ) -> dict[str, Any]:
+        # Plan 80 §B.7.8: own-scope star toggle. Nonexistent AND
+        # foreign both 404 with identical bodies (no existence
+        # oracle; deliberately not _resolve_session's foreign-403).
+        sub = _require_sub(claims)
+        saved: SessionRecord | None = None
+        for _attempt in range(3):
+            try:
+                record = resolved_sessions.get(session_id)
+            except Exception:  # noqa: BLE001  (generic 500; never leak store text)
+                raise _session_unavailable() from None
+            if record is None or record.owner_sub != sub:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Session not found",
+                )
+            record.starred = payload.starred
+            try:
+                saved = resolved_sessions.save(record)
+                break
+            except SessionVersionConflict:
+                continue
+            except Exception:  # noqa: BLE001  (generic 500; never leak store text)
+                raise _session_unavailable() from None
+        if saved is None:
+            raise _session_unavailable()
+        return _session_summary(saved)
 
     @app.get("/traces")
     def get_own_traces(

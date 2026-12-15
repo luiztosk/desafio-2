@@ -49,7 +49,7 @@ SENTINEL = {
 PT_LINE = "- Always answer the user in Portuguese, never in English."
 TASK_ID = "task-hardening-a2"
 SESSION_UPDATE = (
-    "SET agent_state = :as, history = :hist, title = :title, "
+    "SET agent_state = :as, history = :hist, title = :title, starred = :starred, "
     "version = :newv, updated_at = :ts"
 )
 
@@ -398,6 +398,7 @@ class _FakeTable:
         item["agent_state"] = copy.deepcopy(values[":as"])
         item["history"] = copy.deepcopy(values[":hist"])
         item["title"] = copy.deepcopy(values[":title"])
+        item["starred"] = copy.deepcopy(values[":starred"])
         item["version"] = values[":newv"]
         item["updated_at"] = values[":ts"]
         return {"Attributes": copy.deepcopy(item)}

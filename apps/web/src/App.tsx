@@ -12,7 +12,7 @@ import { ActivityIcon } from "./components/AuthoredIcons";
 import TracePanel, { useTracesState } from "./components/TracePanel";
 import AuthScreen from "./components/AuthScreen";
 import { Button } from "./components/ui/button";
-import { ApiError, createChatTask, getChatTask, loadSession, loadSessions } from "./apiClient";
+import { ApiError, createChatTask, getChatTask, loadSession, loadSessions, setSessionStarred } from "./apiClient";
 import { pollChatTask } from "./lib/chatPolling";
 import { createChatProgressManager } from "./lib/chatProgressWs";
 import type { ChatProgressManager } from "./lib/chatProgressWs";
@@ -100,6 +100,17 @@ function toSignInErrorMessage(error: unknown): string {
 function truncateLabel(text: string): string {
   const trimmed = text.trim();
   return trimmed.length > 40 ? `${trimmed.slice(0, 40)}…` : trimmed;
+}
+
+// Stable starred-first partition (Plan 80 §B.7.8): starred group
+// first, relative order preserved within each group.
+function stableStarredFirst(
+  convs: LocalConversation[],
+): LocalConversation[] {
+  return [
+    ...convs.filter((c) => c.starred),
+    ...convs.filter((c) => !c.starred),
+  ];
 }
 
 export default function App() {
@@ -236,6 +247,7 @@ export default function App() {
           status: "open",
           turns: [],
           hydrated: false,
+          starred: summary.starred ?? false,
         }));
         setConversations((prev) => {
           const knownSessions = new Set(
@@ -430,6 +442,59 @@ export default function App() {
     setConversations((prev) =>
       prev.map((c) => (c.id === id ? updater(c) : c)),
     );
+  };
+
+  // Star toggle (Plan 80 §B.7.8): optimistic flip + stable
+  // starred-first partition; the server echo wins when present
+  // (absent echo keeps the optimistic value, §B.7.7(iv) precedent);
+  // errors roll back to the pre-toggle snapshot wholesale, except
+  // 401 which routes through the session-expired funnel. A settle
+  // after an account switch (epoch change) is ignored entirely.
+  const toggleStarred = (id: string) => {
+    const conv = conversations.find((c) => c.id === id);
+    if (!conv || conv.sessionId === null || !idToken) {
+      return;
+    }
+    const sessionId = conv.sessionId;
+    const token = idToken;
+    const epochSnapshot = tokenEpochRef.current;
+    const snapshot = conversations;
+    const next = !(conv.starred ?? false);
+    setConversations((prev) =>
+      stableStarredFirst(
+        prev.map((c) => (c.id === id ? { ...c, starred: next } : c)),
+      ),
+    );
+    void (async () => {
+      try {
+        const echo = await setSessionStarred(token, sessionId, next);
+        if (tokenEpochRef.current !== epochSnapshot) {
+          return;
+        }
+        if (
+          echo &&
+          typeof echo.starred === "boolean" &&
+          echo.starred !== next
+        ) {
+          setConversations((prev) =>
+            stableStarredFirst(
+              prev.map((c) =>
+                c.id === id ? { ...c, starred: echo.starred } : c,
+              ),
+            ),
+          );
+        }
+      } catch (err) {
+        if (tokenEpochRef.current !== epochSnapshot) {
+          return;
+        }
+        if (err instanceof ApiError && err.status === 401) {
+          void handleSessionExpired();
+          return;
+        }
+        setConversations(snapshot);
+      }
+    })();
   };
 
   const handleNewConversation = () => {
@@ -864,6 +929,7 @@ export default function App() {
           onNewConversation={handleNewConversation}
           onSend={handleSend}
           onRetry={handleRetry}
+          onToggleStar={toggleStarred}
         />
         {tracesOpen ? (
           <TracePanel

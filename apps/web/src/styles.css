@@ -384,6 +384,8 @@ legend {
   font: inherit;
   cursor: pointer;
   width: 100%;
+  flex: 1;
+  min-width: 0;
   text-align: left;
   box-sizing: border-box;
   overflow: hidden;
@@ -405,6 +407,37 @@ legend {
 
 .conversation-list li {
   margin-bottom: 8px;
+}
+
+.conversation-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.conversation-star {
+  background: transparent;
+  border: 0;
+  padding: 2px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.conversation-star[aria-pressed="true"] {
+  color: var(--proof);
+}
+
+.conversation-star:disabled {
+  cursor: default;
+}
+
+.conversation-star svg {
+  width: 16px;
+  height: 16px;
 }
 
 .conversation-note {

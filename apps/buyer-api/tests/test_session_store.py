@@ -27,7 +27,7 @@ from buyer_api.turn_runner import TurnOutcome
 from shared_python.in_memory_ledger import InMemoryLedger
 
 SESSION_UPDATE = (
-    "SET agent_state = :as, history = :hist, title = :title, "
+    "SET agent_state = :as, history = :hist, title = :title, starred = :starred, "
     "version = :newv, updated_at = :ts"
 )
 TRIO = {"product_id": None, "locked_store": None, "coupon_code": None}
@@ -97,6 +97,7 @@ class FakeSessionTable:
             item["agent_state"] = copy.deepcopy(values[":as"])
             item["history"] = copy.deepcopy(values[":hist"])
             item["title"] = copy.deepcopy(values[":title"])
+            item["starred"] = copy.deepcopy(values[":starred"])
             item["version"] = values[":newv"]
             item["updated_at"] = values[":ts"]
             return {"Attributes": copy.deepcopy(item)}

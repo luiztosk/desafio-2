@@ -8520,7 +8520,7 @@ from buyer_api.stores import _version_from_item as _sessmirror_version_from
 
 _SESSMIRROR_TRIO = {"product_id": None, "locked_store": None, "coupon_code": None}
 _SESSMIRROR_UPDATE = (
-    "SET agent_state = :as, history = :hist, title = :title, "
+    "SET agent_state = :as, history = :hist, title = :title, starred = :starred, "
     "version = :newv, updated_at = :ts"
 )
 
@@ -8604,6 +8604,7 @@ class _SessMirrorTable:
             item["agent_state"] = copy.deepcopy(values[":as"])
             item["history"] = copy.deepcopy(values[":hist"])
             item["title"] = copy.deepcopy(values[":title"])
+            item["starred"] = copy.deepcopy(values[":starred"])
             item["version"] = values[":newv"]
             item["updated_at"] = values[":ts"]
             return {"Attributes": copy.deepcopy(item)}
@@ -8908,9 +8909,11 @@ def test_sessmirror_dynamo_create_exact_wire_and_get_defaults():
     item = put["Item"]
     assert set(item) == {
         "pk", "sk", "schema_version", "session_id", "owner_sub",
-        "agent_state", "history", "title", "version", "created_at", "updated_at",
+        "agent_state", "history", "title", "starred", "version",
+        "created_at", "updated_at",
     }
     assert item["title"] is None
+    assert item["starred"] is False
     assert item["pk"] == f"SESSION#{record.session_id}"
     assert item["sk"] == "SESSION"
     assert item["schema_version"] == Decimal(1)
@@ -9025,7 +9028,7 @@ def test_sessmirror_dynamo_save_exact_wire_increment_and_cas():
     assert update["UpdateExpression"] == _SESSMIRROR_UPDATE
     assert update["ConditionExpression"] == "version = :oldv"
     values = update["ExpressionAttributeValues"]
-    assert set(values) == {":as", ":hist", ":title", ":newv", ":oldv", ":ts"}
+    assert set(values) == {":as", ":hist", ":title", ":starred", ":newv", ":oldv", ":ts"}
     assert values[":newv"] == Decimal(1) and isinstance(values[":newv"], Decimal)
     assert values[":oldv"] == Decimal(0) and isinstance(values[":oldv"], Decimal)
     assert values[":ts"] == saved.updated_at
@@ -9834,6 +9837,7 @@ class _SessMirrorCombinedTable(_LedgerCompFake):
                 item["agent_state"] = copy.deepcopy(values[":as"])
                 item["history"] = copy.deepcopy(values[":hist"])
                 item["title"] = copy.deepcopy(values[":title"])
+                item["starred"] = copy.deepcopy(values[":starred"])
                 item["version"] = values[":newv"]
                 item["updated_at"] = values[":ts"]
                 return {"Attributes": copy.deepcopy(item)}
@@ -10010,7 +10014,7 @@ def test_sessread_list_isolation_order_params_ignored():
     ]
     assert body["sessions"][0]["title"] == "olá, quero comprar"
     for summary in body["sessions"]:
-        assert set(summary) == {"session_id", "title", "created_at", "updated_at"}
+        assert set(summary) == {"session_id", "title", "created_at", "updated_at", "starred"}
     assert "sess-b1" not in response.text
     assert client.get("/sessions").status_code == 401
     nosub = {"Authorization": "Bearer chatmirror-token-nosub"}
@@ -10411,4 +10415,91 @@ def test_sesshard_collect_budget_boundary_and_skip_counting():
             "user-a",
             0,
         )
+
+
+# --- Session-star mutation hardening (Plan 80 §B.7.8) ---
+# Direct unit pins for the starred wiring in _session_copy and
+# _session_from_item. Identity assertions (`is True`/`is False`)
+# distinguish the original from None-valued, omitted-kwarg,
+# wrong-key and inverted-comparison mutants of both expressions.
+
+
+def _sessstar_item(**overrides):
+    item = {
+        "pk": "SESSION#sess-star-x",
+        "sk": "SESSION",
+        "schema_version": Decimal(1),
+        "session_id": "sess-star-x",
+        "owner_sub": "user-a",
+        "version": Decimal(3),
+        "created_at": "2026-12-14T09:00:00+00:00",
+        "updated_at": "2026-12-14T10:00:00+00:00",
+        "title": "star-title",
+    }
+    item.update(overrides)
+    return item
+
+
+@pytest.mark.parametrize("starred", [True, False])
+def test_sessstar_session_copy_starred_exact(starred):
+    lock = _sessmirror_threading.Lock()
+    source = SessionRecord(
+        owner_sub="owner-star",
+        session_id="sess-star-x",
+        agent_state={**_SESSMIRROR_TRIO, "draft_product_name": "fone"},
+        history=[{"role": "user", "content": "oi"}],
+        lock=_sessmirror_threading.Lock(),
+        version=7,
+        created_at="CREATED-STAR",
+        updated_at="UPDATED-STAR",
+        title="star-title",
+        starred=starred,
+    )
+    copied = _sessmirror_copy(source, lock)
+    assert copied.starred is starred
+    assert type(copied.starred) is bool
+    assert copied.owner_sub == "owner-star"
+    assert copied.session_id == "sess-star-x"
+    assert copied.version == 7
+    assert copied.created_at == "CREATED-STAR"
+    assert copied.updated_at == "UPDATED-STAR"
+    assert copied.title == "star-title"
+    assert copied.lock is lock
+
+
+@pytest.mark.parametrize(
+    "stored,expected",
+    [
+        (True, True),
+        (False, False),
+        (1, False),
+        (0, False),
+        (Decimal(1), False),
+        (Decimal(0), False),
+        ("yes", False),
+        ("true", False),
+        ("", False),
+        (None, False),
+        ([True], False),
+        ({"v": True}, False),
+    ],
+)
+def test_sessstar_from_item_starred_strict_bool(stored, expected):
+    record = _sessmirror_from_item(_sessstar_item(starred=stored), "sess-star-x")
+    assert record.starred is expected
+    assert type(record.starred) is bool
+    assert record.owner_sub == "user-a"
+    assert record.session_id == "sess-star-x"
+    assert record.version == 3
+    assert record.created_at == "2026-12-14T09:00:00+00:00"
+    assert record.updated_at == "2026-12-14T10:00:00+00:00"
+    assert record.title == "star-title"
+
+
+def test_sessstar_from_item_starred_absent_is_false():
+    item = _sessstar_item()
+    assert "starred" not in item
+    record = _sessmirror_from_item(item, "sess-star-x")
+    assert record.starred is False
+    assert type(record.starred) is bool
 

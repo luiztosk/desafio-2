@@ -794,6 +794,216 @@ optimistic list instead of rolling back a successful save
 (B.7.7). The coder decides only seam names and local state
 mechanics inside these semantics.
 
+#### B.7.8 Session star/favorite (slice/session-star)
+
+Working spec for `slice/session-star` (branch
+`slice/session-star` @ `e2a396a`, after tool-toggles #170).
+Human request (approved via coordinator): favorite/pin a
+session with a small 5-point star — grey outline when off,
+yellow fill when on — bookmarking chats to surface easily,
+starred-first ordering. `features/**` is **immutable** here,
+exactly as in B.7: **no ACC covers starring and no Gherkin
+delta is proposed**; acceptance is this section plus the
+supplement tests in the last bullet group below, with frozen
+ACC-001…121 required to stay green via the pinned gates
+(behavior + mutation + coverage + CRAP < 10 + dependencies;
+ADR 0005). No renumbering anywhere.
+
+**Backend store (`stores.py`):**
+
+- `SessionRecord` gains a last field `starred: bool = False`
+  (after `title`). `_session_copy` carries it verbatim.
+- `_session_from_item` reads stored `starred`: stored `True`
+  ⇒ `True`; absent or anything else ⇒ `False`. Schema-v1
+  compatible, verified against the code: the gate
+  (`int(schema_version) > 1` ⇒ `ValueError`, `stores.py:344-346`)
+  tolerates an absent `starred` because the field is simply
+  never read today; absent ⇒ `False` mirrors the task-ledger
+  analogue `_schema_version_from` (absent = 1, `tasks.py:69-74`).
+  No migration, no schema bump.
+- `DynamoSessionStore.create` item includes `"starred": False`
+  (native bool). `DynamoSessionStore.save` SET list gains
+  `starred = :starred` (native bool value) so a later turn
+  write-back can never drop a toggle. Values are stored as
+  native Dynamo BOOL, never as numbers/strings.
+- Sort: `_sort_sessions_desc` becomes **starred-first, then
+  `updated_at` desc, then `session_id` desc** tiebreak —
+  key `(starred, updated_at, session_id)`, `reverse=True`.
+  Tie behavior, explicitly: two starred sessions order by
+  `updated_at` desc (newest first); equal `updated_at`
+  (within either group) orders by `session_id` desc —
+  deterministic, no insertion-order dependence.
+  `SessionStore.list_by_owner` docstring and the
+  `_sort_sessions_desc` docstring are updated to state this.
+
+**Backend endpoint (`main.py` only):**
+
+- **Choice: `PATCH /sessions/{session_id}`** with JSON body
+  `{"starred": bool}` — required field, pydantic model in
+  `main.py` beside `SettingsRequest`, with
+  `ConfigDict(strict=True)` so `starred` must be a JSON bool
+  (strictness is load-bearing: without it `"true"`/`1` would
+  coerce). Missing or non-bool `starred` ⇒ framework **422**.
+  Not `POST .../star`: PATCH-with-body is the state-set
+  verb and keeps the resource URL canonical.
+- Handler is appended immediately after `GET
+  /sessions/{session_id}` (after `main.py:1110`, before
+  `GET /traces`). `GET /tools` (`main.py:987`) is untouched.
+- Own-scope, existence-oracle-free: auth dependency +
+  `_require_sub` first (401 before any store read), then
+  store `get`. **Nonexistent AND other-owner both ⇒ 404
+  `{"detail": "Session not found"}` with identical bodies.**
+  This is a deliberate deviation from `GET /sessions/{id}`,
+  whose foreign case is 403 via `_resolve_session`
+  (`main.py:204-207`): the star endpoint must not leak
+  existence, so it does not reuse `_resolve_session`.
+- Store faults (including the unsupported-schema `ValueError`
+  from `_session_from_item`) ⇒ generic 500 via the existing
+  `_session_unavailable()` / `_log_session_unavailable()`;
+  seam text never leaks into the response or the log line.
+- Persist: `record.starred = <body value>`, then
+  `session_store.save(record)` (CAS). Bounded retry on
+  `SessionVersionConflict`: re-`get`, re-check own-scope
+  (a record that became foreign/vanished mid-retry ⇒ the
+  same 404), re-set, save — **max 3 attempts**, then generic
+  500. Documented side effect: `save` bumps `version` and
+  `updated_at`, so a newly starred session sorts newest
+  within the starred group on the next list.
+- Response **200**: `_session_summary(saved)`. `_session_summary`
+  gains `"starred": record.starred` (bool), so `GET /sessions`
+  exposes `starred` and inherits the new starred-first order
+  via `list_by_owner`. `GET /sessions/{session_id}` detail is
+  **unchanged** (no `starred` key in the detail body).
+
+**Frontend (`apps/web` only):**
+
+- `types.ts`: `SessionSummaryView` gains `starred?: boolean`
+  (absent ⇒ `False` tolerance, the B.7.7(iv) toggle-echo
+  precedent). `apiClient.ts` gains
+  `setSessionStarred(token, sessionId, starred)` ⇒
+  `PATCH /sessions/{encodeURIComponent(sessionId)}`, JSON
+  body `{"starred": starred}`, bearer via the existing
+  `requestJson(path, init, token)` seam (`apiClient.ts:90-94`),
+  returning the summary payload type.
+- `AuthoredIcons.tsx`: new `StarIcon` following the
+  `ActivityIcon`/`CopyIcon` precedent (authored shell, path
+  data only). The lucide `"star"` path data must be
+  verified by the coder against the installed
+  `lucide-react@1.91.0` `star.mjs` at implementation time
+  (package confinement to `ui/**` unchanged; this worktree
+  has no `node_modules`, so the check belongs to the coder's
+  post-install pass — no path literal is frozen here).
+  Fill seam (specifier picks the simpler option):
+  `AuthoredIconShell` gains an optional `fill` prop,
+  default `"none"` (existing icons byte-unchanged);
+  `StarIcon` takes a filled flag and passes
+  `fill="currentColor"` when on, `"none"` when off.
+- `ChatPanel.tsx`: `LocalConversation` gains
+  `starred?: boolean`. Each session-list row renders a star
+  `<button>` as a **sibling** of the `conversation-item`
+  button inside the same `<li>` (never nested — invalid
+  interactive-in-interactive), in a flex row. The star is
+  **always rendered** in every row; `disabled` iff
+  `sessionId === null` (a placeholder was never persisted
+  server-side and cannot be starred). `aria-pressed={starred}`,
+  `aria-label` pt-BR exactly `"Favoritar conversa"` (off) /
+  `"Desfavoritar conversa"` (on); `title` carries the same
+  string. Click ⇒ `props.onToggleStar?.(conversation.id)`;
+  `ChatPanelProps.onToggleStar` is optional, so existing
+  renders/tests without the handler are unaffected. Clicking
+  the star must **not** select the conversation.
+- `App.tsx`: hydrate stubs set `starred` from
+  `summary.starred ?? false` (`hydrateSessions` stub map).
+  `onToggleStar`: optimistic flip of that conversation's
+  `starred` plus a **stable starred-first partition** of the
+  conversations array (starred group first, relative order
+  preserved within each group — an in-place move, because
+  the hydrate merge only appends fresh stubs and never
+  reorders or updates existing ones, verified at
+  `App.tsx:240-276`). The next backend hydrate is
+  authoritative; its within-group `updated_at` order may
+  differ from the optimistic partition — accepted, documented.
+  On success, trust the server echo `starred` when present
+  (absent echo keeps the optimistic value, B.7.7(iv)). On
+  error, roll back by restoring the pre-toggle snapshot
+  array wholesale (order + flags). On `ApiError` **401**,
+  route through the existing session-expired funnel
+  (`handleSessionExpired` → `clearSession()`, sign-in view —
+  the same leg `hydrateSessions` uses via `backgroundError`)
+  instead of rolling back. Epoch guard mirroring
+  `hydrateSessions`: snapshot `tokenEpochRef` at toggle
+  start; a settle arriving after an account switch is
+  ignored entirely (no echo adoption, no rollback, no
+  funnel). No error banner/toast for toggle failure.
+  A placeholder (`sessionId === null`) never calls the API.
+- `styles.css`: `.conversation-star` button chrome mirroring
+  `.conversation-session-copy` (transparent, borderless,
+  inline-flex). Colors are **bridge tokens only, zero raw
+  values**: off ⇒ `color: var(--text-muted)` (grey outline,
+  fill none); on (`[aria-pressed="true"]`) ⇒
+  `color: var(--proof)` (gold `#e8b64c` semantic,
+  `design/identity/tokens.css:47`) with the svg filled via
+  `fill: currentColor` when filled ⇒ yellow/gold fill.
+  Grey-off is `--text-muted` (`tokens.css:42`). svg sized
+  like the copy-icon precedent (16px).
+
+**Acceptance supplements (exact-value tests, coder-written
+TDD-first; not ACC):**
+
+- *Backend:* record default absent⇒`False`; Dynamo item
+  without `starred` via `_session_from_item`/fake table ⇒
+  `False`; toggle roundtrip in `InMemorySessionStore` **and**
+  Dynamo-fake store (including a subsequent turn-style save
+  preserving `starred`); `PATCH` own ⇒ 200 summary with
+  `starred` true, then false; `PATCH` foreign ⇒ 404 body
+  identical to nonexistent ⇒ 404; `PATCH` unauthenticated ⇒
+  401 (store not read); `PATCH` missing/non-bool `starred` ⇒
+  422; `GET /sessions` exposes `starred` and orders
+  starred-first / `updated_at` desc / `session_id` desc —
+  including an explicit equal-`updated_at` tie pin; update
+  the existing exact-shape pin in `test_session_reads.py`
+  (`set(summary) == {…}`) to include `"starred"`.
+- *Frontend:* `ChatPanel` renders off (`aria-pressed`
+  false, `Favoritar conversa`), on (`true`,
+  `Desfavoritar conversa`), and placeholder disabled;
+  star click calls `onToggleStar` with the conversation id
+  and does not select; `App` hydrate stub with
+  `starred: true` renders pressed; optimistic order move on
+  toggle with no reload; rollback to snapshot order+state on
+  API reject; success calls
+  `setSessionStarred(token, sessionId, next)`; `apiClient`
+  `PATCH` url escaped + method + JSON body + bearer.
+- *Regression:* frozen ACC-001…121 stay green via the pinned
+  gates; no `features/**` file changes. Gates are the
+  principal's one later run — the specifier runs none.
+
+**Touch scope (hard guard for the coder):** only
+`apps/buyer-api` (`stores.py`, `main.py`), `apps/web`
+(`types.ts`, `apiClient.ts`, `AuthoredIcons.tsx`,
+`ChatPanel.tsx`, `App.tsx`, `styles.css`, plus their tests),
+`tests/**` including `apps/buyer-api/tests`, and this
+§B.7.8 note. Forbidden: `features/**`, `infra/**`,
+`design/**`, `scripts/gates/**`, root manifests/lockfiles,
+seller/shared packages, and the `GET /tools` handler.
+
+**Ambiguities resolved here (specifier, simpler
+behavior-preserving option):** (i) §B.7.8 is inserted
+after §B.7.7 and before §C (the doc's structural append
+point), not at EOF after the Handoff block; (ii) foreign ⇒
+404 on the star endpoint, deviating from `GET`-detail's
+foreign-403, because a single-purpose existence-oracle-free
+verb must not confirm ownership probing; (iii) optimistic
+ordering is a stable partition, not a refetch, because the
+hydrate merge never reorders existing stubs — the next
+hydrate remains authoritative; (iv) 401 on toggle follows
+the existing session-expired funnel rather than rollback,
+because a dead token invalidates the whole local slate, not
+just the flip; (v) the shell `fill` prop defaulting to
+`"none"` is the chosen seam over a parallel star-only shell,
+because every existing icon stays byte-identical. The coder
+decides only seam names and local state mechanics inside
+these semantics.
+
 ## C. Laws audit + acceptance deltas + screenshots
 
 ### C.1 Which frozen ACCs/laws each change touches
