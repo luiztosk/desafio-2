@@ -24,7 +24,7 @@ const buyerProxy = {
 // the served HTML is replaced. The real header policy belongs to a
 // response-headers policy when a distribution fronts the bucket.
 const PRODUCTION_CSP =
-  "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; connect-src 'self' https://cognito-idp.us-east-1.amazonaws.com https://*.execute-api.us-east-1.amazonaws.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'";
+  "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; connect-src 'self' https://cognito-idp.us-east-1.amazonaws.com https://*.execute-api.us-east-1.amazonaws.com wss://*.execute-api.us-east-1.amazonaws.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'";
 
 function productionCsp(): Plugin {
   return {

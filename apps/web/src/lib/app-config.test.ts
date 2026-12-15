@@ -49,9 +49,33 @@ describe("resolveAppConfig", () => {
       cognitoUserPoolClientId: null,
       cognitoRegion: null,
       buyerApiBaseUrl: null,
+      wsUrl: null,
       publicSignUpEnabled: false,
       configured: false,
     });
+  });
+
+  it("resolves wsUrl from VITE_WS_URL: runtime wins, build fallback, whitespace unset", () => {
+    expect(
+      resolveAppConfig(
+        { VITE_WS_URL: "runtime-ws.example/prod" },
+        { VITE_WS_URL: "build-ws.example/prod" },
+      ).wsUrl,
+    ).toBe("runtime-ws.example/prod");
+    expect(
+      resolveAppConfig(
+        { VITE_WS_URL: "   " },
+        { VITE_WS_URL: "build-ws.example/prod" },
+      ).wsUrl,
+    ).toBe("build-ws.example/prod");
+    expect(
+      resolveAppConfig({ VITE_WS_URL: "  padded.example/prod  " }, {}).wsUrl,
+    ).toBe("padded.example/prod");
+    expect(resolveAppConfig({}, {}).wsUrl).toBeNull();
+    // wsUrl never affects the cognito `configured` gate.
+    expect(
+      resolveAppConfig({ VITE_WS_URL: "ws.example/prod" }, {}).configured,
+    ).toBe(false);
   });
 
   it("is configured only when pool id and client id are both present", () => {

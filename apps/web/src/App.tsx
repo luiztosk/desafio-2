@@ -14,7 +14,9 @@ import AuthScreen from "./components/AuthScreen";
 import { Button } from "./components/ui/button";
 import { ApiError, createChatTask, getChatTask, loadSession, loadSessions } from "./apiClient";
 import { pollChatTask } from "./lib/chatPolling";
-import type { ChatRequest } from "./types";
+import { createChatProgressManager } from "./lib/chatProgressWs";
+import type { ChatProgressManager } from "./lib/chatProgressWs";
+import type { ChatRequest, WsProgressFrame } from "./types";
 import { appConfig } from "./lib/app-config";
 import {
   configureAuth,
@@ -122,6 +124,41 @@ export default function App() {
   const loadTracesRef = useRef<() => Promise<void>>(async () => {});
   const pollCancelRef = useRef<(() => void) | null>(null);
   const unmountedRef = useRef(false);
+  // WS progress singleton (Plan 67 S5c): created once here in the
+  // composition root via lazy ref init — never per component. Frames
+  // only update the live thinking line while sending; poll remains
+  // the ONLY terminal-outcome truth (Q12), and any WS failure is
+  // invisible (the manager silently degrades to poll-only).
+  const chatProgressRef = useRef<ChatProgressManager | null>(null);
+  const activeProgressTaskRef = useRef<string | null>(null);
+  const [thinkingText, setThinkingText] = useState<string | null>(null);
+  if (chatProgressRef.current === null) {
+    chatProgressRef.current = createChatProgressManager({
+      wsUrl: appConfig.wsUrl,
+      resolveToken: () => resolveTokenRef.current(),
+      onProgress: (frame: WsProgressFrame) => {
+        // Belt-and-braces on top of the manager's own active-task
+        // filter (stale socket epochs). The rendered copy is the
+        // server pt-BR message verbatim — never the raw tool name.
+        if (frame.task_id === activeProgressTaskRef.current) {
+          setThinkingText(frame.message);
+        }
+      },
+    });
+  }
+  const chatProgress = chatProgressRef.current;
+
+  const closeProgressSocket = () => {
+    chatProgress.close();
+    activeProgressTaskRef.current = null;
+    setThinkingText(null);
+  };
+
+  const clearActiveProgressTask = () => {
+    chatProgress.setActiveTask(null);
+    activeProgressTaskRef.current = null;
+    setThinkingText(null);
+  };
   const detailInFlightRef = useRef<Set<string>>(new Set());
   const [initialConversation] = useState<LocalConversation>(() =>
     createConversation(),
@@ -169,6 +206,10 @@ export default function App() {
   };
 
   const clearSession = () => {
+    // Covers sign-out AND session-expired (both funnel here): the WS
+    // socket closes with the session and thinking text never leaks
+    // into the next account/turn (Plan 67 S5c lifecycle (b)).
+    closeProgressSocket();
     setHeldToken(null);
     setTokenEpoch((epoch) => epoch + 1);
     tokenEpochRef.current += 1;
@@ -368,8 +409,19 @@ export default function App() {
       unmountedRef.current = true;
       pollCancelRef.current?.();
       pollCancelRef.current = null;
+      chatProgress.close();
     };
-  }, []);
+  }, [chatProgress]);
+
+  // WS connect when entering the authenticated shell (Plan 67 S5c
+  // lifecycle (a)): the manager resolves a fresh token itself via
+  // resolveTokenRef (refresh-then-held fallback, dev-shim included)
+  // and stays silently inert when no wsUrl is configured.
+  useEffect(() => {
+    if (authView === "authenticated") {
+      chatProgress.ensureConnected();
+    }
+  }, [authView, chatProgress]);
 
   const updateConversation = (
     id: string,
@@ -381,6 +433,9 @@ export default function App() {
   };
 
   const handleNewConversation = () => {
+    // New chat closes the progress socket (Plan 67 S5c lifecycle
+    // (d)); the next turn's ensureConnected reopens it fresh.
+    closeProgressSocket();
     const conversation = createConversation();
     setConversations((prev) => [conversation, ...prev]);
     setActiveId(conversation.id);
@@ -408,6 +463,9 @@ export default function App() {
     const turnId = existingTurnId ?? newId();
     setSending(true);
     setError(null);
+    // Thinking text resets at every turn start, retry included
+    // (Plan 67 S5c lifecycle (e)): it must never outlive its turn.
+    setThinkingText(null);
     // Pending turn appears immediately (Plan 63 §20 pin 5): a retry
     // resets its existing turn instead of appending a second bubble.
     updateConversation(conversationId, (current) => ({
@@ -457,6 +515,12 @@ export default function App() {
             : turn,
         ),
       }));
+      // Task id known (Plan 67 S5c lifecycle (e)): aim progress
+      // frames at this task and make sure the socket is connecting
+      // (no-op when already open; silent when WS is unconfigured).
+      chatProgress.setActiveTask(created.task_id);
+      activeProgressTaskRef.current = created.task_id;
+      chatProgress.ensureConnected();
       const poll = pollChatTask({
         taskId: created.task_id,
         resolveToken: () => resolveTokenRef.current(),
@@ -470,6 +534,12 @@ export default function App() {
       if (result.kind === "cancelled") {
         return;
       }
+      // Every non-cancelled poll kind is terminal for progress
+      // purposes (expired/capped included): thinking text never
+      // outlives the turn (Plan 67 S5c lifecycle (f)). The expired
+      // leg additionally closes the socket via clearSession below;
+      // double-clearing is idempotent-safe.
+      clearActiveProgressTask();
       const markFailed = (failureMessage: string | undefined) => {
         updateConversation(conversationId, (current) => ({
           ...current,
@@ -545,6 +615,7 @@ export default function App() {
       if (unmountedRef.current) {
         return;
       }
+      clearActiveProgressTask();
       const apiError = caught instanceof ApiError ? caught : new ApiError(0);
       const clearsSession = apiError.status === 403 || apiError.status === 404;
       updateConversation(conversationId, (current) => ({
@@ -572,6 +643,9 @@ export default function App() {
       }
     } finally {
       if (!unmountedRef.current) {
+        // Final belt (Plan 67 S5c lifecycle (f)): cancelled polls
+        // early-return above and still clear here.
+        clearActiveProgressTask();
         setSending(false);
       }
     }
@@ -773,6 +847,7 @@ export default function App() {
           conversations={conversations}
           activeConversation={activeConversation}
           sending={sending}
+          thinkingStatusText={thinkingText ?? undefined}
           onSelectConversation={handleSelectConversation}
           onNewConversation={handleNewConversation}
           onSend={handleSend}

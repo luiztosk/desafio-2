@@ -1572,3 +1572,28 @@ pending: MAIN coordinator commit/push/PR + merge gate (merge-ready = shadcn P2 d
 risks: check.sh echoed exit 0 despite duplication FAIL in summary (per-gate summary is truth; script propagation bug out of scope) · duplication margin thin 0.76% vs 0.8% (~10 lines — deferred dedups restore headroom if taken) · LocalTurn taskId/sessionId write-only but §20-mandated · poll-401/reload abandon in-flight display (server task completes/traces; Q8 v1) · first poll fires 1000ms after 202
 ```
 
+
+## 22. Addendum — token-delta streaming is a separate backend decision (flagged, not implemented)
+
+S5c (Plan 67 §17) deliberately does NOT implement token-delta
+streaming. The WS frames already defined in Plan 67 §14.1 carry
+tool-phase pt-BR copy only (`start`/`done`/`blocked` boundaries);
+no frame type carries model text deltas, and the frontend renders
+exactly that phase copy in the thinking bubble while poll remains
+the only terminal-outcome truth (Q12). Token deltas would require a
+new backend decision (worker `stream_async` → WS delta frames), with
+three options sketched here for a future human gate: (i) the worker
+forwards model text deltas as a new frame type over the existing
+socket — cheapest transport, but it couples the worker loop to
+streaming-callback plumbing, ordering/backpressure decisions, and
+partial-text persistence/privacy choices (partial assistant text
+would traverse the socket and possibly logs before any terminal
+record exists); (ii) Lambda response-streaming direct-to-browser —
+rejected in Plan 63 §4.2 / Plan 67 §4.3 for duration/auth reasons
+(the async worker exists precisely because one Lambda cannot hold a
+browser stream for a whole agentic turn, and the Cognito query-token
+auth model is frozen for the WS API); (iii) keep poll + phase
+progress (current) and revisit only on human UX evidence that
+phase copy is insufficient. Disposition: flagged for a future human
+gate; no slice is authorized by S5c, and no frontend change is
+needed until a delta frame type is frozen server-side.
