@@ -162,19 +162,14 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* solution diagram (green/blue simplified PNG) + caption + upcoming legend.
-   Dashed chip border marks the traces legend as design-only, not shipped. */
+/* solution diagram (green/blue simplified PNG) + caption + live legend.
+   Solid .g-chip marks the traces legend as shipped (split view, Plan 80). */
 .solucao-diagram { width: 80%; margin: 8px auto 16px; }
 .solucao-diagram img { width: 100%; height: auto; display: block; }
 .diagram-caption { font-size: 25px; line-height: 1.4; color: var(--text-2); max-width: 65ch; }
 .legend-chips { margin-top: 12px; }
-/* shared pill-chip surface (.chip = dashed design-only legend, .g-chip = solid pipeline stage) */
-.chip, .g-chip { background: var(--card); border-radius: 999px; padding: 8px 16px; }
-.chip {
-  display: inline-block; border: 1px dashed var(--line);
-  font-size: 16px; color: var(--muted);
-}
-.chip-upcoming strong { color: var(--accent-text); }
+/* shared pill-chip surface (.g-chip = solid live/pipeline stage) */
+.g-chip { background: var(--card); border-radius: 999px; padding: 8px 16px; }
 
 /* gauntlet stage strip (pipeline chips, deck-native) */
 .gauntlet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 32px; }

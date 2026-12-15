@@ -35,6 +35,7 @@ Print stylesheet stacks all stations for PDF handout.
 | `slides/assets/deck.js` | Camera engine (impress-style transforms, fragments, notes, hash) |
 | `AGENT.md` | Operating instructions for agents editing `presentation/` (caps, excerpts, screenshots) |
 | `script.md` | Timed speaker script — bullet points per station |
+| `timing.py` | Timed-script estimator (`--wpm`, `--no-fail`, `--selftest`): `python3 presentation/timing.py` |
 | `gauntlet.md` | Agent-gauntlet audit companion (recounts, R1–R5 mapping, speaker beats) |
 | `data.md` | Every number on the slides + its source (audit trail) |
 | `research/trends.md` | 2026 presentation-trend research behind the format choices |
@@ -59,10 +60,10 @@ Print stylesheet stacks all stations for PDF handout.
 - Simulated catalog data is labeled on-slide (enunciate requirement).
 - Testnet USDC spend (0.01, one real settle) is reported separately from
   simulated prices and from AWS token costs (~US$ 0.23/suite) — see `data.md`.
-- Login/Cognito UI: implemented in the tree (`apps/web/src/components/AuthScreen.tsx`,
-  Plan 55 spec) and published on the S3 web frontend (Plan 73). The deck's Q&A
-  framing (`script.md`) still presents it as the next production step — flagged
-  in Plan 76 §Outcome; deck content is out of scope for the doc sweep.
+- Login/Cognito UI: implemented and published
+  (`apps/web/src/components/AuthScreen.tsx`, Plan 55 slices A/B, PRs #51/#54;
+  S3 web frontend, Plan 73). After the 2026-12-15 sweep, `script.md` presents
+  the login as live invite-only; public sign-up remains disabled (invite-only).
 - The Fargate/ALB + CloudFront architecture remains in repo for
   unrestricted accounts; this account's SCP forced Lambda + S3 website —
   said out loud in Q&A if asked, detailed in Plan 52.
