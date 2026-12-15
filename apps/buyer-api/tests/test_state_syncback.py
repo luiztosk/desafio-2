@@ -77,6 +77,7 @@ class _ScriptedModel(Model):
         self._final_text = final_text
         self.calls = 0
         self.system_prompts = []
+        self.captured_messages = []
 
     def get_config(self):
         return {"model_id": "scripted-fake"}
@@ -86,6 +87,7 @@ class _ScriptedModel(Model):
 
     async def stream(self, messages, tool_specs=None, system_prompt=None, **kwargs):
         self.calls += 1
+        self.captured_messages.append(copy.deepcopy(messages))
         self.system_prompts.append(system_prompt)
         metadata = {
             "metadata": {
