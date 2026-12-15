@@ -7,6 +7,7 @@ export interface ProductRecord {
   prices_by_store: Record<string, number>;
   weight_kg: number;
   category: string;
+  keywords?: string[];
 }
 
 export interface CouponRecord {
@@ -25,7 +26,7 @@ export function productToItem(
   productId: string,
   record: ProductRecord,
 ): Record<string, AttributeValue> {
-  return {
+  const item: Record<string, AttributeValue> = {
     product_id: { S: productId },
     name: { S: record.name },
     brand: { S: record.brand },
@@ -40,6 +41,10 @@ export function productToItem(
     weight_kg: { N: formatNumber(record.weight_kg) },
     category: { S: record.category },
   };
+  if (record.keywords !== undefined && record.keywords.length > 0) {
+    item.keywords = { SS: [...record.keywords] };
+  }
+  return item;
 }
 
 export function couponToItem(

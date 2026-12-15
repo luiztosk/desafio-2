@@ -274,6 +274,56 @@ describe('productToItem', () => {
       'weight_kg',
     ]);
   });
+
+  it('maps non-empty keywords to SS in given order as a copied array', () => {
+    // Distinct, unsorted values in this order kill mutants that sort,
+    // deduplicate via insertion loss, emit SL/NS instead of SS, or alias
+    // the record array instead of copying it.
+    const record = syntheticProduct({ keywords: ['zeta kw', 'alpha kw'] });
+    const item = productToItem('synth-keywords', record);
+    assert.deepEqual(item.keywords, { SS: ['zeta kw', 'alpha kw'] });
+    assert.deepEqual(item, {
+      product_id: { S: 'synth-keywords' },
+      name: { S: 'Synthetic Name' },
+      brand: { S: 'SyntheticBrand' },
+      prices_by_store: {
+        M: {
+          mara_stores: { N: '1.00' },
+          china_store: { N: '2.00' },
+        },
+      },
+      weight_kg: { N: '0.10' },
+      category: { S: 'furniture' },
+      keywords: { SS: ['zeta kw', 'alpha kw'] },
+    });
+    assert.notStrictEqual(item.keywords?.SS, record.keywords);
+    item.keywords?.SS?.push('mutant kw');
+    assert.deepEqual(record.keywords, ['zeta kw', 'alpha kw']);
+  });
+
+  it('omits the keywords attribute when keywords are absent or empty', () => {
+    // DynamoDB SS rejects empty sets, so both absent and [] must omit the
+    // attribute entirely (legacy 6-key item), never emit { SS: [] }.
+    const legacyKeys = [
+      'brand',
+      'category',
+      'name',
+      'prices_by_store',
+      'product_id',
+      'weight_kg',
+    ];
+
+    const absent = productToItem('synth-no-keywords', syntheticProduct());
+    assert.equal('keywords' in absent, false);
+    assert.deepEqual(Object.keys(absent).sort(), legacyKeys);
+
+    const empty = productToItem(
+      'synth-empty-keywords',
+      syntheticProduct({ keywords: [] }),
+    );
+    assert.equal('keywords' in empty, false);
+    assert.deepEqual(Object.keys(empty).sort(), legacyKeys);
+  });
 });
 
 describe('couponToItem', () => {
@@ -558,5 +608,36 @@ describe('seedBundleSha256', () => {
       {},
     );
     assert.notEqual(swapped, unswapped);
+  });
+
+  it('changes hash when keywords are present or changed, not when empty', () => {
+    const absentHash = seedBundleSha256(
+      { 'synth-prod-a': syntheticProduct() },
+      {},
+    );
+    const presentHash = seedBundleSha256(
+      {
+        'synth-prod-a': syntheticProduct({
+          keywords: ['zeta kw', 'alpha kw'],
+        }),
+      },
+      {},
+    );
+    const emptyHash = seedBundleSha256(
+      { 'synth-prod-a': syntheticProduct({ keywords: [] }) },
+      {},
+    );
+    const changedHash = seedBundleSha256(
+      {
+        'synth-prod-a': syntheticProduct({
+          keywords: ['zeta kw', 'alpha changed'],
+        }),
+      },
+      {},
+    );
+
+    assert.notEqual(presentHash, absentHash);
+    assert.equal(emptyHash, absentHash);
+    assert.notEqual(changedHash, presentHash);
   });
 });

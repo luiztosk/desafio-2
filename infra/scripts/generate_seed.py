@@ -10,6 +10,19 @@ import sys
 from pathlib import Path
 
 
+def normalized_products(catalog):
+    normalized = {}
+    for product_id, record in catalog.items():
+        copied = dict(record)
+        keywords = copied.get("keywords")
+        if isinstance(keywords, list) and keywords:
+            copied["keywords"] = list(keywords)
+        else:
+            copied.pop("keywords", None)
+        normalized[product_id] = copied
+    return normalized
+
+
 def main():
     root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(root / "packages" / "sim-data" / "src"))
@@ -24,7 +37,7 @@ def main():
         "import type { CouponRecord, ProductRecord } from './mapping';",
         "",
         "export const SEED_PRODUCTS: Record<string, ProductRecord> = "
-        + json.dumps(CATALOG, ensure_ascii=False, indent=2)
+        + json.dumps(normalized_products(CATALOG), ensure_ascii=False, indent=2)
         + ";",
         "",
         "export const SEED_COUPONS: Record<string, CouponRecord> = "
