@@ -82,16 +82,16 @@ def test_search_both_and_ordered_by_normalized_name(client):
 
     assert response.status_code == 200
     assert _ids(response) == [
-        "prod_5001ph192",
-        "prod_5002ph329",
         "prod_5003ph466",
         "prod_1003el263",
         "prod_5004ph603",
-        "prod_5005ph740",
-        "prod_5006ph877",
         "prod_1015el4v9",
         "prod_1010el5q7",
         "prod_1008el3x9",
+        "prod_9016ac291",
+        "prod_9018ac565",
+        "prod_9017ac428",
+        "prod_5007ph014",
     ]
 
 
@@ -153,16 +153,16 @@ def test_search_mid_word_substring(client):
     response = _search(client, {"name": "alaxy"})
 
     assert set(_ids(response)) == {
-        "prod_5001ph192",
-        "prod_5002ph329",
         "prod_5003ph466",
         "prod_1003el263",
         "prod_5004ph603",
-        "prod_5005ph740",
-        "prod_5006ph877",
         "prod_1015el4v9",
         "prod_1010el5q7",
         "prod_1008el3x9",
+        "prod_9016ac291",
+        "prod_9018ac565",
+        "prod_9017ac428",
+        "prod_5007ph014",
     }
 
 

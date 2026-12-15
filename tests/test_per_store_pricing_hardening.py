@@ -71,13 +71,22 @@ def install_fixture(monkeypatch, product_id, prices_by_store):
 
 
 def test_prices_by_store_parity_all_104_products():
-    # catalog-v2: sim-data carries 264 products; the oracle copy-sync is
-    # deferred, so parity is pinned over the oracle's legacy id set and
-    # the legacy literals stay byte-identical on the sim side.
-    assert len(SIM_CATALOG) == 264
+    # Catalog-dedupe: sim-data carries 240 products. The oracle copy-sync
+    # is deferred and the oracle is untouched, so parity is pinned over
+    # the oracle's legacy id set minus {prod_1011el9w4}: the sim catalog
+    # intentionally collapses the iPhone 16e/17/17e close cluster to
+    # prod_1004el730, so prod_1011el9w4 is a documented divergence
+    # (present in oracle, absent from sim); every other legacy literal
+    # stays byte-identical on the sim side.
+    assert len(SIM_CATALOG) == 240
     assert len(oracle.CATALOG) == 104
-    assert set(oracle.CATALOG) <= set(SIM_CATALOG)
+    dropped = {"prod_1011el9w4"}
+    assert dropped <= set(oracle.CATALOG)
+    assert dropped.isdisjoint(SIM_CATALOG)
+    assert set(oracle.CATALOG) - dropped <= set(SIM_CATALOG)
     for product_id, oracle_product in oracle.CATALOG.items():
+        if product_id in dropped:
+            continue
         assert (
             SIM_CATALOG[product_id]["prices_by_store"]
             == oracle_product["prices_by_store"]
@@ -85,14 +94,14 @@ def test_prices_by_store_parity_all_104_products():
 
 
 def test_prices_by_store_coverage_counts_both_sides():
-    # catalog-v2 sim-data totals (264 products); oracle totals unchanged
+    # catalog-dedupe sim-data totals (240 products); oracle totals unchanged
     # until the deferred oracle copy-sync.
     sim_total = sum(len(p["prices_by_store"]) for p in SIM_CATALOG.values())
-    assert sim_total == 574
+    assert sim_total == 517
     for store, expected in (
-        ("china_store", 190),
-        ("libre_store", 194),
-        ("mara_stores", 190),
+        ("china_store", 169),
+        ("libre_store", 176),
+        ("mara_stores", 172),
     ):
         count = sum(1 for p in SIM_CATALOG.values() if store in p["prices_by_store"])
         assert count == expected, store

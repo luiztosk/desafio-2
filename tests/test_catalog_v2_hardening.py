@@ -1,6 +1,6 @@
 """Catalog-v2 tonight slice pins (frozen spec items 1-8).
 
-Covers: 264-entry generation (bucket counts, id scheme, store rotation,
+Covers: 240-entry generation (bucket counts, id scheme, store rotation,
 derived prices), keyword materialization, seller category/haystack
 search over the wire, first-purchase coupon tie-break, new coupons,
 repriced shipping, and the pickup guard (prompt bullet, wrapper
@@ -42,14 +42,14 @@ PICKUP_PAYLOAD = {
 # Generation: counts, ids, rotation, derived prices, legacy spot pins
 # ---------------------------------------------------------------------------
 def test_catalog_v2_total_and_bucket_counts():
-    assert len(CATALOG) == 264
+    assert len(CATALOG) == 240
     counts = Counter(product["category"] for product in CATALOG.values())
     assert counts == {
-        "electronics": 27,
+        "electronics": 26,
         "hardware": 26,
         "furniture": 24,
         "software": 27,
-        "phones": 34,
+        "phones": 11,
         "audio": 32,
         "gaming_pc": 34,
         "smart_home": 30,
@@ -81,21 +81,15 @@ def test_legacy_spot_pins_byte_identical_fields():
 
 
 def test_v2_id_scheme_rotation_and_first_last_entries():
-    first = CATALOG["prod_5001ph192"]
-    assert first["name"] == "Samsung Galaxy A07 128GB"
+    first = CATALOG["prod_5003ph466"]
+    assert first["name"] == "Samsung Galaxy A07 512GB"
     assert first["brand"] == "Samsung"
     assert first["category"] == "phones"
     assert list(first["prices_by_store"]) == [
-        "china_store",
         "libre_store",
         "mara_stores",
     ]
-    # seq 2 -> (china, libre); seq 3 -> (libre, mara); seq 4 -> (china, mara)
-    assert list(CATALOG["prod_5002ph329"]["prices_by_store"]) == [
-        "china_store",
-        "libre_store",
-    ]
-    assert CATALOG["prod_5002ph329"]["name"] == "Samsung Galaxy A07 256GB"
+    # seq 3 -> (libre, mara); seq 4 -> (china, mara)
     assert list(CATALOG["prod_5003ph466"]["prices_by_store"]) == [
         "libre_store",
         "mara_stores",
@@ -104,6 +98,7 @@ def test_v2_id_scheme_rotation_and_first_last_entries():
         "china_store",
         "mara_stores",
     ]
+    assert CATALOG["prod_5004ph603"]["name"] == "Samsung Galaxy A27 128GB"
     # audio 11th line reached (32 taken of 33 line-major)
     echo = CATALOG["prod_6032au450"]
     assert echo["name"] == "Amazon Echo Dot Smart Speaker Branco"
@@ -116,9 +111,9 @@ def test_v2_id_scheme_rotation_and_first_last_entries():
 
 
 def test_v2_prices_are_derived_from_anchor():
-    record = CATALOG["prod_5001ph192"]
+    record = CATALOG["prod_5003ph466"]
     for store, price in record["prices_by_store"].items():
-        assert price == derive_price_brl(store, "prod_5001ph192", 899)
+        assert price == derive_price_brl(store, "prod_5003ph466", 899)
     audio = CATALOG["prod_6001au203"]
     assert audio["name"] == "JBL Tune 520BT Headset Bluetooth Preto"
     for store, price in audio["prices_by_store"].items():
@@ -194,7 +189,7 @@ def test_search_category_and_brand_triangulation(client):
     # legacy Galaxy extra: category=phones is now exact-category only, so
     # the tier-0 v2 Samsung phones fill the result (the legacy phone stays
     # reachable via name/brand triangulation below).
-    assert "prod_5001ph192" in _ids(response)
+    assert "prod_5003ph466" in _ids(response)
     assert "prod_1003el263" not in _ids(response)
     assert all(item["category"] == "phones" for item in response.json()["products"])
 

@@ -1,3 +1,6 @@
+import hashlib
+import re
+
 from .price_derivation import derive_price_brl
 
 CATALOG: dict[str, dict] = {
@@ -819,37 +822,149 @@ _V2_STORES_ROTATION: tuple[tuple[str, ...], ...] = (
 )
 
 
-def _append_v2_bucket(category, digit, code, target, lines, variants):
+def _representative_id(product_ids):
+    """Return the deterministic representative product_id.
+
+    Rule: the minimum by (seeded SHA-256 of product_id hexdigest,
+    product_id). Seeded here means the hash input is exactly the
+    product_id string; the choice is deterministic and deliberately
+    NOT dict/insertion order.
+    """
+    return min(
+        product_ids,
+        key=lambda product_id: (
+            hashlib.sha256(product_id.encode()).hexdigest(),
+            product_id,
+        ),
+    )
+
+
+def _v2_candidate(category, digit, code, seq, line_name, brand, anchor, weight, variant):
+    suffix = (seq * 137 + digit * 11) % 1000
+    product_id = f"prod_{digit}{seq:03d}{code}{suffix:03d}"
+    stores = _V2_STORES_ROTATION[(seq - 1) % 4]
+    record = {
+        "name": f"{line_name} {variant}".strip(),
+        "brand": brand,
+        "prices_by_store": {
+            store: derive_price_brl(store, product_id, anchor) for store in stores
+        },
+        "weight_kg": weight,
+        "category": category,
+    }
+    return product_id, record
+
+
+def _emit_v2_line_candidates(candidates, dedupe_storage_variants):
+    if not candidates:
+        return
+    if not dedupe_storage_variants:
+        for product_id, record in candidates:
+            CATALOG[product_id] = record
+        return
+    # Storage-variant dedupe (phones bucket only): every candidate of
+    # the line was enumerated exactly as undeduplicated generation
+    # would (same seq allocation, ids, stores, prices); emit only the
+    # seeded SHA-256-of-product_id minimum (see _representative_id).
+    by_id = dict(candidates)
+    winner = _representative_id(by_id)
+    CATALOG[winner] = by_id[winner]
+
+
+def _append_v2_bucket(
+    category, digit, code, target, lines, variants, dedupe_storage_variants=False
+):
     seq = 0
     for line_name, brand, anchor, weight in lines:
+        candidates = []
         for variant in variants:
             seq += 1
-            suffix = (seq * 137 + digit * 11) % 1000
-            product_id = f"prod_{digit}{seq:03d}{code}{suffix:03d}"
-            stores = _V2_STORES_ROTATION[(seq - 1) % 4]
-            CATALOG[product_id] = {
-                "name": f"{line_name} {variant}".strip(),
-                "brand": brand,
-                "prices_by_store": {
-                    store: derive_price_brl(store, product_id, anchor)
-                    for store in stores
-                },
-                "weight_kg": weight,
-                "category": category,
-            }
+            candidates.append(
+                _v2_candidate(
+                    category, digit, code, seq, line_name, brand, anchor, weight, variant
+                )
+            )
             if seq >= target:
+                _emit_v2_line_candidates(candidates, dedupe_storage_variants)
                 return
+        _emit_v2_line_candidates(candidates, dedupe_storage_variants)
+
+
+_TRAILING_CAPACITY_RE = re.compile(r"\s+\d+(?:\.\d+)?(?:gb|tb)$")
+_IPHONE_GENERATION_RE = re.compile(r"iphone\s*\d")
+
+
+def _is_iphone_cluster_name(brand, casefolded_name):
+    """True for Apple iPhone-generation phone names (16e/17/17e ...).
+
+    Accessories are excluded: a name containing ``case`` or ``capa``
+    (e.g. "Apple iPhone 17 Case Capa de Silicone") is a case, not a
+    phone, and must never collapse with the iPhone phones.
+    """
+    if brand != "apple":
+        return False
+    if "case" in casefolded_name or "capa" in casefolded_name:
+        return False
+    return _IPHONE_GENERATION_RE.search(casefolded_name) is not None
+
+
+def _catalog_dedupe_key(product):
+    """Group key: (brand.casefold(), base-model/cluster key).
+
+    Base key is the casefolded name with ONE trailing capacity token
+    stripped (regex ``\\s+\\d+(?:\\.\\d+)?(?:gb|tb)$``), so storage
+    variants (128GB/256GB/512GB/1TB ...) share a key while distinct
+    models stay distinct: ``Galaxy S25`` vs ``Galaxy S25 FE``,
+    ``Galaxy A07``/``A17``/``A27``/``A57``, and ``Moto G55``/``G85``
+    differ by more than the trailing token and never merge. The named
+    iPhone cluster maps every Apple iPhone-generation phone to the
+    cluster key ``"iphone"`` (see _is_iphone_cluster_name for the
+    case/capa exclusion).
+    """
+    casefolded_name = product["name"].casefold()
+    brand = product["brand"].casefold()
+    if _is_iphone_cluster_name(brand, casefolded_name):
+        return (brand, "iphone")
+    return (brand, _TRAILING_CAPACITY_RE.sub("", casefolded_name))
+
+
+def _collapse_close_clusters(catalog=None):
+    """Collapse close-duplicate base models in ``catalog``.
+
+    Groups entries by _catalog_dedupe_key; in each group the winner is
+    the minimum by (SHA-256(product_id) hexdigest, product_id) — the
+    same seeded rule as storage dedupe — and every other entry is
+    deleted. Runs after v2 generation and before keyword
+    materialization, so a deleted id never gains keywords. With no
+    argument it operates on the module CATALOG (import-time use).
+    """
+    if catalog is None:
+        catalog = CATALOG
+    groups: dict[tuple[str, str], list[str]] = {}
+    for product_id, product in catalog.items():
+        groups.setdefault(_catalog_dedupe_key(product), []).append(product_id)
+    for product_ids in groups.values():
+        if len(product_ids) < 2:
+            continue
+        winner = _representative_id(product_ids)
+        for product_id in product_ids:
+            if product_id != winner:
+                del catalog[product_id]
 
 
 _V2_BUCKETS = [
-    ("phones", 5, "ph", 34, _V2_PHONES_LINES, _V2_PHONES_VARIANTS),
-    ("audio", 6, "au", 32, _V2_AUDIO_LINES, _V2_AUDIO_VARIANTS),
-    ("gaming_pc", 7, "gp", 34, _V2_GAMING_PC_LINES, _V2_GAMING_PC_VARIANTS),
-    ("smart_home", 8, "sh", 30, _V2_SMART_HOME_LINES, _V2_SMART_HOME_VARIANTS),
-    ("accessories", 9, "ac", 30, _V2_ACCESSORIES_LINES, _V2_ACCESSORIES_VARIANTS),
+    ("phones", 5, "ph", 34, _V2_PHONES_LINES, _V2_PHONES_VARIANTS, True),
+    ("audio", 6, "au", 32, _V2_AUDIO_LINES, _V2_AUDIO_VARIANTS, False),
+    ("gaming_pc", 7, "gp", 34, _V2_GAMING_PC_LINES, _V2_GAMING_PC_VARIANTS, False),
+    ("smart_home", 8, "sh", 30, _V2_SMART_HOME_LINES, _V2_SMART_HOME_VARIANTS, False),
+    ("accessories", 9, "ac", 30, _V2_ACCESSORIES_LINES, _V2_ACCESSORIES_VARIANTS, False),
 ]
 for _v2_bucket in _V2_BUCKETS:
     _append_v2_bucket(*_v2_bucket)
+
+# Close-cluster collapse (iPhone 16e/17/17e -> one phone; any remaining
+# storage/base-model duplicates) runs after generation, before keywords.
+_collapse_close_clusters()
 
 # ---------------------------------------------------------------------------
 # Search keywords (single source): per-category keywords plus per-product
@@ -913,7 +1028,6 @@ PRODUCT_EXTRA_KEYWORDS: dict[str, list[str]] = {
     "prod_1004el730": ["celular", "smartfone", "smartphone", "telefone"],
     "prod_1008el3x9": ["celular", "smartfone", "smartphone", "telefone"],
     "prod_1009el8m2": ["celular", "smartfone", "smartphone", "telefone"],
-    "prod_1011el9w4": ["celular", "smartfone", "smartphone", "telefone"],
     "prod_1015el4v9": ["celular", "smartfone", "smartphone", "telefone"],
     "prod_1016el1z6": ["celular", "smartfone", "smartphone", "telefone"],
     "prod_1018el3d8": ["celular", "smartfone", "smartphone", "telefone"],

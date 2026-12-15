@@ -1180,26 +1180,103 @@ def test_append_v2_bucket_direct_target_beyond_combos_and_empty_inputs(monkeypat
 
 
 # ---------------------------------------------------------------------------
+# Catalog-dedupe slice (run-2 survivors, root-collected): mutmut sees only
+# tests/, so the sim-data dedupe pins are mirrored here compactly. The
+# emit-arg None mutants only bite dedupe_storage_variants=True (None is
+# falsy, like the default False the direct tests above already pin).
+# ---------------------------------------------------------------------------
+def _dedupe_bucket(target):
+    catalog_module._append_v2_bucket(
+        "phones", 0, "aa", target,
+        [("Fake Phone X", "FakeBrand", 100, 0.2)],
+        ["128GB", "256GB", "512GB"],
+        dedupe_storage_variants=True,
+    )
+
+
+# Hash-min winner of seq 1..3 (and of seq 1..2): prod_0002aa274, whose own
+# seq-2 rotation is CHINA_LIBRE; the record is identical via either emit.
+_DEDUPE_WINNER = {
+    "prod_0002aa274": _expected_record(
+        "Fake Phone X 256GB", "FakeBrand", 100, 0.2, "phones",
+        CHINA_LIBRE, "prod_0002aa274",
+    )
+}
+
+
+def test_append_v2_bucket_dedupe_line_end_emit(monkeypatch):
+    fresh = {}
+    monkeypatch.setattr(catalog_module, "CATALOG", fresh)
+    _dedupe_bucket(99)  # line completes; emit happens at line end
+    assert fresh == _DEDUPE_WINNER
+
+
+def test_append_v2_bucket_dedupe_cutoff_flush_emit(monkeypatch):
+    fresh = {}
+    monkeypatch.setattr(catalog_module, "CATALOG", fresh)
+    _dedupe_bucket(2)  # seq 2 hits target; emit happens at the cutoff flush
+    assert fresh == _DEDUPE_WINNER
+
+
+_DEDUPE_KEY_ROWS = [
+    ("Apple iPhone 17 256GB", "Apple", ("apple", "iphone")),
+    ("Apple iPhone 17 Case Silicone", "Apple",
+     ("apple", "apple iphone 17 case silicone")),
+    ("Apple iPhone 17 Capa de Silicone", "Apple",
+     ("apple", "apple iphone 17 capa de silicone")),
+    ("Apple iPhone 17 Case Capa de Silicone", "Apple",
+     ("apple", "apple iphone 17 case capa de silicone")),
+    ("Samsung iPhone 17 256GB", "Samsung", ("samsung", "samsung iphone 17")),
+    ("Samsung Galaxy S25 256GB", "Samsung", ("samsung", "samsung galaxy s25")),
+    ("Samsung Galaxy S25 1TB", "Samsung", ("samsung", "samsung galaxy s25")),
+]
+
+
+def test_catalog_dedupe_key_literals():
+    for name, brand, expected in _DEDUPE_KEY_ROWS:
+        product = {"name": name, "brand": brand}
+        assert catalog_module._catalog_dedupe_key(product) == expected
+
+
+def test_is_iphone_cluster_name_exclusion_words_direct():
+    excluded = [
+        "apple iphone 17 case silicone",
+        "apple iphone 17 capa de silicone",
+        "apple iphone 17 case capa de silicone",
+    ]
+    for name in excluded:
+        assert catalog_module._is_iphone_cluster_name("apple", name) is False
+    assert catalog_module._is_iphone_cluster_name("apple", "apple iphone 17 256gb")
+    assert not catalog_module._is_iphone_cluster_name(
+        "samsung", "samsung iphone 17 256gb"
+    )
+
+
+def test_collapse_close_clusters_exactly_two_entry_groups():
+    fake = {
+        "prod_1004el730": {"name": "Apple iPhone 16e 128GB", "brand": "Apple"},
+        "prod_1011el9w4": {"name": "Apple iPhone 17 256GB", "brand": "Apple"},
+        "prod_0001aa137": {"name": "Fake Phone X 128GB", "brand": "FakeBrand"},
+        "prod_0002aa274": {"name": "Fake Phone X 256GB", "brand": "FakeBrand"},
+        "solo-s25": {"name": "Samsung Galaxy S25 256GB", "brand": "Samsung"},
+    }
+    catalog_module._collapse_close_clusters(fake)
+    assert list(fake) == ["prod_1004el730", "prod_0002aa274", "solo-s25"]
+
+
+# ---------------------------------------------------------------------------
 # Reload: import-time generation pins (first / rotation / last per bucket)
 # ---------------------------------------------------------------------------
 RELOAD_ROWS = [
     # (product_id, name, brand, category, weight, stores, anchor)
+    # Phones rows are the 11 storage-dedupe representatives only.
     (
-        "prod_5001ph192",
-        "Samsung Galaxy A07 128GB",
+        "prod_5003ph466",
+        "Samsung Galaxy A07 512GB",
         "Samsung",
         "phones",
         0.2,
-        ALL_STORES,
-        899,
-    ),
-    (
-        "prod_5002ph329",
-        "Samsung Galaxy A07 256GB",
-        "Samsung",
-        "phones",
-        0.2,
-        CHINA_LIBRE,
+        LIBRE_MARA,
         899,
     ),
     (
@@ -1212,13 +1289,67 @@ RELOAD_ROWS = [
         1399,
     ),
     (
-        "prod_5005ph740",
-        "Samsung Galaxy A27 256GB",
+        "prod_5007ph014",
+        "Samsung Galaxy S25 FE 128GB",
         "Samsung",
         "phones",
         0.2,
-        ALL_STORES,
-        1399,
+        LIBRE_MARA,
+        3499,
+    ),
+    (
+        "prod_5010ph425",
+        "Motorola Moto G55 128GB",
+        "Motorola",
+        "phones",
+        0.2,
+        CHINA_LIBRE,
+        1099,
+    ),
+    (
+        "prod_5015ph110",
+        "Motorola Moto G85 512GB",
+        "Motorola",
+        "phones",
+        0.2,
+        LIBRE_MARA,
+        1599,
+    ),
+    (
+        "prod_5018ph521",
+        "Xiaomi Redmi 15 512GB",
+        "Xiaomi",
+        "phones",
+        0.2,
+        CHINA_LIBRE,
+        999,
+    ),
+    (
+        "prod_5020ph795",
+        "POCO X8 Pro 256GB",
+        "POCO",
+        "phones",
+        0.2,
+        CHINA_MARA,
+        1799,
+    ),
+    (
+        "prod_5023ph206",
+        "Realme C75 256GB",
+        "Realme",
+        "phones",
+        0.2,
+        LIBRE_MARA,
+        849,
+    ),
+    (
+        "prod_5027ph754",
+        "Infinix Note 50 512GB",
+        "Infinix",
+        "phones",
+        0.2,
+        LIBRE_MARA,
+        1199,
     ),
     (
         "prod_5033ph576",
@@ -1461,16 +1592,16 @@ def test_append_v2_bucket_reload_regenerates_exact_entries():
     importlib.reload(catalog_module)
     catalog = catalog_module.CATALOG
 
-    assert len(catalog) == 264
+    assert len(catalog) == 240
     counts = {}
     for record in catalog.values():
         counts[record["category"]] = counts.get(record["category"], 0) + 1
     assert counts == {
-        "electronics": 27,
+        "electronics": 26,
         "hardware": 26,
         "furniture": 24,
         "software": 27,
-        "phones": 34,
+        "phones": 11,
         "audio": 32,
         "gaming_pc": 34,
         "smart_home": 30,
@@ -1499,7 +1630,7 @@ def test_append_v2_bucket_reload_first_entry_per_bucket_ids():
         for pid in catalog
         if pid
         in {
-            "prod_5001ph192",
+            "prod_5003ph466",
             "prod_6001au203",
             "prod_7001gp214",
             "prod_8001sh225",
@@ -1507,7 +1638,7 @@ def test_append_v2_bucket_reload_first_entry_per_bucket_ids():
         }
     ]
     assert first_ids == [
-        "prod_5001ph192",
+        "prod_5003ph466",
         "prod_6001au203",
         "prod_7001gp214",
         "prod_8001sh225",

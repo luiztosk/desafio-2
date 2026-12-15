@@ -1967,4 +1967,165 @@ duplication, PASS mutation (`survived=0 unchecked=0`, 8205 mutants;
 the live searches). Scope: `packages/sim-data/**`, `apps/seller-api/**`,
 `prompts.py`, `tests/**`, this note.
 
+## 22. Outcome — catalog dedupe: one variant per phone model, iPhone cluster collapsed (2026-12-15, branch `slice/catalog-dedupe`, base main `c0535a6`)
+
+Human spec (frozen for this slice): kill storage/capacity variants —
+keep ONE variant per base model, especially phones; collapse the
+very-close iPhone 16/17/17e cluster to ONE model. Goal (offline
+SimData search): `name=smartphone` top-10 spans >=5 brands;
+`name=fone` top-10 is not dominated by iPhone storage clones.
+No live run, no reseed in this slice.
+
+### Rules (production, `packages/sim-data/src/sim_data/catalog.py`)
+
+- **Generation-level storage dedupe (phones bucket only):**
+  `_append_v2_bucket(..., dedupe_storage_variants=True)` enumerates
+  every candidate of a line exactly as before (same seq allocation
+  including the `target=34` cutoff, same ids, store rotation and
+  derived prices), then emits only the representative: minimum by
+  `(SHA-256(product_id).hexdigest(), product_id)` — seeded by the
+  product_id string itself, deterministic, not dict order. The flag
+  defaults to `False`, so every other bucket (and all pre-existing
+  direct-call tests) keeps byte-identical generation. Other buckets'
+  color/edition variants are untouched (conservative storage-only
+  scope).
+- **Close-cluster collapse (all categories, after v2 generation,
+  before keyword materialization):** `_collapse_close_clusters()`
+  groups by `(brand.casefold(), base-model/cluster key)` where the
+  base key is the casefolded name with ONE trailing capacity token
+  stripped (`\s+\d+(?:\.\d+)?(?:gb|tb)$`); the named iPhone cluster
+  maps Apple-brand iPhone-generation names (16e/17/17e) to key
+  `"iphone"`, EXCLUDING accessories whose name contains `case`/`capa`
+  (an iPhone case is not a phone). Per group the same seeded
+  SHA-256-min representative survives; the rest are deleted.
+  Conservative by construction: Galaxy S25 vs S25 FE, Galaxy
+  A07/A17/A27/A57 and Moto G55/G85 differ by more than the trailing
+  token and stay distinct. The `prod_1011el9w4` keyword extra was
+  removed with its catalog entry.
+
+### Representative picks (phones survivors, 11)
+
+| product_id | name | brand | stores (original seq rotation preserved) |
+|---|---|---|---|
+| prod_5003ph466 | Samsung Galaxy A07 512GB | Samsung | libre_store, mara_stores |
+| prod_5004ph603 | Samsung Galaxy A27 128GB | Samsung | china_store, mara_stores |
+| prod_5007ph014 | Samsung Galaxy S25 FE 128GB | Samsung | libre_store, mara_stores |
+| prod_5010ph425 | Motorola Moto G55 128GB | Motorola | china_store, libre_store |
+| prod_5015ph110 | Motorola Moto G85 512GB | Motorola | libre_store, mara_stores |
+| prod_5018ph521 | Xiaomi Redmi 15 512GB | Xiaomi | china_store, libre_store |
+| prod_5020ph795 | POCO X8 Pro 256GB | POCO | china_store, mara_stores |
+| prod_5023ph206 | Realme C75 256GB | Realme | libre_store, mara_stores |
+| prod_5027ph754 | Infinix Note 50 512GB | Infinix | libre_store, mara_stores |
+| prod_5033ph576 | Asus ROG Phone 9 512GB | Asus | china_store, libre_store, mara_stores |
+| prod_5034ph713 | Samsung Galaxy Z Flip 7 128GB | Samsung | china_store, libre_store |
+
+iPhone cluster (16e/17/17e phones): hash-min winner is the legacy
+`prod_1004el730` (Apple iPhone 16e 128GB, electronics, libre_store
+2839.63) — the only Apple iPhone-generation phone remaining.
+
+### Removed ids (24)
+
+- v2 phone storage losers (23): `prod_5001ph192`, `prod_5002ph329`,
+  `prod_5005ph740`, `prod_5006ph877`, `prod_5008ph151`,
+  `prod_5009ph288`, `prod_5011ph562`, `prod_5012ph699`,
+  `prod_5013ph836`, `prod_5014ph973`, `prod_5016ph247`,
+  `prod_5017ph384`, `prod_5019ph658`, `prod_5021ph932`,
+  `prod_5022ph069`, `prod_5024ph343`, `prod_5025ph480`,
+  `prod_5026ph617`, `prod_5028ph891`, `prod_5029ph028`,
+  `prod_5030ph165`, `prod_5031ph302`, `prod_5032ph439`.
+  (`prod_5028ph891` was the iPhone 17e storage representative; the
+  cluster step then removed it in favour of `prod_1004el730`.)
+- Legacy cluster loser (1): `prod_1011el9w4` (Apple iPhone 17 256GB).
+
+`fone-xyz`/`fone-abc` survive byte-identical.
+
+### Counts before/after
+
+| category | before | after |
+|---|---|---|
+| electronics | 27 | 26 |
+| hardware | 26 | 26 |
+| furniture | 24 | 24 |
+| software | 27 | 27 |
+| phones | 34 | 11 |
+| audio | 32 | 32 |
+| gaming_pc | 34 | 34 |
+| smart_home | 30 | 30 |
+| accessories | 30 | 30 |
+| **total** | **264** | **240** |
+
+Offers 574 → 517 (china_store 190→169, libre_store 194→176,
+mara_stores 190→172); store-overlap classes {1: 32, 2: 154→139,
+3: 78→69}.
+
+### Offline search verification (seller test client, `build_client`)
+
+`name=smartphone` top-10 — 7 distinct brands, one iPhone:
+`prod_1004el730` (Apple), `prod_5033ph576` (Asus),
+`prod_5027ph754` (Infinix), `prod_1016el1z6` (Motorola),
+`prod_5010ph425` (Motorola), `prod_5015ph110` (Motorola),
+`prod_5020ph795` (POCO), `prod_5023ph206` (Realme),
+`prod_5003ph466` (Samsung), `prod_1003el263` (Samsung).
+
+`name=fone` top-10: `fone-abc`, `fone-xyz`, `prod_6032au450`,
+`prod_6031au313`, `prod_6012au710`, `prod_6011au573`,
+`prod_6010au436`, `prod_1021el6j4`, `prod_1004el730`,
+`prod_5033ph576` — name-hit fones first, then the audio block;
+the single iPhone sits at position 9 (via the `smartfone`
+substring leg), so fone results are no longer iPhone-clone
+dominated.
+
+### Pins updated
+
+`packages/sim-data/tests/test_catalog.py` (240 total, category/
+offer/per-store/overlap counts, `prod_1011el9w4` dropped from the
+legacy id set, plus new dedupe tests: an independently reimplemented
+no-duplicate-base-model invariant in test code, exact 11-representative
+phones list, and fake-catalog helper tests with literal hash winners
+for generation dedupe, the default flag, the mid-line target cutoff,
+trailing-capacity stripping and the case/capa exclusion);
+`tests/test_catalog_v2_hardening.py` (240 / electronics 26 / phones
+11, first phone `prod_5003ph466`, derived-price anchor on the
+representative, Samsung triangulation id); `tests/test_catalog_v2_mutation_hardening.py`
+(RELOAD_ROWS phones rows → the 11 representatives, reload counts,
+first-per-bucket phones id `prod_5003ph466`);
+`tests/test_per_store_pricing_hardening.py` (sim len 240, totals
+517/169/176/172); `tests/test_catalog_search_hardening.py`
+(Galaxy+Samsung exact list recomputed — the S25 Case accessories
+enter the top-10 — and `prod_1011el9w4` removed from the legacy
+phone id set). **Test-pin widening outside the original touch
+scope (principal-authorized):** `apps/seller-api/tests/test_catalog_search.py`
+expectations only (both Galaxy lists updated to the same recomputed
+representatives, exact-list strength kept; no seller production code
+changed) — required because the gate suite runs that file against
+the deduped catalog.
+
+### Ambiguities recorded
+
+1. **Oracle divergence (intentional):** the shared oracle is
+   untouched by design, so `prod_1011el9w4` still exists there
+   (its scale-up pins in `tests/test_oracle_scaleup_pins.py` are
+   oracle-only and unchanged). Sim-vs-oracle parity is therefore
+   pinned over oracle ids minus `{prod_1011el9w4}`, documented in
+   `tests/test_per_store_pricing_hardening.py`; a future oracle
+   copy-sync slice must drop or retain it explicitly.
+2. **Scope is storage-only, phones only:** audio/smart_home color
+   variants and gaming_pc/accessories edition variants still
+   generate multiple entries per line; the cluster step would only
+   collapse them if their names differed solely by a trailing
+   capacity token, which they do not.
+3. `packages/sim-data/scripts/generate_prices_by_store.py` keeps its
+   historical `prod_1011el9w4` anchor row: it is a frozen Plan 60
+   snapshot that only prints literals and cannot resurrect the
+   catalog entry; left unchanged deliberately.
+4. The legacy `prod_1011el9w4` literal remains in `catalog.py` and
+   is removed by the cluster step at import (the same code path the
+   fake-catalog tests exercise), rather than deleting the literal.
+
+No live runs and no reseed in this slice (the coordinator
+regenerates the snapshot, reseeds, deploys, and witnesses the live
+searches). Scope: `packages/sim-data/**`, `tests/**`, seller test
+expectations only, this note; seller/buyer/shared/oracle production
+code and `features/**` untouched.
+
 
