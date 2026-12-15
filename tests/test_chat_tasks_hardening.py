@@ -698,6 +698,8 @@ def test_finalize_turn_order_spend_and_utc_created_at():
     trace = traces.records[0]
     assert trace["task_id"] == "fin-order"
     assert trace["user_id"] == "alice"
+    # No session_id passed to _finalize_turn: key stays absent.
+    assert "session_id" not in trace
     assert trace["status"] == "completed"
     assert trace["cap_usdc"] == 0.10
     assert trace["spend_total_usdc"] == pytest.approx(0.02)

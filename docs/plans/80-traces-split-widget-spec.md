@@ -597,6 +597,29 @@ sentences are replaced by direct-open/widget-header sentences.
 Until refreeze, ACC-115 as frozen remains the binding acceptance
 and **no FE-1 coder slice starts** (ADR 0005 item 3).
 
+### B.6 Session-filtered traces outcome (slice/traces-session-filter)
+
+Delivered on `slice/traces-session-filter`: TRACE records gain an
+additive `session_id` (present only when known) threaded through the
+sync `_finalize_turn` caller, worker success (`_complete_claimed`), and
+every worker failure path (`_record_failed_trace`/`_fail_task`,
+including session-unavailable, execution-failed, deadline, and stale
+reap). `GET /traces` filters by owner AND exact `session_id` match:
+unknown or other-owner sessions return 200 `[]` (no existence leak),
+blank `session_id` returns 422 `Invalid session_id`, and the envelope
+stays `{traces,count,limit:20,user_id:sub}` with no session echo.
+Legacy records without `session_id` are excluded when filtered and
+included unfiltered; `GET /admin/traces` is unchanged (rows additive
+only). Frontend: the split fetches the active conversation's session,
+a null/blank session short-circuits to the empty state
+(`Nenhum trace nesta conversa ainda`) with no fetch, switching
+conversations while open refetches via a conversation-id-keyed effect,
+and stale in-flight responses are discarded (with one retry in
+`finally` when the session changed mid-flight). ACC-118..121 legs
+unchanged in substance. Tests: backend store/endpoint/worker pins and
+frontend apiClient/TracePanel/App pins updated for the explicit
+session argument, empty copy, and seeded-session setups.
+
 ## C. Laws audit + acceptance deltas + screenshots
 
 ### C.1 Which frozen ACCs/laws each change touches

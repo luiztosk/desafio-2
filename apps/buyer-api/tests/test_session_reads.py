@@ -72,7 +72,7 @@ class ExplodingTraceStore:
     def record(self, trace: dict) -> None:
         pass
 
-    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+    def list_traces(self, *, user_id: str | None, limit: int, session_id: str | None = None) -> list[dict]:
         raise RuntimeError("trace-boom-secret")
 
 
@@ -478,6 +478,7 @@ def test_chat_assistant_entry_enriched_and_matches_trace():
     traces = trace_store.list_traces(user_id="user-a", limit=20)
     assert len(traces) == 1
     assert traces[0]["task_id"] == task_id
+    assert traces[0]["session_id"] == session_id
     assert traces[0]["commits"] == assistant["commits"]
     assert traces[0]["blocked"] == assistant["blocked"]
 
@@ -586,3 +587,109 @@ def test_own_traces_non_admin_200():
     # user-a carries no Admins group; own route has no admin gate.
     response = client.get("/traces", headers=AUTH_A)
     assert response.status_code == 200, response.text
+
+
+# ---------------------------------------------------------------------------
+# §D-D session filter: GET /traces?session_id= — owner AND exact session;
+# legacy (no session_id key) included unfiltered, excluded filtered.
+# ---------------------------------------------------------------------------
+def _session_trace(task_id, user_id, session_id, created_at):
+    trace = make_trace(task_id, user_id=user_id, created_at=created_at)
+    if session_id is not None:
+        trace["session_id"] = session_id
+    return trace
+
+
+def _seed_session_filter_matrix(trace_store):
+    trace_store.record(
+        _session_trace("task-s1-old", "user-a", "sess-1", "2026-12-13T10:00:00+00:00")
+    )
+    trace_store.record(
+        _session_trace("task-s1-new", "user-a", "sess-1", "2026-12-13T11:00:00+00:00")
+    )
+    trace_store.record(
+        _session_trace("task-s2", "user-a", "sess-2", "2026-12-13T12:00:00+00:00")
+    )
+    trace_store.record(
+        _session_trace("task-legacy", "user-a", None, "2026-12-13T13:00:00+00:00")
+    )
+    # Other owner carrying the same session_id string must never leak.
+    trace_store.record(
+        _session_trace("task-other-s1", "user-b", "sess-1", "2026-12-13T14:00:00+00:00")
+    )
+    trace_store.record(
+        _session_trace("task-b-own", "user-b", "sess-b1", "2026-12-13T15:00:00+00:00")
+    )
+
+
+def test_own_traces_session_filter_exact_session_newest_first():
+    client, _, trace_store, _ = build_client()
+    _seed_session_filter_matrix(trace_store)
+    response = client.get("/traces", params={"session_id": "sess-1"}, headers=AUTH_A)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["user_id"] == "user-a"
+    assert body["limit"] == 20
+    assert body["count"] == 2
+    assert [t["task_id"] for t in body["traces"]] == ["task-s1-new", "task-s1-old"]
+    assert all(t["session_id"] == "sess-1" for t in body["traces"])
+    assert all(t["user_id"] == "user-a" for t in body["traces"])
+
+
+def test_own_traces_unfiltered_includes_legacy_excludes_other_owner():
+    client, _, trace_store, _ = build_client()
+    _seed_session_filter_matrix(trace_store)
+    response = client.get("/traces", headers=AUTH_A)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["count"] == 4
+    assert [t["task_id"] for t in body["traces"]] == [
+        "task-legacy",
+        "task-s2",
+        "task-s1-new",
+        "task-s1-old",
+    ]
+    assert all(t["user_id"] == "user-a" for t in body["traces"])
+
+
+def test_own_traces_session_filter_other_owner_and_unknown_are_empty_200():
+    client, _, trace_store, _ = build_client()
+    _seed_session_filter_matrix(trace_store)
+    foreign = client.get("/traces", params={"session_id": "sess-b1"}, headers=AUTH_A)
+    assert foreign.status_code == 200, foreign.text
+    assert foreign.json()["count"] == 0
+    assert foreign.json()["traces"] == []
+    assert foreign.json()["user_id"] == "user-a"
+    assert foreign.json()["limit"] == 20
+
+    unknown = client.get(
+        "/traces", params={"session_id": "sess-nope"}, headers=AUTH_A
+    )
+    assert unknown.status_code == 200, unknown.text
+    assert unknown.json()["traces"] == []
+    assert unknown.json()["count"] == 0
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_own_traces_session_filter_blank_is_422(blank):
+    client, _, trace_store, _ = build_client()
+    _seed_session_filter_matrix(trace_store)
+    response = client.get("/traces", params={"session_id": blank}, headers=AUTH_A)
+    assert response.status_code == 422, response.text
+    assert response.json() == {"detail": "Invalid session_id"}
+
+
+def test_own_traces_session_filter_ignores_client_user_id_and_limit():
+    client, _, trace_store, _ = build_client()
+    _seed_session_filter_matrix(trace_store)
+    response = client.get(
+        "/traces",
+        params={"session_id": "sess-1", "user_id": "user-b", "limit": 1},
+        headers=AUTH_A,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["user_id"] == "user-a"
+    assert body["limit"] == 20
+    assert body["count"] == 2
+    assert [t["task_id"] for t in body["traces"]] == ["task-s1-new", "task-s1-old"]

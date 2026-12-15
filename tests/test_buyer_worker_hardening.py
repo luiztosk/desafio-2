@@ -263,12 +263,13 @@ def test_mirror_happy_status_carriage_and_session(status):
     assert traces[0]["status"] == status
     assert traces[0]["spend_total_usdc"] == pytest.approx(0.02)
     assert set(traces[0]) == {
-        "task_id", "user_id", "created_at", "status",
+        "task_id", "user_id", "session_id", "created_at", "status",
         "cap_usdc", "spend_total_usdc", "commits", "blocked", "tool_calls",
     }
     assert traces[0]["tool_calls"] == []
     assert traces[0]["task_id"] == seeded.task_id
     assert traces[0]["user_id"] == "mirror-user"
+    assert traces[0]["session_id"] == seeded.session_id
     # created_at key pinned by the set equality above; its value comes
     # from _finalize_turn's own wall clock, not the worker clock.
     assert traces[0]["cap_usdc"] == pytest.approx(0.08)
@@ -353,6 +354,7 @@ def test_mirror_stale_boundary_719_fresh_720_reaped():
     assert traces[0]["spend_total_usdc"] == pytest.approx(0.03)
     assert traces[0]["task_id"] == stale.task_id
     assert traces[0]["user_id"] == "mirror-user"
+    assert traces[0]["session_id"] == stale.session_id
     assert traces[0]["created_at"] == (START + timedelta(seconds=720)).isoformat()
     assert traces[0]["cap_usdc"] == pytest.approx(0.08)
     assert traces[0]["commits"] == []
@@ -386,6 +388,7 @@ def test_mirror_deadline_boundary(advance, expected, caplog):
         assert traces[0]["blocked"] == [{"blocked": "deadline"}]
         assert traces[0]["task_id"] == seeded.task_id
         assert traces[0]["user_id"] == "mirror-user"
+        assert traces[0]["session_id"] == seeded.session_id
         assert traces[0]["created_at"] == START_ISO
         assert traces[0]["cap_usdc"] == pytest.approx(0.08)
         assert traces[0]["commits"] == []
@@ -418,6 +421,7 @@ def test_mirror_runner_exception_releases_and_hides_secret(caplog):
     assert traces[0]["spend_total_usdc"] == pytest.approx(0.02)
     assert traces[0]["task_id"] == seeded.task_id
     assert traces[0]["user_id"] == "mirror-user"
+    assert traces[0]["session_id"] == seeded.session_id
     assert traces[0]["created_at"] == START_ISO
     assert traces[0]["cap_usdc"] == pytest.approx(0.08)
     assert traces[0]["commits"] == []
@@ -1306,16 +1310,17 @@ class FaultMirrorTasks(ClaimReturnMirrorTasks):
         return self.inner.fail(task_id, **kwargs)
 
 
-def _assert_failed_trace_exact(traces, *, task_id, user_id, cap, spend, blocked, created_at):
+def _assert_failed_trace_exact(traces, *, task_id, user_id, cap, spend, blocked, created_at, session_id):
     assert len(traces) == 1
     trace = traces[0]
     assert set(trace) == {
-        "task_id", "user_id", "created_at", "status",
+        "task_id", "user_id", "session_id", "created_at", "status",
         "cap_usdc", "spend_total_usdc", "commits", "blocked", "tool_calls",
     }
     assert trace["tool_calls"] == []
     assert trace["task_id"] == task_id
     assert trace["user_id"] == user_id
+    assert trace["session_id"] == session_id
     assert trace["created_at"] == created_at
     assert trace["status"] == "failed"
     assert trace["cap_usdc"] == pytest.approx(cap)
@@ -1339,7 +1344,7 @@ def test_mirror_session_missing_fails_with_exact_trace_and_log(caplog):
     _assert_failed_trace_exact(
         mirror_traces(stack), task_id=seeded.task_id, user_id="mirror-user",
         cap=0.08, spend=0.0, blocked=[{"blocked": "execution_failed"}],
-        created_at=START_ISO,
+        created_at=START_ISO, session_id=seeded.session_id,
     )
 
 
@@ -1659,10 +1664,11 @@ def test_mirror_finalize_capture_kwargs_exact_and_spend_sentinel():
     kwargs = captured["kwargs"]
     assert set(kwargs) == {
         "task_id", "user_id", "cap_usdc", "outcome", "commits_payload", "blocked_payload",
-        "tool_calls_payload", "comparison_payload",
+        "tool_calls_payload", "comparison_payload", "session_id",
     }
     assert kwargs["tool_calls_payload"] == []
     assert kwargs["comparison_payload"] is None
+    assert kwargs["session_id"] == seeded.session_id
     assert kwargs["task_id"] == seeded.task_id
     assert kwargs["user_id"] == "mirror-user"
     assert kwargs["cap_usdc"] == pytest.approx(0.08)
@@ -1710,7 +1716,7 @@ def test_mirror_fail_write_fault_still_failed_and_logs(caplog):
     _assert_failed_trace_exact(
         mirror_traces(stack), task_id=seeded.task_id, user_id="mirror-user",
         cap=0.08, spend=0.0, blocked=[{"blocked": "execution_failed"}],
-        created_at=START_ISO,
+        created_at=START_ISO, session_id=seeded.session_id,
     )
 
 

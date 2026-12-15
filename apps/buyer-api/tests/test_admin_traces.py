@@ -105,9 +105,9 @@ class CountingTraceStore(InMemoryTraceStore):
         self.recorded.append(trace)
         super().record(trace)
 
-    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+    def list_traces(self, *, user_id: str | None, limit: int, session_id: str | None = None) -> list[dict]:
         self.list_calls += 1
-        return super().list_traces(user_id=user_id, limit=limit)
+        return super().list_traces(user_id=user_id, limit=limit, session_id=session_id)
 
 
 class ExplodingListStore:
@@ -117,7 +117,7 @@ class ExplodingListStore:
     def record(self, trace: dict) -> None:
         pass
 
-    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+    def list_traces(self, *, user_id: str | None, limit: int, session_id: str | None = None) -> list[dict]:
         self.list_calls += 1
         raise RuntimeError("trace-store-boom-secret")
 
@@ -130,7 +130,7 @@ class ExplodingRecordStore:
         self.record_calls += 1
         raise RuntimeError("record-boom-secret")
 
-    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+    def list_traces(self, *, user_id: str | None, limit: int, session_id: str | None = None) -> list[dict]:
         return []
 
 
@@ -477,6 +477,7 @@ def test_chat_records_trace_commits_blocked_spend_no_text_keys():
     assert set(trace) == {
         "task_id",
         "user_id",
+        "session_id",
         "created_at",
         "status",
         "cap_usdc",
@@ -487,6 +488,7 @@ def test_chat_records_trace_commits_blocked_spend_no_text_keys():
     }
     assert trace["tool_calls"] == []
     assert trace["task_id"] == body["task_id"]
+    assert trace["session_id"] == body["session_id"]
     assert trace["user_id"] == "user-a"
     assert trace["status"] == "completed"
     assert trace["cap_usdc"] == 0.05
@@ -707,6 +709,76 @@ def test_dynamo_list_scan_pagination_filter_sort_and_float_readback():
     assert newest["blocked"][0]["required"] == 0.02
     assert isinstance(newest["blocked"][0]["required"], float)
     assert newest["blocked"][0]["remaining"] == 0.0
+
+
+def test_dynamo_list_session_filter_owner_and_exact_session():
+    def fresh_store() -> DynamoTraceStore:
+        table = FakeTable(
+            pages=[
+                {
+                    "Items": [
+                        dynamo_item(
+                            "task-s1-old",
+                            session_id="sess-1",
+                            created_at="2026-12-13T09:00:00+00:00",
+                        ),
+                        dynamo_item(
+                            "task-s2",
+                            session_id="sess-2",
+                            created_at="2026-12-13T10:00:00+00:00",
+                        ),
+                        # Legacy record: no session_id key at all.
+                        dynamo_item(
+                            "task-legacy",
+                            created_at="2026-12-13T11:00:00+00:00",
+                        ),
+                        dynamo_item(
+                            "task-other-s1",
+                            user_id="user-b",
+                            session_id="sess-1",
+                            created_at="2026-12-13T12:00:00+00:00",
+                        ),
+                        dynamo_item(
+                            "task-s1-new",
+                            session_id="sess-1",
+                            created_at="2026-12-13T13:00:00+00:00",
+                        ),
+                    ]
+                }
+            ]
+        )
+        return DynamoTraceStore(table)
+
+    filtered = fresh_store().list_traces(user_id="user-a", limit=10, session_id="sess-1")
+    assert [t["task_id"] for t in filtered] == ["task-s1-new", "task-s1-old"]
+    assert all(t["session_id"] == "sess-1" for t in filtered)
+    assert all(t["user_id"] == "user-a" for t in filtered)
+
+    unfiltered = fresh_store().list_traces(user_id="user-a", limit=10)
+    assert [t["task_id"] for t in unfiltered] == [
+        "task-s1-new",
+        "task-legacy",
+        "task-s2",
+        "task-s1-old",
+    ]
+
+    # session_id alone (no user scope) still matches exactly.
+    session_only = fresh_store().list_traces(user_id=None, limit=10, session_id="sess-1")
+    assert [t["task_id"] for t in session_only] == [
+        "task-s1-new",
+        "task-other-s1",
+        "task-s1-old",
+    ]
+
+
+def test_dynamo_record_carries_session_id_field():
+    table = FakeTable()
+    store = DynamoTraceStore(table)
+    trace = make_trace("task-sess", spend_total_usdc=0.02)
+    trace["session_id"] = "sess-1"
+    store.record(trace)
+    assert len(table.put_calls) == 1
+    assert table.put_calls[0]["Item"]["session_id"] == "sess-1"
 
 
 def test_dynamo_list_truncates_to_limit_after_sort():

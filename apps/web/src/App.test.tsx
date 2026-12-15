@@ -1845,6 +1845,25 @@ describe("App WS progress consumption (Plan 67 S5c)", () => {
 describe("App traces split toggle + auto-refresh (Plan 80 FE-2, ACC-120)", () => {
   const TOKEN = makeToken({ sub: "user-sub" });
 
+  // Session-filtered traces (slice/traces-session-filter): an unsent
+  // conversation (sessionId null) now short-circuits without fetching,
+  // so these ACC-120 open/terminal legs seed one real session (sess-1)
+  // which hydrate auto-opens on sign-in.
+  beforeEach(() => {
+    loadSessionsMock.mockResolvedValue({
+      sessions: [
+        {
+          session_id: "sess-1",
+          title: "quero um fone",
+          created_at: "2026-12-14T09:00:00+00:00",
+          updated_at: "2026-12-14T10:00:00+00:00",
+        },
+      ],
+      count: 1,
+      limit: 100,
+    });
+  });
+
   function tracesResponse(taskId: string) {
     return {
       traces: [
@@ -1917,7 +1936,7 @@ describe("App traces split toggle + auto-refresh (Plan 80 FE-2, ACC-120)", () =>
     expect(document.querySelector(".app-main--split")).not.toBeNull();
     expect(await screen.findByText("task-trace-1")).toBeTruthy();
     expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
-    expect(loadOwnTracesMock).toHaveBeenCalledWith(TOKEN);
+    expect(loadOwnTracesMock).toHaveBeenCalledWith(TOKEN, "sess-1");
   });
 
   it("shows the visible Mostrar traces caption inside the Traces toggle", async () => {
@@ -2088,6 +2107,118 @@ describe("App traces split toggle + auto-refresh (Plan 80 FE-2, ACC-120)", () =>
     await flush(1000);
     expect(screen.getByText("Resposta do agente.")).toBeTruthy();
     expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+  });
+
+  // --- Session-filtered traces on conversation switch (slice) ---
+  const SESS_1_STUB = {
+    session_id: "sess-1",
+    title: "quero um fone",
+    created_at: "2026-12-14T09:00:00+00:00",
+    updated_at: "2026-12-14T10:00:00+00:00",
+  };
+  const SESS_2_STUB = {
+    session_id: "sess-2",
+    title: "segunda conversa",
+    created_at: "2026-12-14T08:00:00+00:00",
+    updated_at: "2026-12-14T09:00:00+00:00",
+  };
+
+  function seedTwoSessionsWithDetails() {
+    loadSessionsMock.mockResolvedValue({
+      sessions: [SESS_1_STUB, SESS_2_STUB],
+      count: 2,
+      limit: 100,
+    });
+    loadSessionMock.mockImplementation(
+      async (_token: string, sessionId: string) =>
+        detailWithAssistant(sessionId, `resposta ${sessionId}`),
+    );
+  }
+
+  it("reloads traces for the newly selected conversation while open, and back", async () => {
+    seedTwoSessionsWithDetails();
+    loadOwnTracesMock.mockImplementation(
+      async (_token: string, sessionId?: string | null) =>
+        tracesResponse(
+          sessionId === "sess-2" ? "task-trace-s2" : "task-trace-s1",
+        ),
+    );
+    await enterDevToken(TOKEN);
+    expect(await screen.findByText("resposta sess-1")).toBeTruthy();
+
+    fireEvent.click(tracesToggle());
+    expect(await screen.findByText("task-trace-s1")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    expect(loadOwnTracesMock).toHaveBeenCalledWith(TOKEN, "sess-1");
+
+    const items = document.querySelectorAll(".conversation-item");
+    expect(items).toHaveLength(2);
+    fireEvent.click(items[1] as HTMLElement);
+    expect(await screen.findByText("task-trace-s2")).toBeTruthy();
+    expect(screen.queryByText("task-trace-s1")).toBeNull();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(2);
+    expect(loadOwnTracesMock).toHaveBeenLastCalledWith(TOKEN, "sess-2");
+
+    fireEvent.click(items[0] as HTMLElement);
+    expect(await screen.findByText("task-trace-s1")).toBeTruthy();
+    expect(loadOwnTracesMock.mock.calls).toEqual([
+      [TOKEN, "sess-1"],
+      [TOKEN, "sess-2"],
+      [TOKEN, "sess-1"],
+    ]);
+  });
+
+  it("Nova conversa while open shows the empty copy and fetches nothing for the fresh conversation", async () => {
+    loadOwnTracesMock.mockResolvedValue(tracesResponse("task-trace-1"));
+    await enterDevToken(TOKEN);
+    fireEvent.click(tracesToggle());
+    expect(await screen.findByText("task-trace-1")).toBeTruthy();
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    expect(loadOwnTracesMock).toHaveBeenCalledWith(TOKEN, "sess-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Nova conversa" }));
+    expect(
+      await screen.findByText("Nenhum trace nesta conversa ainda"),
+    ).toBeTruthy();
+    expect(screen.queryByText("task-trace-1")).toBeNull();
+    // No fetch was issued for the fresh (session-less) conversation.
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("switching conversation while the split is closed fetches no traces", async () => {
+    seedTwoSessionsWithDetails();
+    await enterDevToken(TOKEN);
+    expect(await screen.findByText("resposta sess-1")).toBeTruthy();
+    expect(loadOwnTracesMock).not.toHaveBeenCalled();
+
+    const items = document.querySelectorAll(".conversation-item");
+    expect(items).toHaveLength(2);
+    fireEvent.click(items[1] as HTMLElement);
+    expect(await screen.findByText("resposta sess-2")).toBeTruthy();
+    await act(async () => {});
+    expect(loadOwnTracesMock).not.toHaveBeenCalled();
+  });
+
+  it("first-send session adoption does not double-fetch traces while open", async () => {
+    loadSessionsMock.mockResolvedValue({ sessions: [], count: 0, limit: 100 });
+    loadOwnTracesMock.mockResolvedValue(tracesResponse("task-trace-1"));
+    await enterDevToken(TOKEN);
+    fireEvent.click(tracesToggle());
+    // Fresh welcome conversation: null session short-circuits.
+    expect(
+      await screen.findByText("Nenhum trace nesta conversa ainda"),
+    ).toBeTruthy();
+    expect(loadOwnTracesMock).not.toHaveBeenCalled();
+
+    vi.useFakeTimers();
+    sendMessage("quero um fone");
+    await flush(0);
+    await flush(1000);
+    expect(screen.getByText("Resposta do agente.")).toBeTruthy();
+    // Exactly one fetch: the terminal refresh under the adopted sess-1.
+    // Adoption itself (same conversation id) must not re-fire the effect.
+    expect(loadOwnTracesMock).toHaveBeenCalledTimes(1);
+    expect(loadOwnTracesMock).toHaveBeenCalledWith(TOKEN, "sess-1");
   });
 
   it("pins TERMINAL_REFRESH_KINDS to exactly the five refresh kinds (ACC-120)", () => {

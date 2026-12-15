@@ -22,6 +22,7 @@ interface UseTracesStateArgs {
   resolveToken?: () => Promise<string>;
   onError: (error: ApiError) => void;
   resetEpoch?: number;
+  sessionId?: string | null;
 }
 
 const GENERIC_ERROR = "Algo deu errado. Tente novamente.";
@@ -220,11 +221,14 @@ export function useTracesState({
   resolveToken,
   onError,
   resetEpoch,
+  sessionId,
 }: UseTracesStateArgs) {
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [traces, setTraces] = useState<TraceRecordView[] | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
 
   // Account switch slate reset (tokenEpoch semantics unchanged): a
   // bumped epoch clears rows/errors so nothing leaks across accounts.
@@ -237,8 +241,25 @@ export function useTracesState({
     setPanelError(null);
   }, [resetEpoch]);
 
+  // Session switch slate clear: stale rows of the previous conversation
+  // are never shown; the App conversation effect (or a manual refresh)
+  // loads the new session's traces next.
+  useEffect(() => {
+    setTraces(null);
+    setPanelError(null);
+  }, [sessionId]);
+
   const loadTraces = async () => {
     if (submittingRef.current) {
+      return;
+    }
+    const requestedSession = sessionIdRef.current;
+    if (
+      requestedSession === null ||
+      (typeof requestedSession === "string" && requestedSession.trim() === "")
+    ) {
+      setTraces([]);
+      setPanelError(null);
       return;
     }
     submittingRef.current = true;
@@ -256,12 +277,17 @@ export function useTracesState({
           // Keep the held token when no fresh id token is available.
         }
       }
-      const response = await loadOwnTraces(tokenToUse);
-      setTraces(response.traces);
+      const response = await loadOwnTraces(tokenToUse, requestedSession);
+      if (sessionIdRef.current === requestedSession) {
+        setTraces(response.traces);
+      }
     } catch (caught) {
       const apiError = caught instanceof ApiError ? caught : new ApiError(0);
       if (apiError.status === 401) {
         onError(apiError);
+        return;
+      }
+      if (sessionIdRef.current !== requestedSession) {
         return;
       }
       if (apiError.status === 403) {
@@ -281,6 +307,9 @@ export function useTracesState({
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
+      if (sessionIdRef.current !== requestedSession) {
+        void loadTraces();
+      }
     }
   };
 
@@ -318,7 +347,7 @@ export default function TracePanel({ state, turns = [] }: TracePanelProps) {
       </div>
       {traces !== null ? (
         traces.length === 0 ? (
-          <p className="empty-text">Nenhum trace encontrado</p>
+          <p className="empty-text">Nenhum trace nesta conversa ainda</p>
         ) : (
           <div className="trace-list">
             {traces.map((trace) => (

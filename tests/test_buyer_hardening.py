@@ -2646,9 +2646,9 @@ class ChatMirrorTraceStore(InMemoryTraceStore):
         self.recorded.append(trace)
         super().record(trace)
 
-    def list_traces(self, *, user_id, limit):
+    def list_traces(self, *, user_id, limit, session_id=None):
         self.list_calls += 1
-        return super().list_traces(user_id=user_id, limit=limit)
+        return super().list_traces(user_id=user_id, limit=limit, session_id=session_id)
 
 
 class ChatMirrorExplodingRecordStore:
@@ -2659,7 +2659,7 @@ class ChatMirrorExplodingRecordStore:
         self.record_calls += 1
         raise RuntimeError("mirror-record-boom-secret")
 
-    def list_traces(self, *, user_id, limit):
+    def list_traces(self, *, user_id, limit, session_id=None):
         return []
 
 
@@ -5752,7 +5752,7 @@ class _TraceMirrorExplodingListStore:
     def record(self, trace):
         pass
 
-    def list_traces(self, *, user_id, limit):
+    def list_traces(self, *, user_id, limit, session_id=None):
         self.list_calls += 1
         raise RuntimeError("mirror-trace-list-boom-secret")
 
@@ -6237,6 +6237,7 @@ def test_tracemirror_chat_recorded_trace_spend_and_no_text():
     assert set(trace) == {
         "task_id",
         "user_id",
+        "session_id",
         "created_at",
         "status",
         "cap_usdc",
@@ -6248,6 +6249,7 @@ def test_tracemirror_chat_recorded_trace_spend_and_no_text():
     assert trace["tool_calls"] == []
     assert trace["task_id"] == response.json()["task_id"]
     assert trace["user_id"] == "user-a"
+    assert trace["session_id"] == response.json()["session_id"]
     assert trace["status"] == "completed"
     assert trace["cap_usdc"] == 0.05
     assert trace["spend_total_usdc"] == pytest.approx(0.02)
@@ -9808,7 +9810,7 @@ class _SessReadExplodingTraceStore:
     def record(self, trace):
         pass
 
-    def list_traces(self, *, user_id, limit):
+    def list_traces(self, *, user_id, limit, session_id=None):
         raise RuntimeError("sessread-trace-secret")
 
 

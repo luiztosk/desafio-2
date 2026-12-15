@@ -223,9 +223,18 @@ export function loadSession(
 }
 
 /**
- * GET /traces — own traces from the token sub, no params (Plan 69 §D-D).
+ * GET /traces — own traces from the token sub (Plan 69 §D-D); when a
+ * non-blank sessionId is given, filter to that session server-side.
+ * Omitted/blank sessionId keeps the legacy unfiltered own-scope read.
  * Returns the admin-traces response shape; scope is server-derived.
  */
-export function loadOwnTraces(token: string): Promise<AdminTracesResponse> {
-  return requestJson<AdminTracesResponse>("/traces", { method: "GET" }, token);
+export function loadOwnTraces(
+  token: string,
+  sessionId?: string | null,
+): Promise<AdminTracesResponse> {
+  const path =
+    typeof sessionId === "string" && sessionId.trim() !== ""
+      ? `/traces?session_id=${encodeURIComponent(sessionId)}`
+      : "/traces";
+  return requestJson<AdminTracesResponse>(path, { method: "GET" }, token);
 }

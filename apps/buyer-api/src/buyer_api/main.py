@@ -356,6 +356,7 @@ def _finalize_turn(
     blocked_payload: list[Any] | None = None,
     tool_calls_payload: list | None = None,
     comparison_payload: Any = None,
+    session_id: str | None = None,
 ) -> float | None:
     """Shared turn finalize (Plan 63 §6.3 step 5).
 
@@ -396,6 +397,8 @@ def _finalize_turn(
         comparison = _comparison_value(outcome, comparison_payload)
         if comparison is not None:
             trace["comparison"] = comparison
+        if session_id is not None:
+            trace["session_id"] = session_id
         trace_store.record(trace)
     except Exception:  # noqa: BLE001  (swallow; generic log only)
         log_trace_record_failure()
@@ -810,6 +813,7 @@ def create_app(
                     getattr(outcome, "tool_calls", None) or []
                 ),
                 comparison_payload=getattr(outcome, "comparison", None),
+                session_id=record.session_id,
             )
             assistant_entry = {
                 "role": "assistant",
@@ -1037,13 +1041,22 @@ def create_app(
 
     @app.get("/traces")
     def get_own_traces(
+        session_id: str | None = Query(default=None),
         claims: dict[str, Any] = auth_dependency,
     ) -> dict[str, Any]:
         # Plan 69 §D-D: own traces from the token sub, fixed limit 20,
         # admin response shape; no 403 path; audit mirrors §D-C.
         sub = _require_sub(claims)
+        if session_id is not None and not session_id.strip():
+            log_trace_access(sub, sub, "invalid", 0)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Invalid session_id",
+            )
         try:
-            traces = resolved_traces.list_traces(user_id=sub, limit=20)
+            traces = resolved_traces.list_traces(
+                user_id=sub, limit=20, session_id=session_id
+            )
         except Exception:  # noqa: BLE001  (generic 500; never leak store text)
             log_trace_access(sub, sub, "failed", 0)
             raise HTTPException(

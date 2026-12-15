@@ -148,6 +148,32 @@ describe("session reads + own traces (Plan 69 §D-A/§D-D)", () => {
     const headers = state.init?.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer tok-123");
   });
+
+  it("loadOwnTraces with a sessionId filters server-side by exact session", async () => {
+    const payload = { traces: [], count: 0, limit: 20, user_id: "user-1" };
+    const state = captureFetch(payload);
+    await expect(loadOwnTraces("tok", "sess-1")).resolves.toEqual(payload);
+    expect(state.url).toBe("/buyer-api/traces?session_id=sess-1");
+    expect(state.init?.method).toBe("GET");
+  });
+
+  it("loadOwnTraces percent-encodes the session_id query value", async () => {
+    const payload = { traces: [], count: 0, limit: 20, user_id: "user-1" };
+    const state = captureFetch(payload);
+    await expect(loadOwnTraces("tok", "a/b c?d=e")).resolves.toEqual(payload);
+    expect(state.url).toBe("/buyer-api/traces?session_id=a%2Fb%20c%3Fd%3De");
+  });
+
+  it.each([null, "  ", ""])(
+    "loadOwnTraces with sessionId %j keeps the unfiltered /traces path",
+    async (sessionId) => {
+      const payload = { traces: [], count: 0, limit: 20, user_id: "user-1" };
+      const state = captureFetch(payload);
+      await expect(loadOwnTraces("tok", sessionId)).resolves.toEqual(payload);
+      expect(state.url).toBe("/buyer-api/traces");
+      expect(state.url).not.toContain("?");
+    },
+  );
 });
 
 // Plan 63 §20 pin 2/10: async task create + poll client contract.

@@ -817,6 +817,8 @@ def test_finalize_none_computes_from_outcome_and_missing_attr_empty():
         "task_id", "user_id", "created_at", "status", "cap_usdc",
         "spend_total_usdc", "commits", "blocked", "tool_calls",
     }
+    # _finalize_turn without session_id: key stays absent (legacy shape).
+    assert "session_id" not in recorded[0]
 
     traces2 = InMemoryTraceStore()
     bare = SimpleNamespace(
@@ -999,6 +1001,7 @@ def test_worker_runner_exception_failed_trace_carries_collector():
     assert len(recorded) == 1
     assert recorded[0]["status"] == "failed"
     assert recorded[0]["tool_calls"] == [paid_entry()]
+    assert recorded[0]["session_id"] == _tasks.get("task-w")["session_id"]
 
 
 def test_worker_deadline_failed_trace_carries_collector():
@@ -1010,6 +1013,7 @@ def test_worker_deadline_failed_trace_carries_collector():
     recorded = traces.list_traces(user_id=None, limit=10)
     assert recorded[0]["blocked"] == [{"blocked": "deadline"}]
     assert recorded[0]["tool_calls"] == [paid_entry()]
+    assert recorded[0]["session_id"] == _tasks.get("task-w")["session_id"]
 
 
 def test_worker_session_unavailable_failed_trace_empty_tool_calls():
@@ -1024,9 +1028,10 @@ def test_worker_session_unavailable_failed_trace_empty_tool_calls():
     assert len(recorded) == 1
     assert recorded[0]["tool_calls"] == []
     assert set(recorded[0]) == {
-        "task_id", "user_id", "created_at", "status", "cap_usdc",
+        "task_id", "user_id", "session_id", "created_at", "status", "cap_usdc",
         "spend_total_usdc", "commits", "blocked", "tool_calls",
     }
+    assert recorded[0]["session_id"] == "missing-session"
 
 
 def test_worker_reap_failed_trace_empty_tool_calls():
@@ -1044,6 +1049,7 @@ def test_worker_reap_failed_trace_empty_tool_calls():
     recorded = traces2.list_traces(user_id=None, limit=10)
     assert len(recorded) == 1
     assert recorded[0]["tool_calls"] == []
+    assert recorded[0]["session_id"] == _tasks.get("task-w")["session_id"]
 
 
 # ---------------------------------------------------------------------------

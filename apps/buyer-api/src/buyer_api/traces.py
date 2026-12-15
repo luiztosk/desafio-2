@@ -4,7 +4,9 @@ One record per completed ``/chat`` turn (task, user, timestamp,
 status, cap, settled spend, commits, blocked — never message or
 assistant text — plus the additive bounded ``tool_calls`` enrichment
 of Plan 80), written at turn finalize and read back by admins only
-via ``GET /admin/traces``. The in-memory store serves the ``memory``
+via ``GET /admin/traces``. Legacy records without ``session_id`` are
+returned unfiltered and excluded when a session filter is supplied.
+The in-memory store serves the ``memory``
 ledger backend; ``DynamoTraceStore`` writes ``sk=TRACE`` items onto
 the same ``task-ledger`` table and lists them by bounded sequential
 scan. Importing this module never imports boto3.
@@ -29,6 +31,7 @@ TRACE_TOOL_CALLS_MAX_CHARS = 60_000
 _RECORD_FIELDS = (
     "task_id",
     "user_id",
+    "session_id",
     "created_at",
     "status",
     "cap_usdc",
@@ -66,6 +69,12 @@ def _bounded_tool_calls(value: object) -> list:
     return bounded
 
 
+def _matches_scope(record: dict, user_id: str | None, session_id: str | None) -> bool:
+    return (user_id is None or record.get("user_id") == user_id) and (
+        session_id is None or record.get("session_id") == session_id
+    )
+
+
 class TraceStore(Protocol):
     """Completed-turn trace persistence seam (structural)."""
 
@@ -73,7 +82,9 @@ class TraceStore(Protocol):
         """Persist one completed-turn trace record."""
         ...
 
-    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+    def list_traces(
+        self, *, user_id: str | None, limit: int, session_id: str | None = None
+    ) -> list[dict]:
         """Return traces newest-first, already truncated to ``limit``."""
         ...
 
@@ -127,12 +138,14 @@ class InMemoryTraceStore:
                 stored["tool_calls"] = _bounded_tool_calls(stored["tool_calls"])
             self._by_task_id[trace["task_id"]] = stored
 
-    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+    def list_traces(
+        self, *, user_id: str | None, limit: int, session_id: str | None = None
+    ) -> list[dict]:
         with self._lock:
             traces = [
                 copy.deepcopy(trace)
                 for trace in self._by_task_id.values()
-                if user_id is None or trace.get("user_id") == user_id
+                if _matches_scope(trace, user_id, session_id)
             ]
         return _sort_newest_first(traces)[:limit]
 
@@ -168,11 +181,13 @@ def _scan_page_items(response: object) -> list:
     return []
 
 
-def _trace_from_dynamo_item(item: dict, user_id: str | None) -> dict | None:
+def _trace_from_dynamo_item(
+    item: dict, user_id: str | None, session_id: str | None = None
+) -> dict | None:
     """Trace record for one scanned item, or None when filtered out."""
     if item.get("sk") != "TRACE":
         return None
-    if user_id is not None and item.get("user_id") != user_id:
+    if not _matches_scope(item, user_id, session_id):
         return None
     return {
         field_name: _from_dynamo_numbers(item[field_name])
@@ -182,7 +197,7 @@ def _trace_from_dynamo_item(item: dict, user_id: str | None) -> dict | None:
 
 
 def _collect_scan_page(
-    items: list, user_id: str | None, scanned: int
+    items: list, user_id: str | None, scanned: int, session_id: str | None = None
 ) -> tuple[list[dict], int]:
     """Collect one page's traces within the scan budget.
 
@@ -194,7 +209,7 @@ def _collect_scan_page(
         if scanned >= MAX_SCAN_ITEMS:
             break
         scanned += 1
-        trace = _trace_from_dynamo_item(item, user_id)
+        trace = _trace_from_dynamo_item(item, user_id, session_id)
         if trace is not None:
             collected.append(trace)
     return collected, scanned
@@ -219,7 +234,9 @@ class DynamoTraceStore:
                 item[field_name] = _to_dynamo_numbers(value)
         self._table.put_item(Item=item)
 
-    def list_traces(self, *, user_id: str | None, limit: int) -> list[dict]:
+    def list_traces(
+        self, *, user_id: str | None, limit: int, session_id: str | None = None
+    ) -> list[dict]:
         collected: list[dict] = []
         scanned = 0
         start_key = None
@@ -229,7 +246,7 @@ class DynamoTraceStore:
                 scan_kwargs["ExclusiveStartKey"] = start_key
             response = self._table.scan(**scan_kwargs)
             page, scanned = _collect_scan_page(
-                _scan_page_items(response), user_id, scanned
+                _scan_page_items(response), user_id, scanned, session_id
             )
             collected.extend(page)
             if scanned >= MAX_SCAN_ITEMS:

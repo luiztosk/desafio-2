@@ -297,6 +297,7 @@ class ChatTaskWorker:
             cap_usdc=_cap_usdc(fresh),
             blocked_entry={"blocked": "execution_failed"},
             expected_started_at=fresh.get("started_at"),
+            session_id=fresh.get("session_id"),
         )
         return {"task_id": task_id, "status": "failed"}
 
@@ -335,6 +336,7 @@ class ChatTaskWorker:
                 cap_usdc=cap_usdc,
                 blocked_entry={"blocked": "execution_failed"},
                 expected_started_at=token,
+                session_id=session_id,
             )
             return {"task_id": task_id, "status": "failed"}
         anchor_ok = self._anchor_ok(fresh, record)
@@ -368,6 +370,7 @@ class ChatTaskWorker:
                 blocked_entry={"blocked": "execution_failed"},
                 expected_started_at=token,
                 tool_calls=tool_collector.entries(),
+                session_id=session_id,
             )
             return {"task_id": task_id, "status": "failed"}
         if self.monotonic_fn() - started > self.deadline_seconds:
@@ -379,6 +382,7 @@ class ChatTaskWorker:
                 blocked_entry={"blocked": "deadline"},
                 expected_started_at=token,
                 tool_calls=tool_collector.entries(),
+                session_id=session_id,
             )
             return {"task_id": task_id, "status": "failed"}
         return self._complete_claimed(
@@ -391,11 +395,12 @@ class ChatTaskWorker:
             agent_state=agent_state,
             outcome=outcome,
             message=record.get("message"),
+            session_id=session_id,
         )
 
     def _complete_claimed(
         self, *, task_id, token, cap_usdc, user_id, fresh, anchor_ok,
-        agent_state, outcome, message,
+        agent_state, outcome, message, session_id=None,
     ) -> dict:
         """Finalize a successful run and conditionally complete the task."""
         from .main import _commit_payload
@@ -421,6 +426,7 @@ class ChatTaskWorker:
                     getattr(outcome, "tool_calls", None) or []
                 ),
                 comparison_payload=getattr(outcome, "comparison", None),
+                session_id=session_id,
             )
         except Exception:  # noqa: BLE001  (recompute spend below; no leak)
             logger.warning("chat task finalize failed")
@@ -513,7 +519,7 @@ class ChatTaskWorker:
 
     def _record_failed_trace(
         self, *, task_id, user_id, cap_usdc, spend_total_usdc, blocked_entry,
-        tool_calls=None,
+        tool_calls=None, session_id=None,
     ) -> None:
         """One failed TRACE (Plan 59 fields plus additive tool_calls)."""
         trace = {
@@ -527,6 +533,8 @@ class ChatTaskWorker:
             "blocked": [copy.deepcopy(blocked_entry)],
             "tool_calls": list(tool_calls) if tool_calls is not None else [],
         }
+        if session_id is not None:
+            trace["session_id"] = session_id
         try:
             self.trace_store.record(trace)
         except Exception:  # noqa: BLE001  (swallow via the shared generic line)
@@ -534,7 +542,7 @@ class ChatTaskWorker:
 
     def _fail_task(
         self, *, task_id, user_id, cap_usdc, blocked_entry, expected_started_at,
-        tool_calls=None,
+        tool_calls=None, session_id=None,
     ) -> float:
         """Release reservations, surface spend, trace, and fail the task."""
         _release_all_reservations(self.ledger, task_id)
@@ -546,6 +554,7 @@ class ChatTaskWorker:
             spend_total_usdc=spend,
             blocked_entry=blocked_entry,
             tool_calls=tool_calls,
+            session_id=session_id,
         )
         try:
             self.task_store.fail(
