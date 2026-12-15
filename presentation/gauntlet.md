@@ -4,7 +4,7 @@
 > is in English (repo language rule). Spoken lines in §3 quote pt-BR
 > audience-facing text with an English gloss. Every path and command cited
 > below was verified to exist in this worktree on 2026-12-13; recounts
-refreshed 2026-12-15 on base `a48b1a2` (see §Recounts).
+refreshed 2026-12-15 on base `70d3c12` (see §Recounts).
 
 ## Recounts (run by the author; methods and actual results)
 
@@ -13,7 +13,7 @@ refreshed 2026-12-15 on base `a48b1a2` (see §Recounts).
 | Distinct ACC ids | `grep -rhoE "ACC-[0-9]{3}" features/*.feature \| sort -u \| wc -l` | **100** = ACC-001…066 + ACC-072…091 + ACC-108…121; ACC-067…071 and ACC-092…107 absent. ACC-115 amended; ACC-117…121 frozen (PR #137). |
 | Scenario lines | `grep -c Scenario features/*.feature` (001:7, 002:4, 003:7, 004:10, 005:13, 006:19, 007:6, 008:7, 009:8, 010:4, 011:14) | **99** |
 | BDD-bound ACC tags | Count of `BOUND_ACC_TAGS` entries in `features/conftest.py` (set literal, lines 47–113; AST-parsed for this refresh). Unbound = distinct − bound | **65** bound — say "100 tagged, 65 BDD-bound", never "all bound". Unbound (35): ACC-015, ACC-017, ACC-018, ACC-025, ACC-028, ACC-046, ACC-048, ACC-049, ACC-050, ACC-051, ACC-052, ACC-063, ACC-064, ACC-072…078, ACC-091, ACC-108…121. Unbound scenarios are collected as explicit skips with a reason, not deleted (see `features/conftest.py` `SKIP_REASON`). |
-| Test function definitions | `grep -rn "def test_" --include="*.py" apps packages tests benchmarks features \| wc -l` | **2474** definitions (apps 911, packages 180, tests 1233, benchmarks 150, features 0). These are *definitions in the scoped directories*, not collected items; parametrization expands some definitions into many collected cases, so the collected-item count differs. |
+| Test function definitions | `grep -rn "def test_" --include="*.py" apps packages tests benchmarks features \| wc -l` | **2645** definitions (apps 937, packages 184, tests 1335, benchmarks 189, features 0). These are *definitions in the scoped directories*, not collected items; parametrization expands some definitions into many collected cases, so the collected-item count differs. |
 
 Other verified repository facts: `.kilo/agent/` holds 7 `gauntlet_*.md`
 files; `.kilo/command/` holds `gates.md`, `review-clean.md`, `handoff.md`;
@@ -26,11 +26,12 @@ and on `push` to `main`; its header states mutation/complexity/
 duplication are deliberately excluded (slow; the local aggregate
 remains the truth); no credentials, no deploy step;
 `presentation/assets/` holds `README.md`, the pajama still +
-`uncle-bob-pajamas-source.md`, the green-blue diagram assets
-(`green-blue-simplified.mmd`/`.png`), and `checks-2026-12-14/` +
-`checks-2026-12-15/` (slide-check screenshots). Catalog v2 seeded
-(`sim_data`: 264 products / 13 coupons; oracle pricing snapshot:
-104 products / 10 coupons, fone-xyz);
+`uncle-bob-pajamas-source.md`, the turn-cycle diagram assets
+(`turn-cycle.mmd`/`.png`: green = free resolve, amber = paid compare,
+violet = logic/fork, inside one neutral dashed "one turn" box), and
+`checks-2026-12-14/` + `checks-2026-12-15/` (slide-check screenshots).
+Catalog v2 seeded (`sim_data`: 264 products / 13 coupons; oracle pricing
+snapshot: 104 products / 10 coupons, fone-xyz);
 traces split view + widget-as-header are now live (Plan 80, PRs #138/#139/#142),
 so the deck no longer presents them as design-stage.
 
@@ -58,7 +59,7 @@ including the frozen Gherkin ACC bindings in `features/*.feature` executed
 via pytest-bdd (`features/conftest.py`, `features/steps/`) — **are** the
 challenge test layer: 100 tagged ACC ids, **65 BDD-bound** (the other 35 are
 collected as explicit reasoned skips in this slice), 99 Scenario lines, and
-2474 `def test_` definitions across `apps packages tests benchmarks
+2645 `def test_` definitions across `apps packages tests benchmarks
 features`. Hosted CI (`.github/workflows/ci.yml`) runs the lint, test
 and web-build jobs on PRs and pushes to `main`; the mutation
 meta-gate stays local by design (see R1). Mutation, coverage, CRAP < 10,
@@ -142,12 +143,13 @@ Timing frame from `presentation/script.md`: **6:00 presentation + 1:00
 questions**; Solution station **1:20–3:20 (2 min)**; Resultado
 **3:20–6:20 (3 min) = 90s live demo + 90s KPI numbers — these must not be
 displaced**. Funding rule: the Solution gauntlet beat (~40s) is paid for by
-tightening the generic Solution expansion (compress nodes 1–4 walkthrough,
+tightening the generic Solution expansion (compress the turn-cycle
+walkthrough (green resolve → violet fork → amber compare),
 drop one price-list repetition), so the section still ends at 3:20 and the
 total stays 6:00. The Q&A beat lives in the questions minute / appendix and
 costs the main clock nothing.
 
-### Beat A — Solution section, ~40s (insert at ~2:40, inside Solution 1:20–3:20, right after the x402 node-3/4 walkthrough and before the PRIMEIRA30 concrete example; tighten the preceding generic expansion to fund it)
+### Beat A — Solution section, ~40s (insert at ~2:40, inside Solution 1:20–3:20, right after the turn-cycle diagram walkthrough and before the PRIMEIRA30 concrete example; tighten the preceding generic expansion to fund it)
 
 - [~10s] Display the gauntlet diagram (§2 ASCII/mermaid) or the pajama still (§4) as the visual.
 - Spoken (pt-BR): "E quem garante que o código escrito por agentes presta? Não sou eu lendo linha a linha."
@@ -156,7 +158,7 @@ costs the main clock nothing.
   *(Gloss: "Before coding, a human freezes the acceptance criteria; afterwards each judge is a different agent: duplication and CRAP, dependencies, mutation — and final QA only sees the diff, raw gate output and the frozen criteria. At most two loop-backs per cause; then it escalates to the human.")*
 - Spoken (pt-BR): "O coder não roda os próprios juízes — testes, não reviews. E quem assina no fim sou eu."
   *(Gloss: "The coder doesn't run its own judges — tests, not reviews. And who signs at the end is me.")*
-- [Cue] Cut the generic price-list repetition in node 3 (~10s) and one transition phrase (~30s total saved elsewhere in Solution) so Solution still closes at 3:20; anchor phrase "fail-closed" and the PRIMEIRA30 example stay untouched.
+- [Cue] Cut the generic price-list repetition in the paid-compare step (~10s) and one transition phrase (~30s total saved elsewhere in Solution) so Solution still closes at 3:20; anchor phrase "fail-closed" and the PRIMEIRA30 example stay untouched.
 
 ### Beat B — Q&A appendix, ~30–40s (insert in the 1:00 questions minute, triggered by "how do you trust agent-written code?"; does not displace demo/KPI)
 

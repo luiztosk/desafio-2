@@ -53,27 +53,27 @@
 
     <!-- 2 · SOLUÇÃO (2 min) -->
     <section class="step station wide carrier-pill" data-x="3750" data-y="180" data-rotate="1.5" data-scale="1.1"
-             data-notes="Solução (1:20–3:20). Caminhar pelo diagrama verde/azul: verde grátis resolve o produto exato; fork loja? — fixa vai ao exato + frete, aberta compara todas; converge (cupom + frete no orçamento do turno); sucesso abre novo ciclo na mesma sessão. Ênfases: (1) o teto é verificado ANTES de assinar e o chat não pode aumentá-lo; (2) cada consulta paga só é cobrada via x402 402→assinatura→retry; (3) o facilitador CDP liquida em USDC na Base Sepolia. Traces verde/amarelo/vermelho já construídos e no ar (split view Plan 80: chips por ferramenta + gasto por turno). Exemplo: carrinho na LojaMara com cupom PRIMEIRA30.">
+             data-notes="Solução (1:20–3:20). Caminhar pelo diagrama do turno: caixa tracejada = um turno; verde grátis resolve o produto exato; fork violeta (lógica) — fixa vai ao exato + frete, aberta compara todas; converge na lógica e o sucesso abre o próximo turno na mesma sessão. Ênfases: (1) o teto é verificado ANTES de assinar e o chat não pode aumentá-lo; (2) cada consulta paga só é cobrada via x402 402→assinatura→retry; (3) o facilitador CDP liquida em USDC na Base Sepolia. Traces verde/amarelo/vermelho já construídos e no ar (split view Plan 80: chips por ferramenta + gasto por turno). Exemplo: carrinho na LojaMara com cupom PRIMEIRA30.">
       <p class="kicker"><span class="phase">2 min</span> A solução</p>
       <h2>Um agente que só paga quando <em>vale a pena</em>.</h2>
-      <div class="solucao-diagram"><img src="../assets/green-blue-simplified.png" alt="Diagrama: verde grátis resolve o produto; fork loja fixa ou aberta no azul pago; converge; sucesso abre novo ciclo"></div>
-      <p class="diagram-caption">Verde grátis resolve o produto; azul pago compara cupom e frete no orçamento do turno.</p>
-      <p class="legend-chips"><span class="g-chip"><strong>Traces ao vivo</strong>: verde grátis · amarelo pago · vermelho erro</span></p>
+      <div class="solucao-diagram"><img src="../assets/turn-cycle.png" alt="Diagrama do turno: verde grátis resolve o produto; fork violeta de lógica; âmbar pago compara cupom e frete; converge e o sucesso abre o próximo turno"></div>
+      <p class="diagram-caption">Verde grátis resolve o produto; âmbar pago compara cupom e frete no orçamento do turno.</p>
+      <p class="legend-chips"><span class="g-chip">Verde · grátis</span> <span class="g-chip chip-paid">Âmbar · pago</span> <span class="g-chip chip-logic">Violeta · lógica</span> <span class="g-chip"><strong>Traces ao vivo</strong>: verde grátis · amarelo pago · vermelho erro</span></p>
       <p class="footnote">Se o facilitador rejeita, o recurso <strong>nunca</strong> é entregue: falha fechada (fail-closed), zero gasto.</p>
     </section>
 
     <!-- 3 · RESULTADO (3 min) -->
     <section class="step station wide carrier-proof" data-x="5650" data-y="-220" data-rotate="-1" data-scale="1.1"
-             data-notes="Resultado (3:20–6:20) — o coração. (a) Demo na AWS: abrir o frontend publicado no S3, login convite-only ativo, um pedido real ponta a ponta; fallback só se a demo falhar (mostrar o fluxo host). (b) KPI: mesmos 7 casos simulados — baseline sem cupom R$ 188,27 vs agente R$ 185,67; a decisão que mais contribuiu foi PRIMEIRA30 (−R$ 18,20 num pedido, −9,6%) e pickup economizando frete (−R$ 5,15 no caso standard→pickup). (c) Gasto em USDC de teste separado: 1 liquidação real de 0,01 USDC (tx e6ff…a88e); benchmarks offline = 0,00. Declarar dados simulados.">
+             data-notes="Resultado (3:20–6:20) — o coração. (a) Demo na AWS: abrir o frontend publicado no S3, login convite-only ativo, um pedido real ponta a ponta; fallback só se a demo falhar (mostrar o fluxo host). (b) KPI com vs sem ferramentas pagas: mesmos 7 casos simulados — sem ferramentas (só etiqueta) R$ 188,27 vs com ferramentas pagas R$ 185,67; a decisão que mais contribuiu foi PRIMEIRA30 (−R$ 18,20 num pedido, −9,6%) e pickup economizando frete (−R$ 5,15 no caso standard→pickup). (c) Gasto em USDC de teste separado: 1 liquidação real de 0,01 USDC (tx e6ff…a88e); benchmarks offline = 0,00. Declarar dados simulados.">
       <p class="kicker"><span class="phase">3 min</span> Resultado — ao vivo na AWS</p>
       <h2>O agente paga menos. <em>E prova em cadeia.</em></h2>
       <div class="cols kpi">
         <div class="card">
           <h3>Custo final/pedido</h3>
-          <div class="bar-row"><span class="bar-label">Etiqueta (baseline)</span><div class="bar base" style="--w:100%"></div><span class="bar-val">R$ 188,27</span></div>
+          <div class="bar-row"><span class="bar-label">Sem ferramentas (só etiqueta)</span><div class="bar base" style="--w:100%"></div><span class="bar-val">R$ 188,27</span></div>
           <div class="delta-bracket" role="note" aria-label="Diferença média de −R$ 2,60 por pedido"><span class="delta-label">−R$ 2,60</span><span class="delta-tick" aria-hidden="true"></span></div>
-          <div class="bar-row"><span class="bar-label">Com o agente</span><div class="bar agent" style="--w:98.6%"></div><span class="bar-val">R$ 185,67</span></div>
-          <p class="small">7 casos simulados · média/pedido</p>
+          <div class="bar-row"><span class="bar-label">Com ferramentas pagas (n=7)</span><div class="bar agent" style="--w:98.6%"></div><span class="bar-val">R$ 185,67</span></div>
+          <p class="small">Mesmos 7 casos simulados · média por pedido</p>
         </div>
         <div class="card accent">
           <h3>A decisão que pagou a conta</h3>
@@ -89,36 +89,10 @@
       <p class="footnote">Dados simulados (oráculo determinístico, 264/13). Liquidação real em testnet.</p>
     </section>
 
-    <!-- 4 · ECONOMIA -->
-    <section class="step station" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
-             data-notes="Economia (reserva para perguntas ou se sobrar tempo). Quem paga o quê: buyer assina USDC (nunca gas); facilitador CDP paga o gas em ETH e embute no fee flat de US$ 0,001/tx após 1.000 tx/mês grátis. Margens 90–97% por chamada; breakeven de custo fixo em ~39 jornadas/mês na hospedagem Lambda vs ~965 na baseline Fargate+ALB. Benchmark completo ≈ US$ 0,23 em tokens Haiku — custo não é a restrição.">
-      <p class="kicker">Por que é viável</p>
-      <h2>Centavos de custo. <em>Margem de minutos.</em></h2>
-      <div class="cols">
-        <div class="card"><h3>Por chamada paga</h3><p class="big-number">90–97%</p><p>margem após facilitador + hospedagem (0,01/0,02/0,03 USDC)</p></div>
-        <div class="card"><h3>Breakeven mensal</h3><p class="big-number">~39</p><p>jornadas completas pagam a infra Lambda — vs ~965 na baseline com ALB</p></div>
-        <div class="card"><h3>Custo de um benchmark</h3><p class="big-number">US$ 0,23</p><p>suite completa de 35 execuções em Haiku 4.5 (Bedrock)</p></div>
-      </div>
-      <p class="footnote">CDP: 1.000 liquidações/mês grátis; depois US$ 0,001/tx flat (gas incluído). Em testnet, cadeia custa US$ 0.</p>
-    </section>
-
-    <!-- 5 · SEGURANÇA -->
-    <section class="step station carrier-checks" data-x="9450" data-y="-240" data-rotate="-2" data-scale="1.15"
-             data-notes="Segurança (apoio às perguntas). Pontos: Cognito invite-only (cadastro público desabilitado — login na UI já implementado e publicado (convite-only) — não prometer cadastro público); buyer sem token = 401 e nenhuma tarefa criada; teto insuficiente bloqueia ANTES da assinatura (repetir 0,05→0,03); nenhuma chave no frontend; hook gitleaks em todo push; seller público para clientes x402 sem login Cognito, como manda o enunciado.">
-      <p class="kicker">Confiança</p>
-      <h2>Fail-closed <em>por desenho</em>.</h2>
-      <ul class="checks">
-        <li class="frag"><strong>401 sem token</strong> — nenhuma tarefa criada, nenhuma compra iniciada.</li>
-        <li class="frag"><strong>Teto inviolável</strong> — com teto de 0,03 e 0,03 já gastos, a consulta de 0,02 é bloqueada <em>antes</em> da assinatura, mesmo se o chat pedir para gastar.</li>
-        <li class="frag"><strong>Zero segredos no navegador</strong> — chaves só em runtime/Secrets Manager; push bloqueado se vazar (gitleaks).</li>
-        <li class="frag"><strong>Sem pagamento válido, sem recurso</strong> — verificação precede entrega, sempre.</li>
-      </ul>
-    </section>
-
-    <!-- 6 · GAUNTLET / PIPELINE -->
-    <section class="step station wide" data-x="9950" data-y="260" data-rotate="1" data-scale="1.1"
-             data-notes="Gauntlet (reserva · perguntas de confiança, antes de Mutação) — não desloca demo nem KPI. Pipeline: especificador escreve a spec, humano congela o aceite, codificador implementa + testes focados, limpeza (duplicação/CRAP), arquiteto (dependências), mutações (hardender), QA em contexto limpo (só diff + saída crua dos gates + aceite congelado — nunca o resumo do autor), coordenador faz merge/deploy. Porquê: autor ≠ revisor; aceite congelado antes do código; gate vermelho volta, máx. 2 voltas por causa e depois escala ao humano; gates fixados são a verdade, resumo de modelo não. Honesto (D4): a separação vale por contexto limpo + dono exclusivo de cada gate a jusante, não por negação mecânica de permissão em subagentes (sondada e falsificada — gauntlet.md §2). Mutação: 764 → 3.944 mortos (Plan 74 §2, último total registrado PR #92), 0 sobreviventes/não verificados; ledger 110 → 0/0.">
-      <p class="kicker">Confiança · o pipeline</p>
+    <!-- 4 · COMO / GAUNTLET -->
+    <section class="step station wide" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
+             data-notes="Como (reserva · perguntas de confiança, antes de Mutação) — não desloca demo nem KPI. Pipeline: especificador escreve a spec, humano congela o aceite, codificador implementa + testes focados, limpeza (duplicação/CRAP), arquiteto (dependências), mutações (hardender), QA em contexto limpo (só diff + saída crua dos gates + aceite congelado — nunca o resumo do autor), coordenador faz merge/deploy. Porquê: autor ≠ revisor; aceite congelado antes do código; gate vermelho volta, máx. 2 voltas por causa e depois escala ao humano; gates fixados são a verdade, resumo de modelo não. Honesto (D4): a separação vale por contexto limpo + dono exclusivo de cada gate a jusante, não por negação mecânica de permissão em subagentes (sondada e falsificada — gauntlet.md §2). Mutação: 764 → 3.944 mortos (Plan 74 §2, último total registrado PR #92), 0 sobreviventes/não verificados; ledger 110 → 0/0. Tokens de construção (linha mono): telemetria relatada pelo apresentador em 2026-12-15 via OpenRouter (2,5B de entrada, 95% cache, 20M de saída; Ember 1.1 · DeepSeek V4.1 Flash · GLM-5.3 Flash) — não derivável do repo.">
+      <p class="kicker">Como · o gauntlet</p>
       <h2>Quem fez ≠ quem julga.</h2>
       <div class="gauntlet-strip" aria-label="Estágios do pipeline">
         <span class="g-step"><span class="g-chip">Especificador</span><span class="g-arrow" aria-hidden="true">→</span></span>
@@ -130,52 +104,94 @@
         <span class="g-step"><span class="g-chip">QA limpo</span><span class="g-arrow" aria-hidden="true">→</span></span>
         <span class="g-chip">Merge (coordenador)</span>
       </div>
+      <p class="mono small">construção: 2,5B entrada (95% cache) · 20M saída — Ember 1.1 · DeepSeek V4.1 Flash · GLM-5.3 Flash @ OpenRouter</p>
       <ul class="checks">
-        <li><strong>Autor ≠ revisor</strong>: quem revisa só vê diff + gates crus.</li>
-        <li><strong>Aceite congelado antes do código</strong>; gate vermelho volta (máx. 2 por causa).</li>
-        <li><strong>Merge só com gates verdes</strong> — resumo do coder não conta.</li>
+        <li><strong>Autor ≠ revisor</strong> — juiz vê só diff + gates.</li>
+        <li><strong>Aceite congelado antes do código</strong>; gate vermelho volta (máx. 2).</li>
+        <li><strong>Merge só com gates verdes</strong>.</li>
       </ul>
       <p class="footnote">764 → 3.944 mutantes mortos · 0 sobreviventes · ledger 110 → 0/0.</p>
     </section>
 
-    <!-- 7 · MUTAÇÃO / CONFIANÇA -->
-    <section class="step station wide carrier-code" data-x="10400" data-y="760" data-rotate="-1" data-scale="1.1"
-             data-notes="Mutação (reserva · perguntas de confiança) — não desloca demo nem KPI. Gatilho: &quot;como confiam no código escrito por agentes?&quot; Três números: mutantes mortos 764 → 3.944 no repo, 0 sobreviventes em cada gate, 110 não verificados no ledger viraram 0/0. Coração: a linha destacada é onde &quot;==&quot; vira &quot;!=&quot; (mutante _29): o cabeçalho passa a afirmar ser nosso com assinatura de chave errada. Honesto: o facilitador do seller reverifica ecrecover e rejeita — fundos intactos; o que quebra é o contrato de integridade. Detalhe: docs/plans/74-mutation-metrics.md §3.2 e docs/plans/75-mutation-presentation-notes.md (slide 6). Frases faladas: presentation/script.md §Mutação.">
-      <p class="kicker">Confiança · prova</p>
-      <h2>Testes que notam o <em>erro</em>.</h2>
-      <div class="cols">
-        <div class="card accent"><p class="big-number">764 → 3.944</p><p>mutantes mortos</p></div>
-        <div class="card"><p class="big-number">0</p><p>sobreviventes · sem teste</p></div>
-        <div class="card"><p class="big-number">110 → 0/0</p><p>não verificados no ledger</p></div>
-      </div>
+    <!-- 5 · MUTAÇÃO I / OPERADORES -->
+    <section class="step station wide carrier-code" data-x="9450" data-y="-240" data-rotate="-2" data-scale="1.15"
+             data-notes="Mutação I (reserva · perguntas de confiança) — não desloca demo nem KPI. A função _signature_from_der recusa fail-loud: range de r/s, low-s, e só emite assinatura se a recuperação cair exatamente no payer. Os pontos verdes são onde o mutmut pode mexer — comparações, constantes e operadores; mutar qualquer um muda a recusa. Nessa função sobreviveram 25 mutantes, inclusive o _29 (== vira != na comparação do payer). Detalhe: docs/plans/74-mutation-metrics.md §3.2. Frases faladas: presentation/script.md §Mutação (slide 1).">
+      <p class="kicker">Como · mutação (1/2)</p>
+      <h2>Todo operador é um <em>suspeito</em>.</h2>
       <div class="excerpt">
-        <p class="path">apps/buyer-api/src/buyer_api/signer.py:381-384</p>
-        <pre><code class="language-python">        recovered = _recover_payer_candidate(digest, r, s, recid)
-<span class="hit">        if recovered is not None and recovered.lower() == payer.lower():</span>
-            raw = r.to_bytes(32) + s.to_bytes(32) + bytes([27 + recid])
-            return "0x" + raw.hex()</code></pre>
+        <p class="path">buyer-api/src/buyer_api/signer.py — _signature_from_der (condensado)</p>
+        <pre><code class="language-python">def _signature_from_der(der, digest, payer):
+    # ⋯
+    if not (<span class="mp">1 &lt;=</span> r <span class="mp">&lt;</span> _SECP256K1_N <span class="mp">and</span> <span class="mp">1 &lt;=</span> s <span class="mp">&lt;</span> _SECP256K1_N):
+        raise ValueError("r/s range")
+    if s <span class="mp">></span> _SECP256K1_N <span class="mp">// 2</span>:
+        s = _SECP256K1_N <span class="mp">-</span> s
+    for recid in <span class="mp">(0, 1)</span>:
+        recovered = _recover_payer_candidate(digest, r, s, recid)
+        if recovered <span class="mp">is not None</span> and recovered.lower() <span class="mp">==</span> payer.lower():
+            raw = r.to_bytes(32) + s.to_bytes(32) + bytes([<span class="mp">27 +</span> recid])
+            return "0x" + raw.hex()
+    raise ValueError("payer mismatch")</code></pre>
       </div>
-      <p class="small">_29: == vira != — chave errada vira prova nossa.</p>
-      <p class="footnote">Rejeitada a jusante: integridade quebrada, fundos intactos.</p>
+      <p class="small">verde = mutável</p>
     </section>
 
-    <!-- 8 · PEDIDO / ROADMAP -->
-    <section class="step station" data-x="11350" data-y="120" data-rotate="1" data-scale="1.1"
-             data-notes="Pedido (fechamento, ~30s se incluído nos 6 min). O que já está no ar: login convite-only na UI publicada; o que o financiamento destrava: signer KMS de produção, simulação mainnet com preço de equilíbrio, e escala de volume. Terminar com a visão: cada consulta de informação vira um micropagamento auditável — o agente negocia, a cadeia liquida, o teto protege.">
-      <p class="kicker">O pedido</p>
-      <h2>Financie a <em>última milha</em>.</h2>
-      <div class="cols">
-        <div class="card"><h3>Já no ar</h3><p>Agente + seller x402 + liquidação real provada em cadeia, hospedado na AWS.</p></div>
-        <div class="card accent"><h3>Com o próximo passo</h3><p>Signer KMS de produção e simulação mainnet precificada.</p></div>
-        <div class="card"><h3>A tese</h3><p>Informação vira micropagamento auditável: o agente negocia, a cadeia liquida, o teto protege.</p></div>
+    <!-- 6 · MUTAÇÃO II / SOBREVIVENTE -->
+    <section class="step station wide carrier-code" data-x="9950" data-y="260" data-rotate="1" data-scale="1.1"
+             data-notes="Mutação II (reserva · perguntas de confiança) — não desloca demo nem KPI. O mutante _29 troca == por !=: com payer=0xAAA… e recovered=0xBBB…, a condição mutada aceita a chave errada. O teste antigo passava porque não assertava a recusa — lacuna de coleta e lacuna de asserção (Plan 74 §3.2). O hardender endureceu o teste (tests/test_buyer_hardening.py:645-652): mensagem exata do payer (_PAYER_MISMATCH_MSG) e nenhuma assinatura emitida; escopo 59/59, mutante morto, gate 0/0. Honesto: o facilitador do seller reverifica o ecrecover e rejeita — fundos intactos; o que quebra é o contrato de integridade. Frases faladas: presentation/script.md §Mutação (slide 2).">
+      <p class="kicker">Como · mutação (2/2)</p>
+      <h2>O teste antigo estava <em>cego</em>.</h2>
+      <div class="excerpt">
+        <p class="path">o mutante que sobreviveu (_29)</p>
+        <pre><code class="language-python">if not (<span class="mp">1 &lt;=</span> r <span class="mp">&lt;</span> _SECP256K1_N <span class="mp">and</span> <span class="mp">1 &lt;=</span> s <span class="mp">&lt;</span> _SECP256K1_N):
+if s <span class="mp">></span> _SECP256K1_N <span class="mp">// 2</span>: s = _SECP256K1_N <span class="mp">-</span> s
+if recovered … <span class="mp-bad">!=</span> payer.lower():</code></pre>
       </div>
+      <div class="excerpt">
+        <p class="path">valores sob o mutante — o teste antigo passava</p>
+        <pre><code class="language-python">payer=0xAAA… recovered=0xBBB… → mutante ACEITA</code></pre>
+        <p class="small">suíte antiga não assertava recusa</p>
+      </div>
+      <div class="excerpt">
+        <p class="path">teste endurecido (tests/test_buyer_hardening.py)</p>
+        <pre><code class="language-python">def test_signature_wrong_key_exact_payer_message_and_no_header():
+    assert str(excinfo.value) == _PAYER_MISMATCH_MSG
+    assert kms.calls == 1</code></pre>
+      </div>
+      <p class="legend-chips"><span class="g-chip">✓ mutante morto</span> <span class="g-chip">764 → 3.944 kills</span> <span class="g-chip">survived=0 · unchecked=0</span></p>
+    </section>
+
+    <!-- 7 · SEGURANÇA -->
+    <section class="step station carrier-checks" data-x="10400" data-y="760" data-rotate="-1" data-scale="1.1"
+             data-notes="Segurança (apoio às perguntas). Pontos: Cognito invite-only (cadastro público desabilitado — login na UI já implementado e publicado (convite-only) — não prometer cadastro público); buyer sem token = 401 e nenhuma tarefa criada; teto insuficiente bloqueia ANTES da assinatura (repetir 0,05→0,03); nenhuma chave no frontend; hook gitleaks em todo push; seller público para clientes x402 sem login Cognito, como manda o enunciado.">
+      <p class="kicker">Confiança</p>
+      <h2>Fail-closed <em>por desenho</em>.</h2>
+      <ul class="checks">
+        <li class="frag"><strong>401 sem token</strong> — nenhuma tarefa criada, nenhuma compra iniciada.</li>
+        <li class="frag"><strong>Teto inviolável</strong> — com teto de 0,03 e 0,03 já gastos, a consulta de 0,02 é bloqueada <em>antes</em> da assinatura, mesmo se o chat pedir para gastar.</li>
+        <li class="frag"><strong>Zero segredos no navegador</strong> — chaves só em runtime/Secrets Manager; push bloqueado se vazar (gitleaks).</li>
+        <li class="frag"><strong>Sem pagamento válido, sem recurso</strong> — verificação precede entrega, sempre.</li>
+      </ul>
+    </section>
+
+    <!-- 8 · ROI -->
+    <section class="step station" data-x="11350" data-y="120" data-rotate="1" data-scale="1.1"
+             data-notes="ROI (fechamento; números de execução do Plan 53, salvo construção). Rodar: US$ 0,060 por jornada, margem ≈95% na Lambda; com o modelo (≈US$ 0,021/jornada, MID) ≈60%. Breakeven ≈39 jornadas/mês (Lambda ≈US$ 2,20 fixo) vs ≈965 (Fargate+ALB ≈US$ 55). CDP: 1.000 liquidações/mês grátis, depois US$ 0,001/tx flat com gas embutido (snapshot de gas em Plan 53). Construção: 2,5B tokens de entrada (95% cache) e 20M de saída via OpenRouter (Ember 1.1 · DeepSeek V4.1 Flash · GLM-5.3 Flash) — telemetria relatada pelo apresentador em 2026-12-15, não derivável do repo; benchmark completo ≈ US$ 0,23 (Plan 51). Terminar com a visão: cada consulta de informação vira um micropagamento auditável — o agente negocia, a cadeia liquida, o teto protege.">
+      <p class="kicker">ROI</p>
+      <h2>Rodar custa centavos. <em>Construir</em> se paga rápido.</h2>
+      <div class="cols">
+        <div class="card"><h3>Construir</h3><p>2,5B tokens de entrada · 95% cache · 20M de saída (OpenRouter: Ember 1.1, DeepSeek V4.1 Flash, GLM-5.3 Flash). Benchmark completo ≈ US$ 0,23.</p></div>
+        <div class="card"><h3>Rodar</h3><p>US$ 0,060 por jornada — margem ≈95% (Lambda); com o modelo (≈US$ 0,021/jornada, MID) ≈60%.</p></div>
+        <div class="card"><h3>Retorno</h3><p>Breakeven ≈39 jornadas/mês (Lambda ≈US$ 2,20 fixo) vs ≈965 (Fargate+ALB ≈US$ 55).</p></div>
+      </div>
+      <p class="footnote">Próximo passo de produção: signer KMS e mainnet precificada — o login convite-only já está no ar.</p>
     </section>
 
     <!-- 9 · OVERVIEW / closing map -->
     <section class="step station overview" data-x="5700" data-y="0" data-rotate="0" data-scale="3.6"
-             data-notes="Mapa final: recuar para mostrar a jornada inteira (10 estações; Gauntlet #/7 entra antes de Mutação #/8 (reserva/perguntas), sem deslocar demo nem KPI). Perguntas (1 min): ter à mão — breakeven (39 jornadas/mês), tx e6ff…a88e, custo do benchmark (US$ 0,23), e o plano B (vídeo/capturas) caso a demo ao vivo falhe.">
+             data-notes="Mapa final: recuar para mostrar a jornada inteira (10 estações; Como #/5 entra antes de Mutação #/6–7 (reserva/perguntas), ROI #/9 fechamento, sem deslocar demo nem KPI). Perguntas (1 min): ter à mão — breakeven (39 jornadas/mês), tx e6ff…a88e, custo do benchmark (US$ 0,23), e o plano B (vídeo/capturas) caso a demo ao vivo falhe.">
       <p class="kicker">A jornada completa</p>
-      <h2 class="map-title">Problema → Solução → Resultado</h2>
+      <h2 class="map-title">Problema → Solução → Resultado → Como → ROI</h2>
       <p class="sub">Obrigado. Perguntas?</p>
       <p class="small mono">flexe ao vivo: frontend S3 · buyer 401 test · tx 0xe6ff196c…a88e</p>
     </section>
