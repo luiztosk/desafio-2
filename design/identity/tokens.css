@@ -8,7 +8,10 @@
    3.46:1 graphic-only. Recompute on any value change.
    Green candidate: logo green #2ea043 is a CANDIDATE only — unused
    until human confirms; source = logo mark flow color, artwork
-   distinct from tokens. Gold #e8b64c keeps proof semantics unchanged.
+   distinct from tokens. CONFIRMED consumed by the Plan 80 FE-2
+   traces split view free-tool chips under the human color direction
+   (Plan 80 §0, frozen ACC-118/119 green chips); primitive unchanged.
+   Gold #e8b64c keeps proof semantics unchanged.
    Print canonical = hex (OKLCH parity is screen-only via @supports). */
 
 /* Tier 1 — primitives (hex canonical) */
@@ -54,9 +57,10 @@
   --bubble-user-surface: rgba(255, 255, 255, 0.12);
   --bubble-assistant-surface: rgba(255, 255, 255, 0.06);
   --avatar-surface: rgba(255, 255, 255, 0.12);
-  /* CANDIDATE — unused until human confirms; source = logo mark flow
-     color (#2ea043 via --color-verified), artwork distinct from tokens.
-     No component may consume --state-verified in this slice. */
+  /* Consumed by Plan 80 FE-2 (.tool-chip--free in styles.css) under
+     the human color direction (Plan 80 §0, frozen ACC-118/119);
+     source = logo mark flow color (#2ea043 via --color-verified),
+     artwork distinct from tokens. Primitive/value unchanged (#2ea043). */
   --state-verified: var(--color-verified);
   --state-verified-surface: rgba(46, 160, 67, 0.10);
 

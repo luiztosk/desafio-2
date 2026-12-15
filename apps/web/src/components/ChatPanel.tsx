@@ -29,30 +29,11 @@ import {
   InputGroupTextarea,
 } from "./ui/input-group";
 
-// Authored inline SVG subset (Plan 70 vendored-SVG pattern for authored
-// chrome; the icon package stays confined to ui/**). Both arrow icons
-// share this shell; only the path data differs.
-function AuthoredIconShell({ paths }: { paths: readonly string[] }) {
-  return (
-    <svg
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {paths.map((d) => (
-        <path key={d} d={d} />
-      ))}
-    </svg>
-  );
-}
+import { AuthoredIconShell } from "./AuthoredIcons";
 
-// Arrow-down icon.
+// Arrow-down icon (shared authored shell in AuthoredIcons.tsx; the
+// icon package stays confined to ui/**). Both arrow icons share the
+// shell; only the path data differs.
 function ScrollDownIcon() {
   return <AuthoredIconShell paths={["M12 5v14", "m19 12-7 7-7-7"]} />;
 }
