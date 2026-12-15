@@ -29,9 +29,10 @@ import {
   InputGroupTextarea,
 } from "./ui/input-group";
 
-// Arrow-down icon as authored inline SVG subset (Plan 70 vendored-SVG
-// pattern for authored chrome; the icon package stays confined to ui/**).
-function ScrollDownIcon() {
+// Authored inline SVG subset (Plan 70 vendored-SVG pattern for authored
+// chrome; the icon package stays confined to ui/**). Both arrow icons
+// share this shell; only the path data differs.
+function AuthoredIconShell({ paths }: { paths: readonly string[] }) {
   return (
     <svg
       width="24"
@@ -44,10 +45,21 @@ function ScrollDownIcon() {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M12 5v14" />
-      <path d="m19 12-7 7-7-7" />
+      {paths.map((d) => (
+        <path key={d} d={d} />
+      ))}
     </svg>
   );
+}
+
+// Arrow-down icon.
+function ScrollDownIcon() {
+  return <AuthoredIconShell paths={["M12 5v14", "m19 12-7 7-7-7"]} />;
+}
+
+// Arrow-up (send) icon.
+function SendIcon() {
+  return <AuthoredIconShell paths={["M12 19V5", "m5 12 7-7 7 7"]} />;
 }
 
 export interface LocalTurn {
@@ -335,6 +347,18 @@ export default function ChatPanel(props: ChatPanelProps) {
     inputRef.current?.focus();
   };
 
+  const copyFullIdSilently = () => {
+    const sessionId = activeConversation.sessionId;
+    if (!sessionId) {
+      return;
+    }
+    try {
+      void navigator.clipboard?.writeText(sessionId).catch(() => undefined);
+    } catch {
+      // Silent: clipboard denial must never surface or crash.
+    }
+  };
+
   const isEmpty = activeConversation.turns.length === 0;
 
   return (
@@ -371,6 +395,20 @@ export default function ChatPanel(props: ChatPanelProps) {
             ))}
           </ul>
           <p className="conversation-note">Suas conversas são salvas na sua conta e voltam quando você entrar novamente.</p>
+          {activeConversation.sessionId ? (
+            <p className="conversation-session">
+              <span>ID da conversa</span>{" "}
+              <button
+                type="button"
+                className="conversation-session-id"
+                title={activeConversation.sessionId}
+                aria-label="Copiar ID da conversa"
+                onClick={copyFullIdSilently}
+              >
+                {activeConversation.sessionId.slice(0, 8)}
+              </button>
+            </p>
+          ) : null}
         </nav>
 
         <div className="chat-main">
@@ -472,10 +510,13 @@ export default function ChatPanel(props: ChatPanelProps) {
               <InputGroupAddon align="block-end">
                 <InputGroupButton
                   type="submit"
+                  variant="default"
                   size="sm"
+                  aria-label="Enviar"
+                  className="size-8 p-0 rounded-full disabled:bg-muted disabled:text-muted-foreground"
                   disabled={sending || draft.trim() === ""}
                 >
-                  Enviar
+                  <SendIcon />
                 </InputGroupButton>
               </InputGroupAddon>
             </InputGroup>

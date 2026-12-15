@@ -13,6 +13,10 @@ installMessageScrollerTestStubs();
 
 afterEach(() => {
   cleanup();
+  Object.defineProperty(navigator, "clipboard", {
+    value: undefined,
+    configurable: true,
+  });
 });
 
 const FIXED_CREATED_AT = Date.UTC(2026, 0, 15, 12, 30, 0);
@@ -45,11 +49,14 @@ function makeTurn(overrides: Partial<LocalTurn> = {}): LocalTurn {
   };
 }
 
-function makeConversation(turns: LocalTurn[] = []): LocalConversation {
+function makeConversation(
+  turns: LocalTurn[] = [],
+  sessionId: string | null = null,
+): LocalConversation {
   return {
     id: "conv-1",
     label: "Nova conversa",
-    sessionId: null,
+    sessionId,
     status: "open",
     turns,
   };
@@ -60,12 +67,14 @@ function renderPanel(options: {
   turns?: LocalTurn[];
   sending?: boolean;
   thinkingStatusText?: string;
+  sessionId?: string | null;
 } = {}) {
   const onSend = vi.fn();
   const onRetry = vi.fn();
   const onNewConversation = vi.fn();
   const conversation = makeConversation(
     options.turns ?? (options.turn ? [options.turn] : []),
+    options.sessionId ?? null,
   );
   const utils = render(
     <ChatPanel
@@ -818,6 +827,302 @@ describe("ChatPanel composer (ACC-116)", () => {
     expect(composer().classList.contains("field-sizing-fixed")).toBe(true);
     expect(composer().classList.contains("field-sizing-content")).toBe(false);
     expect(composer().classList.contains("composer-input")).toBe(true);
+  });
+});
+
+describe("ChatPanel send icon and conversation id (draft supplement)", () => {
+  const FULL_A = "a1b2c3d4-5678-90ab-cdef-0123456789ab";
+  const FULL_B = "b9c8d7e6-1111-2222-3333-444444444444";
+
+  function stubClipboard(value: unknown) {
+    Object.defineProperty(navigator, "clipboard", {
+      value,
+      configurable: true,
+    });
+  }
+
+  function copyButton() {
+    return screen.getByRole("button", {
+      name: "Copiar ID da conversa",
+    }) as HTMLButtonElement;
+  }
+
+  it("T1: send button is an icon-only submit in the block-end addon", () => {
+    const { container } = renderPanel();
+    const btn = screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement;
+    const svg = btn.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    expect(btn.textContent.trim()).toBe("");
+    expect(btn.type).toBe("submit");
+    expect(btn.getAttribute("data-size")).toBe("sm");
+    const addon = btn.closest('[data-slot="input-group-addon"]');
+    expect(addon).not.toBeNull();
+    expect(addon?.getAttribute("data-align")).toBe("block-end");
+    expect(container.querySelector('[data-slot="input-group-addon"]')?.contains(btn)).toBe(true);
+  });
+
+  it("T2: enabled send button carries circle and disabled treatment classes", () => {
+    renderPanel();
+    const ta = screen.getByLabelText("Mensagem") as HTMLTextAreaElement;
+    fireEvent.change(ta, { target: { value: "olá" } });
+    const btn = screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    expect(btn.classList.contains("rounded-full")).toBe(true);
+    expect(btn.className).toContain("disabled:bg-muted");
+    expect(btn.className).toContain("disabled:text-muted-foreground");
+    expect(btn.className).toContain("size-8");
+    expect(btn.className).toContain("p-0");
+  });
+
+  it("T3: null session renders no copy-id button and no session row", () => {
+    const { container } = renderPanel({ sessionId: null });
+    expect(
+      screen.queryByRole("button", { name: "Copiar ID da conversa" }),
+    ).toBeNull();
+    expect(container.querySelector(".conversation-session")).toBeNull();
+    expect(container.querySelector(".conversation-session-id")).toBeNull();
+  });
+
+  it("T4: present session renders short id, full title, exact name, type button", () => {
+    const { container } = renderPanel({ sessionId: FULL_A });
+    const btn = copyButton();
+    expect(btn.textContent).toBe(FULL_A.slice(0, 8));
+    expect(btn.getAttribute("title")).toBe(FULL_A);
+    expect(btn.getAttribute("aria-label")).toBe("Copiar ID da conversa");
+    expect(btn.getAttribute("type")).toBe("button");
+    expect(btn.type).toBe("button");
+    const row = container.querySelector(".conversation-session");
+    expect(row).not.toBeNull();
+    const label = row?.querySelector("span");
+    expect(label?.textContent).toBe("ID da conversa");
+    expect(label).not.toBeNull();
+    expect(btn.contains(label ?? null)).toBe(false);
+    expect(label?.closest("button")).toBeNull();
+    expect(row?.contains(btn)).toBe(true);
+  });
+
+  it("T5: click copies the full session id once", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    stubClipboard({ writeText });
+    renderPanel({ sessionId: FULL_A });
+    fireEvent.click(copyButton());
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(FULL_A);
+  });
+
+  it("T6a: undefined clipboard is a silent no-op", () => {
+    stubClipboard(undefined);
+    const { container } = renderPanel({ sessionId: FULL_A });
+    const btn = copyButton();
+    expect(() => fireEvent.click(btn)).not.toThrow();
+    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
+    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+    expect(container.querySelector(".conversation-session")).not.toBeNull();
+  });
+
+  it("T6b: rejected writeText is swallowed with UI unchanged", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    stubClipboard({ writeText });
+    const { container } = renderPanel({ sessionId: FULL_A });
+    const btn = copyButton();
+    expect(() => fireEvent.click(btn)).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(FULL_A);
+    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
+    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+    expect(container.querySelector(".conversation-session")).not.toBeNull();
+  });
+
+  it("T7: rerender null -> A -> B -> null transitions short/title/absent", () => {
+    const renderWith = (sessionId: string | null) => {
+      const conversation = makeConversation([], sessionId);
+      return (
+        <ChatPanel
+          conversations={[conversation]}
+          activeConversation={conversation}
+          sending={false}
+          onSelectConversation={vi.fn()}
+          onNewConversation={vi.fn()}
+          onSend={vi.fn()}
+          onRetry={vi.fn()}
+        />
+      );
+    };
+    const utils = render(renderWith(null));
+    expect(
+      screen.queryByRole("button", { name: "Copiar ID da conversa" }),
+    ).toBeNull();
+
+    utils.rerender(renderWith(FULL_A));
+    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
+    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+
+    utils.rerender(renderWith(FULL_B));
+    expect(copyButton().textContent).toBe(FULL_B.slice(0, 8));
+    expect(copyButton().getAttribute("title")).toBe(FULL_B);
+
+    utils.rerender(renderWith(null));
+    expect(
+      screen.queryByRole("button", { name: "Copiar ID da conversa" }),
+    ).toBeNull();
+    expect(utils.container.querySelector(".conversation-session")).toBeNull();
+  });
+
+  it("H1/T8: synchronously throwing writeText is swallowed (try/catch)", async () => {
+    const writeText = vi.fn(() => {
+      throw new Error("sync denied");
+    });
+    stubClipboard({ writeText });
+    renderPanel({ sessionId: FULL_A });
+    const reported: string[] = [];
+    const onWindowError = (event: ErrorEvent) => {
+      reported.push(event.message);
+    };
+    window.addEventListener("error", onWindowError);
+    try {
+      // fireEvent.click alone does not rethrow handler errors in this
+      // React/jsdom setup (proven by trial: try/catch removal yields
+      // 64 passed plus 1 vitest unhandled error), so also capture
+      // window error reports, scoped to this click.
+      expect(() => fireEvent.click(copyButton())).not.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(reported).toEqual([]);
+    } finally {
+      window.removeEventListener("error", onWindowError);
+    }
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(FULL_A);
+    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
+    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+  });
+
+  it("H2/T9: send and scroll-down svg path data are the exact arrow glyphs", () => {
+    const { container } = renderPanel({ turn: makeTurn() });
+    const sendBtn = screen.getByRole("button", { name: "Enviar" });
+    // Exact ordered path equality (stronger than contains): kills glyph
+    // swaps (up<->down), single-path deletion/duplication, and order
+    // swaps in the shared AuthoredIconShell.
+    const sendPaths = Array.from(sendBtn.querySelectorAll("path")).map(
+      (p) => p.getAttribute("d"),
+    );
+    expect(sendPaths).toEqual(["M12 19V5", "m5 12 7-7 7 7"]);
+    const sendSvg = sendBtn.querySelector("svg");
+    expect(sendSvg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(sendSvg?.getAttribute("stroke")).toBe("currentColor");
+    expect(sendSvg?.getAttribute("fill")).toBe("none");
+    expect(sendSvg?.getAttribute("stroke-width")).toBe("2");
+    const scrollBtn = container.querySelector(
+      '[data-slot="message-scroller-button"]',
+    );
+    const scrollPaths = Array.from(
+      scrollBtn?.querySelectorAll("path") ?? [],
+    ).map((p) => p.getAttribute("d"));
+    expect(scrollPaths).toEqual(["M12 5v14", "m19 12-7 7-7-7"]);
+  });
+
+  it("H3/T10: send button emits data-variant default and exact Enviar label", () => {
+    renderPanel();
+    const btn = screen.getByRole("button", {
+      name: "Enviar",
+    }) as HTMLButtonElement;
+    // InputGroupButton defaults variant to ghost and forwards it to
+    // Button, which stamps data-variant. Only the explicit
+    // variant="default" in ChatPanel emits "default"; the class pins
+    // in T2 cannot see a default->ghost swap.
+    expect(btn.getAttribute("data-variant")).toBe("default");
+    expect(btn.getAttribute("aria-label")).toBe("Enviar");
+  });
+
+  it("H4/T11: empty-string sessionId renders no copy-id row", () => {
+    const { container } = renderPanel({ sessionId: "" });
+    expect(
+      screen.queryByRole("button", { name: "Copiar ID da conversa" }),
+    ).toBeNull();
+    expect(container.querySelector(".conversation-session")).toBeNull();
+    expect(container.querySelector(".conversation-session-id")).toBeNull();
+  });
+
+  it("H5/T12: rejected writeText is handled on the returned promise, UI unchanged", async () => {
+    // A floating rejection is invisible in this jsdom setup: proven by
+    // trial that T6b passes with .catch removed. Two masking layers:
+    // vitest's spy (tinyspy) attaches its own rejection handler to
+    // mock return values, and jsdom-realm rejections reach neither
+    // process nor window unhandledRejection listeners here. So use a
+    // plain recorder (no spy) and observe handling directly on the
+    // exact promise writeText returns: production must attach a
+    // rejection handler (.catch, or .then with a rejection callback)
+    // before the rejection can be swallowed.
+    let rejectWrite!: (reason: unknown) => void;
+    const base = new Promise<void>((_resolve, reject) => {
+      rejectWrite = reject;
+    });
+    let rejectionHandlerAttached = false;
+    const originalCatch = base.catch.bind(base);
+    const originalThen = base.then.bind(base);
+    base.catch = ((onRejected?: (reason: unknown) => void) => {
+      rejectionHandlerAttached = true;
+      return originalCatch(onRejected);
+    }) as typeof base.catch;
+    base.then = ((onFulfilled?: unknown, onRejected?: unknown) => {
+      if (typeof onRejected === "function") {
+        rejectionHandlerAttached = true;
+      }
+      return originalThen(onFulfilled as never, onRejected as never);
+    }) as typeof base.then;
+    const calls: string[] = [];
+    const writeText = (text: string) => {
+      calls.push(text);
+      return base;
+    };
+    stubClipboard({ writeText });
+    renderPanel({ sessionId: FULL_A });
+    fireEvent.click(copyButton());
+    expect(calls).toEqual([FULL_A]);
+    expect(rejectionHandlerAttached).toBe(true);
+    rejectWrite(new Error("denied"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual([FULL_A]);
+    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
+    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+  });
+
+  it("H6/T13: id row and copy follow the active conversation, not the first or a stale render", () => {
+    const first: LocalConversation = {
+      ...makeConversation([], FULL_B),
+      id: "conv-first",
+    };
+    const second: LocalConversation = {
+      ...makeConversation([], FULL_A),
+      id: "conv-second",
+    };
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    stubClipboard({ writeText });
+    const renderWithActive = (activeConversation: LocalConversation) => (
+      <ChatPanel
+        conversations={[first, second]}
+        activeConversation={activeConversation}
+        sending={false}
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        onSend={vi.fn()}
+        onRetry={vi.fn()}
+      />
+    );
+    const utils = render(renderWithActive(second));
+    expect(copyButton().textContent).toBe(FULL_A.slice(0, 8));
+    expect(copyButton().getAttribute("title")).toBe(FULL_A);
+    fireEvent.click(copyButton());
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(FULL_A);
+
+    utils.rerender(renderWithActive(first));
+    expect(copyButton().textContent).toBe(FULL_B.slice(0, 8));
+    expect(copyButton().getAttribute("title")).toBe(FULL_B);
+    fireEvent.click(copyButton());
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith(FULL_B);
   });
 });
 
