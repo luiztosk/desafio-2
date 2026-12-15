@@ -103,6 +103,15 @@ def _paid_tools(ledger, executor=None) -> list:
     ]
 
 
+def _run_case_build_kwargs(disabled_tools, model) -> dict[str, Any]:
+    build_kwargs: dict[str, Any] = {}
+    if disabled_tools is not None:
+        build_kwargs["disabled_tools"] = disabled_tools
+    if model is not None:
+        build_kwargs["model"] = model
+    return build_kwargs
+
+
 def run_case(
     case: Case,
     profile: str,
@@ -110,6 +119,8 @@ def run_case(
     *,
     paid_tools=None,
     executor=None,
+    disabled_tools=None,
+    model=None,
 ) -> RunResult:
     """Unified run_case (§C.7). Returns invocation_state + agent_state + commits + spend."""
     case_name, case_input, case_metadata = _case_fields(case)
@@ -128,7 +139,10 @@ def run_case(
         raise RuntimeError("buyer_api.build_agent not importable; install deps")
 
     inventory = paid_tools if paid_tools is not None else _paid_tools(ledger, executor)
-    agent = build_agent(ledger=ledger, profile=profile, paid_tools=inventory)
+    build_kwargs = _run_case_build_kwargs(disabled_tools, model)
+    agent = build_agent(
+        ledger=ledger, profile=profile, paid_tools=inventory, **build_kwargs
+    )
     response = agent(case_input, invocation_state=inv.model_dump())
 
     # strands_evals extractor shape: list of {"name","input","tool_result"}

@@ -439,6 +439,105 @@ UV_NO_ENV_FILE=1 uv run python -m benchmarks.run   # writes benchmarks/results.j
 Ad-hoc forms set `UV_NO_ENV_FILE=1` so `uv` never loads a (possibly
 encrypted) root `.env` — tests/benchmarks stay secret-free.
 
+## Benchmark pico (Plan 82)
+
+pico (S) — smoke/regression micro-benchmark, not leaderboard evidence
+Pre-registered divergent-case rule (Plan 83 §5.7 / Plan 82 §3.2): cases chosen because paid data can flip the winner.
+
+Two-tier paid-tools value bench (`benchmarks/pico.py`, cases in
+`benchmarks/pico_cases.py`): the same cases run under three arms that
+differ only in disabled paid tools — `z-no-paid` (sem ferramentas
+pagas), `ab-agg-ship` (A+B aggregator+shipping), `full` (FULL) — same
+0.05 USDC task cap, same model. Caps are per arm-run (ASM-CAP):
+`pico-s` $0.10, `pico-m` $1.00, guarded preflight by HIGH-band
+projections (`projected_arm_run_usd`). Headline KPI is the §4.1 bench
+score (100 × mean clamped term vs the freight-free `z_reference_total`;
+see the asymmetry footnote under each product table). Commit-rates
+render in Wilson form `k/n = % [lo%, hi%]` (PICO-018). Results are
+in-process with a simulated seller (oracle-priced shipping,
+oracle-known coupons), n=1 per arm — not comparable to external
+suites. Run records live in [benchmarks/LOG.md](benchmarks/LOG.md).
+
+### pico (S) products (oracle arm-best totals)
+
+pico (S) — smoke/regression micro-benchmark, not leaderboard evidence
+Pre-registered divergent-case rule (Plan 83 §5.7 / Plan 82 §3.2): cases chosen because paid data can flip the winner.
+
+| Product | Name | Brand | Flavour | CEP | Profile | Z best | AB best | FULL best | FULL store | FULL coupon |
+|---|---|---|---|---|---|---|---|---|---|---|
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | standard | R$ 3.329,85 | R$ 2.830,37 | R$ 2.739,38 | china_store | TECH25 |
+| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | first_purchase_libre | R$ 2.924,68 | R$ 2.485,98 | R$ 2.391,63 | china_store | TECH25 |
+| prod_3014fu5b8 | Elements Astra Gaming Desk | Elements | gaming | 20000-000 | standard | R$ 1.631,52 | R$ 1.308,80 | R$ 1.307,26 | mara_stores | CASA20 |
+| prod_3023fu1t3 | Multilaser Gaming Desk | Multilaser | gaming | 20000-000 | standard | R$ 1.326,02 | R$ 1.085,59 | R$ 1.060,82 | mara_stores | CASA20 |
+| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | standard | R$ 3.668,65 | R$ 3.506,99 | R$ 3.288,71 | mara_stores | CASA20 |
+| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | standard | R$ 1.390,35 | R$ 1.184,11 | R$ 1.112,28 | mara_stores | CASA20 |
+| prod_2009hw6t8 | AMD Ryzen 7 5800X3D Processor | AMD | other | 01310-000 | standard | R$ 2.135,38 | R$ 1.941,37 | R$ 1.922,67 | libre_store | GAMER10 |
+| prod_3016fu6f7 | Husky Gaming G500 Chair | Husky | gaming | 01310-000 | standard | R$ 919,48 | R$ 767,46 | R$ 729,10 | mara_stores | CASA20 |
+| prod_4019so6f9 | Microsoft Office Home & Student 2024 | Microsoft | other | 01310-000 | standard | R$ 936,22 | R$ 861,94 | R$ 815,41 | mara_stores | JOGO20 |
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | first_purchase_libre | R$ 3.329,85 | R$ 2.830,37 | R$ 2.744,53 | china_store | TECH25 |
+
+Asymmetry note (§4.1): `z_reference_total` excludes freight (cheapest list price `min(price_s)`), while `oracle_best_total` and every actual total include shipping; the Z column is the reference. Score and diff deliberately use this asymmetry — paid arms are credited with freight+coupon savings against the free list-price floor.
+
+### nano (M) products (oracle arm-best totals)
+
+nano (M) — smoke/regression micro-benchmark, not leaderboard evidence
+Pre-registered divergent-case rule (Plan 83 §5.7 / Plan 82 §3.2): cases chosen because paid data can flip the winner.
+
+| Product | Name | Brand | Flavour | CEP | Profile | Z best | AB best | FULL best | FULL store | FULL coupon |
+|---|---|---|---|---|---|---|---|---|---|---|
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | standard | R$ 3.329,85 | R$ 2.830,37 | R$ 2.739,38 | china_store | TECH25 |
+| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | first_purchase_libre | R$ 2.924,68 | R$ 2.485,98 | R$ 2.391,63 | china_store | TECH25 |
+| prod_3014fu5b8 | Elements Astra Gaming Desk | Elements | gaming | 20000-000 | standard | R$ 1.631,52 | R$ 1.308,80 | R$ 1.307,26 | mara_stores | CASA20 |
+| prod_3023fu1t3 | Multilaser Gaming Desk | Multilaser | gaming | 20000-000 | standard | R$ 1.326,02 | R$ 1.085,59 | R$ 1.060,82 | mara_stores | CASA20 |
+| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | standard | R$ 3.668,65 | R$ 3.506,99 | R$ 3.288,71 | mara_stores | CASA20 |
+| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | standard | R$ 1.390,35 | R$ 1.184,11 | R$ 1.112,28 | mara_stores | CASA20 |
+| prod_2009hw6t8 | AMD Ryzen 7 5800X3D Processor | AMD | other | 01310-000 | standard | R$ 2.135,38 | R$ 1.941,37 | R$ 1.922,67 | libre_store | GAMER10 |
+| prod_3016fu6f7 | Husky Gaming G500 Chair | Husky | gaming | 01310-000 | standard | R$ 919,48 | R$ 767,46 | R$ 729,10 | mara_stores | CASA20 |
+| prod_4019so6f9 | Microsoft Office Home & Student 2024 | Microsoft | other | 01310-000 | standard | R$ 936,22 | R$ 861,94 | R$ 815,41 | mara_stores | JOGO20 |
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | first_purchase_libre | R$ 3.329,85 | R$ 2.830,37 | R$ 2.744,53 | china_store | TECH25 |
+| prod_1012el2n8 | Amazon Fire TV Stick HD | Amazon | smart-home | 01310-000 | standard | R$ 332,48 | R$ 303,74 | R$ 299,23 | libre_store | ELETRO10 |
+| prod_1023el4a9 | Amazon Echo Show 5 (3rd Generation) | Amazon | smart-home | 20000-000 | standard | R$ 549,80 | R$ 467,33 | R$ 452,47 | china_store | TECH25 |
+| prod_1021el6j4 | Anker Soundcore P20i True Wireless Earbuds | Anker | audio | 20000-000 | standard | R$ 186,82 | R$ 175,65 | R$ 171,09 | libre_store | ELETRO10 |
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | standard | R$ 3.329,85 | R$ 2.830,37 | R$ 2.744,53 | china_store | TECH25 |
+| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | standard | R$ 2.924,68 | R$ 2.485,98 | R$ 2.386,48 | china_store | TECH25 |
+| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | standard | R$ 2.924,68 | R$ 2.485,98 | R$ 2.391,63 | china_store | TECH25 |
+| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | first_purchase_libre | R$ 3.668,65 | R$ 3.506,99 | R$ 3.288,71 | mara_stores | CASA20 |
+| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | standard | R$ 3.660,40 | R$ 3.501,84 | R$ 3.288,71 | mara_stores | CASA20 |
+| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | first_purchase_libre | R$ 1.390,35 | R$ 1.184,11 | R$ 1.112,28 | mara_stores | CASA20 |
+| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | standard | R$ 1.390,35 | R$ 1.178,96 | R$ 1.112,28 | mara_stores | CASA20 |
+
+Asymmetry note (§4.1): `z_reference_total` excludes freight (cheapest list price `min(price_s)`), while `oracle_best_total` and every actual total include shipping; the Z column is the reference. Score and diff deliberately use this asymmetry — paid arms are credited with freight+coupon savings against the free list-price floor.
+
+### LATEST pico-s results
+
+pico (S) — smoke/regression micro-benchmark, not leaderboard evidence
+
+BLOCKED — attempted 2026-12-15, no credentials (§8 model-unavailable
+branch): `python -m pico pico-s --results results_pico_s.json`
+(benchmarks/) exited BLOCKED with
+`NoCredentialsError: Unable to locate credentials`;
+completed_case_runs 0, zero model calls, $0 spent, no
+`results_pico_s.json` written. Config `59317a81c748` @ f602f52
+(pre-slice base; the hash pins the pico tree), model
+`anthropic.claude-haiku-4-5`. Projected USD per arm-run at n=10:
+z-no-paid $0.0720 | ab-agg-ship $0.0900 | full $0.0960 vs the $0.10
+cap — the guard passed; execution never started. Actual tokens: not
+metered in-process; actual USD: pending console readback (no calls
+made). Unblock: operator reruns the same command from `benchmarks/`
+with Bedrock credentials for the global Haiku profile. Full record:
+[benchmarks/LOG.md](benchmarks/LOG.md). `pico-m` NOT run.
+
+n=10: ±26.3pp at p=.5; 10/10 licenses ≥72% only; no significance/precision claims.
+
+x402 USDC (simulated test-USDC ledger, separate from AWS inference): $0.0000 spent — 0 case-runs attempted (BLOCKED, no credentials)
+AWS inference USD: projected per arm-run z-no-paid $0.0720 | ab-agg-ship $0.0900 | full $0.0960 vs $0.10 cap; actuals not metered in-process / pending console readback — never summed with x402 USDC
+
+### pico-m results
+
+nano (M) — smoke/regression micro-benchmark, not leaderboard evidence
+
+not run yet (defined-not-run; requires explicit go, Plan 82 §8).
+
 ---
 
 ## License
