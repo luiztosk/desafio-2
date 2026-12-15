@@ -36,6 +36,7 @@ _RECORD_FIELDS = (
     "commits",
     "blocked",
     "tool_calls",
+    "comparison",
 )
 
 _COMPACT_DUMPS_KWARGS: dict[str, Any] = {

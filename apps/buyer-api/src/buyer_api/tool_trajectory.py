@@ -173,6 +173,89 @@ def _prices_from(source: Any) -> dict[str, float]:
     return prices
 
 
+def _valid_store(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _numeric(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _unwrap_payload(result: Any, key: str) -> dict | None:
+    if not isinstance(result, dict):
+        return None
+    if key in result:
+        return result
+    content = result.get("content")
+    if not isinstance(content, list):
+        return result
+    for item in content:
+        if isinstance(item, dict) and isinstance(item.get("json"), dict):
+            return item["json"]
+    return result
+
+
+def _entry_store(entry: Any) -> str | None:
+    params = entry.get("params") if isinstance(entry, dict) else None
+    if not isinstance(params, dict):
+        return None
+    return _valid_store(params.get("store"))
+
+
+def _standard_shipping_cost(payload: dict) -> float | None:
+    options = payload.get("options")
+    if not isinstance(options, list):
+        return None
+    for option in options:
+        if isinstance(option, dict) and option.get("method") == "standard":
+            return _numeric(option.get("cost"))
+    return None
+
+
+def _joined_total(store: Any, exact: Any, shipping_by_store: dict) -> dict | None:
+    valid = _valid_store(store)
+    if valid is None or store not in shipping_by_store:
+        return None
+    exact_num = _numeric(exact)
+    shipping_num = _numeric(shipping_by_store.get(store))
+    if exact_num is None or shipping_num is None:
+        return None
+    return {"store": valid, "total": round(exact_num + shipping_num, 2)}
+
+
+def _joined_totals(exact_by_store: Any, shipping_by_store: Any) -> list[dict]:
+    if not isinstance(exact_by_store, dict) or not isinstance(shipping_by_store, dict):
+        return []
+    joined: list[dict] = []
+    for store, exact in exact_by_store.items():
+        total = _joined_total(store, exact, shipping_by_store)
+        if total is not None:
+            joined.append(total)
+    return joined
+
+
+def build_comparison(
+    exact_by_store: Any,
+    shipping_by_store: Any,
+    committed_store: Any = None,
+) -> dict | None:
+    """Joined per-store totals, or ``None`` when fewer than two join."""
+    stores = _joined_totals(exact_by_store, shipping_by_store)
+    if len(stores) < 2:
+        return None
+    stores.sort(key=lambda entry: (entry["total"], entry["store"]))
+    best = stores[0]
+    committed = _valid_store(committed_store)
+    return {
+        "stores": stores,
+        "best_store": best["store"],
+        "best_total": best["total"],
+        "winner_mismatch": committed is not None and committed != best["store"],
+    }
+
+
 class ToolTrajectoryCollector:
     """Strands-free per-turn collector of bounded tool-call entries."""
 
@@ -182,6 +265,8 @@ class ToolTrajectoryCollector:
         self._entries: list[dict] = []
         self._pending_by_id: dict[str, list[tuple[dict, bool]]] = {}
         self._pending_by_name: dict[str, list[tuple[dict, bool]]] = {}
+        self._exact_by_store: dict[str, float] = {}
+        self._shipping_by_store: dict[str, float] = {}
 
     def before_tool_call(
         self,
@@ -242,6 +327,10 @@ class ToolTrajectoryCollector:
                 entry["outcome"] = "done"
                 if entry["kind"] == "paid":
                     entry["spend_usdc"] = self._prices.get(entry["tool"], 0.0)
+                try:
+                    self._capture_comparison(entry, result)
+                except Exception:  # noqa: BLE001, S110  (capture never fails entry)
+                    pass
             entry["result"] = _bounded_result(entry["tool"], result)
         except Exception:  # noqa: BLE001  (callbacks never raise)
             return
@@ -267,6 +356,41 @@ class ToolTrajectoryCollector:
         if not queue:
             del self._pending_by_name[tool_name]
         return paired
+
+    def _capture_comparison(self, entry: dict, result: Any) -> None:
+        tool = entry.get("tool")
+        if tool == "store_applicable_coupons":
+            self._capture_exact(entry, result)
+        elif tool == "shipping_quotes":
+            self._capture_shipping(entry, result)
+
+    def _capture_exact(self, entry: dict, result: Any) -> None:
+        payload = _unwrap_payload(result, "subtotal_after_discount")
+        if payload is None:
+            return
+        store = _entry_store(entry)
+        value = _numeric(payload.get("subtotal_after_discount"))
+        if store is None or value is None:
+            return
+        self._exact_by_store[store] = value
+
+    def _capture_shipping(self, entry: dict, result: Any) -> None:
+        payload = _unwrap_payload(result, "options")
+        if payload is None:
+            return
+        store = _valid_store(payload.get("store")) or _entry_store(entry)
+        cost = _standard_shipping_cost(payload)
+        if store is None or cost is None:
+            return
+        self._shipping_by_store[store] = cost
+
+    def comparison(self, committed_store: Any = None) -> dict | None:
+        """Joined exact+shipping comparison for captured stores."""
+        return build_comparison(
+            dict(self._exact_by_store),
+            dict(self._shipping_by_store),
+            committed_store,
+        )
 
     def entries(self) -> list[dict]:
         """Deep copy of the retained entries in call order."""

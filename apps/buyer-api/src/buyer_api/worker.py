@@ -420,6 +420,7 @@ class ChatTaskWorker:
                 tool_calls_payload=list(
                     getattr(outcome, "tool_calls", None) or []
                 ),
+                comparison_payload=getattr(outcome, "comparison", None),
             )
         except Exception:  # noqa: BLE001  (recompute spend below; no leak)
             logger.warning("chat task finalize failed")

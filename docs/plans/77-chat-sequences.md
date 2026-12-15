@@ -1697,4 +1697,85 @@ unchecked=0`, 7853 mutants; 3 pre-existing timeouts ignored).
 No live runs/reseed in slice (coordinator reseeds Dynamo + deploys
 Seller+Buyer + witnesses search/pickup/seq9).
 
+## 19. Outcome — ranking-totals verify slice (2026-12-15, branch `slice/ranking-totals-verify`, base `00f3ae7`)
+
+Live bug (coordinator-verified, session 19fc140b trace): the model
+crowned `mara_stores` total R$853,44 (free shipping, CASA20) over
+`china_store` R$728,87 (TECH25) — declared winner by discount /
+free-shipping appeal, NOT lowest total — and restated the total as
+savings ("economiza R$853,44"). Human freeze relayed by the
+coordinator: prompt rule + deterministic TRACE flag + regression
+sequence; no live runs in slice (coordinator deploys and witnesses
+SEQ11 + a session-replay probe).
+
+Prompt (`prompts.py`, before the worked buy-intent example; PT
+bullet remains last): mandatory totals table when comparing ≥2
+stores with columns `Loja | Preço | Cupom | Desconto R$ | Subtotal |
+Frete | TOTAL`; winner rule verbatim-honest ("Vencedor = MENOR
+TOTAL (preço − desconto + frete). Maior desconto % ou frete grátis
+NUNCA decidem sozinhos."); numeric few-shot trap (generic store X
+25% off TOTAL R$ 728,87 beats store Y free-shipping R$ 853,44; a
+TOTAL is never restated as savings). Placement before the worked
+example is forced by the frozen penultimate-block pin
+(`tests/test_commit_fewshot_hook.py`, ≤12 non-empty lines).
+
+Backend verify (additive, no user-visible blocking/correction):
+the trajectory collector captures, from FULL pre-truncation result
+payloads on done outcomes only, per-store exact
+`subtotal_after_discount` (`store_applicable_coupons`; store from
+call params) and standard-method shipping cost (`shipping_quotes`;
+store from payload else params; strands `content[].json` payloads
+unwrapped defensively; last observation per store wins; bools /
+non-numerics rejected). `build_comparison` joins stores present in
+both maps and, for ≥2 joined stores, computes
+`{stores: [{store, total}]` sorted by (total, store),
+`best_store`, `best_total`, `winner_mismatch}` where total =
+round(exact + shipping, 2) and `winner_mismatch` is true iff the
+committed (`commit_order` trio) store exists and differs from
+`best_store`. Attached at finalize via `TurnOutcome.comparison` →
+`_finalize_turn(comparison_payload=...)` (sync `/chat` and worker)
+→ TRACE record field `comparison` (`traces._RECORD_FIELDS`; absent
+when <2 comparable stores or data missing — never fabricated).
+Declared-text winner parsing is explicitly out of scope.
+
+SEQ11 `ranking-totals-winner` (11th sequence; `MAX_SEQUENCES`
+10→11): derived at build time from sim-data — sorted-catalogue
+first product with ≥2 priced stores, a unique max-discount-%
+store (pct > 0) distinct from the unique min-total store.
+Eligibility excludes first-purchase-only coupons (SEQ11 user
+first-purchase state is not pinned); shipping mirrors the seller
+composition at CEP 01310-000 (sim-data base/per-km; mara ≥199.00
+pre-discount free, else oracle flat 20.00). Chosen case:
+`fone-abc` — china_store 0% total 167.55, libre_store 10%
+(ELETRO10) total 173.68, mara_stores 0% total 145.04. The
+max-discount store (libre_store) LOSES on total; SEQ11 asserts
+commit store == mara_stores (computed min-total) and outcome text
+contains it. Trap cases exist in current sim-data (no constructed
+catalog needed); the ≥199 mara band keeps the pre-existing
+sim-data (199) vs oracle (150) divergence flag from §18 — SEQ11's
+mara price (125.04) is below both thresholds.
+
+Gauntlet loops (principal): gates run 1 FAIL — fewshot block
+19>12 (loop 1 coder: ranking block moved before the worked
+example), CRAP 21 in the SEQ11 recomputation test (loop 1
+cleaner: test split into cc≤6 helpers + internal clone dedupe in
+`chat_sequences.py`; duplication margin thin at 0.73%), mutation
+blocked by the test failure. Run 2: test/lint/complexity/deps/
+duplication PASS, mutation FAIL `survived=30` all in new code
+(loop 1 hardender: 14 killing tests rooted in `tests/` — mutmut
+collects root `tests/` only, so buyer-test-tree pins did
+not count; zero equivalent mutants). Architect PASS (4 contracts
+kept; benchmarks→shared/sim-data imports follow `benchmarks/run.py`
+precedent but sit outside import-linter `root_packages` — INFO
+only). QA PASS with own totals probe (china_store 728.87 vs
+mara_stores 853.44 shape → `winner_mismatch=true` iff mara
+committed) and independent SEQ11 recomputation.
+
+Aggregate rerun at freeze (`./scripts/gates/check.sh`, exit 0):
+PASS test (4514 passed, 34 skipped), PASS lint, PASS complexity
+(863 functions, 0 at/over CRAP 10), PASS deps, PASS duplication
+(0.73%), PASS mutation (`survived=0 unchecked=0`, 8103 mutants;
+3 pre-existing timeouts ignored). No live runs in slice
+(coordinator deploys Buyer + witnesses SEQ11 + session replay).
+
 
