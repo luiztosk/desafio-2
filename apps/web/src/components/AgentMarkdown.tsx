@@ -27,6 +27,16 @@ export default function AgentMarkdown({ content }: { content: string }) {
               {children}
             </a>
           ),
+          // Wide GFM tables scroll horizontally inside their own frame
+          // (ACC-119): the frame carries overflow-x/min-width in
+          // styles.css, so the table never widens the bubble, the
+          // trace expansion, or the page. Props are preserved (the
+          // react-markdown `node` extra is stripped before spreading).
+          table: ({ node: _node, children, ...props }) => (
+            <div className="markdown-table-wrap">
+              <table {...props}>{children}</table>
+            </div>
+          ),
         }}
       >
         {content}

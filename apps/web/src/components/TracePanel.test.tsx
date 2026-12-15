@@ -482,6 +482,11 @@ describe("TracePanel expansion joins by task_id (ACC-119)", () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const expansion = container.querySelector(".trace-expansion");
+    // ACC-119: expanded content sits inside its own horizontal-scroll
+    // frame, so wide content never widens pane/grid/page.
+    const scrollFrame = expansion?.querySelector(".trace-expansion-scroll");
+    expect(scrollFrame).not.toBeNull();
+    expect(scrollFrame?.querySelector(".commit-chip")).not.toBeNull();
     expect(expansion?.textContent).toContain("Você");
     // Literal user text: present as text, never parsed into elements.
     expect(expansion?.textContent).toContain("<b>literal</b> quero um fone");
@@ -735,5 +740,45 @@ describe("TracePanel split CSS pins (Plan 80 FE-2)", () => {
   it("carries no Teto line in the pane source", () => {
     expect(panelSource).not.toContain("Teto:");
     expect(panelSource).toContain("Atualizar traces");
+  });
+
+  // ACC-119 independent horizontal scroll: jsdom has no layout, so the
+  // scroll-frame and chain rules are pinned at file level. Selector
+  // extraction uses the space-brace form so `.trace-expansion {` never
+  // collides with `.trace-expansion-scroll {`.
+  function ruleBlock(selector: string): string {
+    const start = stylesCss.indexOf(`${selector} {`);
+    expect(start, selector).toBeGreaterThan(-1);
+    const end = stylesCss.indexOf("}", start);
+    return stylesCss.slice(start, end);
+  }
+
+  it("pins the expansion scroll frame", () => {
+    const block = ruleBlock(".trace-expansion-scroll");
+    expect(block).toContain("overflow-x: auto");
+    expect(block).toContain("min-width: 0");
+    expect(block).toContain("max-width: 100%");
+  });
+
+  it("pins min-width: 0 along the trace chain and the pane backstop", () => {
+    for (const selector of [
+      ".trace-list",
+      ".trace-row",
+      ".trace-expansion",
+      ".tool-call-detail",
+    ]) {
+      expect(ruleBlock(selector), selector).toContain("min-width: 0");
+    }
+    // First `.traces-pane {` occurrence is the desktop rule (the
+    // <=767px block re-declares it later).
+    const pane = ruleBlock(".traces-pane");
+    expect(pane).toContain("overflow-x: hidden");
+    expect(pane).toContain("min-width: 0");
+  });
+
+  it("pins long mono tool-call detail to wrap instead of forcing width", () => {
+    expect(ruleBlock(".tool-call-detail")).toContain(
+      "overflow-wrap: anywhere",
+    );
   });
 });

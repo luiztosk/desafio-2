@@ -197,6 +197,50 @@ describe("ChatPanel bubble interface", () => {
     expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
+  it("ACC-119: assistant markdown tables render inside a horizontal-scroll frame; plain text has none", () => {
+    const tableText = [
+      "| Produto | Preço |",
+      "| --- | --- |",
+      "| fone | 10 |",
+    ].join("\n");
+    const tabled = renderPanel({
+      turn: makeTurn({
+        response: makeResponse({
+          outcome: {
+            text: tableText,
+            clarification: null,
+            commits: [],
+            blocked: [],
+          },
+        }),
+      }),
+    });
+    const wrap = tabled.container.querySelector(".markdown-table-wrap");
+    expect(wrap).not.toBeNull();
+    const table = wrap?.querySelector("table");
+    expect(table).not.toBeNull();
+    expect(table?.textContent).toContain("fone");
+    expect(table?.textContent).toContain("Preço");
+    tabled.unmount();
+
+    const plain = renderPanel({
+      turn: makeTurn({
+        response: makeResponse({
+          outcome: {
+            text: "sem tabela",
+            clarification: null,
+            commits: [],
+            blocked: [],
+          },
+        }),
+      }),
+    });
+    expect(plain.container.querySelector(".markdown-table-wrap")).toBeNull();
+    expect(
+      plain.container.querySelector(".bubble-markdown")?.textContent,
+    ).toContain("sem tabela");
+  });
+
   it("does not let a javascript: link through as an active href", () => {
     const { container } = renderPanel({
       turn: makeTurn({
@@ -770,13 +814,19 @@ describe("ChatPanel composer (ACC-116)", () => {
     expect(composer().value).toBe("");
   });
 
-  it("while sending the composer is disabled and Enter sends nothing", () => {
+  it("ACC-110/116: while sending the textarea stays enabled, typing is retained, and Enter sends nothing", () => {
     const { onSend } = renderPanel({ sending: true });
-    expect(composer().disabled).toBe(true);
-    fireEvent.change(composer(), { target: { value: "não enviar" } });
+    // ACC-110: only the send button is disabled while sending; the
+    // textarea stays enabled so the next message can be composed.
+    expect(composer().disabled).toBe(false);
+    fireEvent.change(composer(), { target: { value: "rascunho enquanto envia" } });
+    expect(composer().value).toBe("rascunho enquanto envia");
     expect(sendButton().disabled).toBe(true);
+    // ACC-116 append: Enter while the previous message is still
+    // sending submits nothing and the typed draft is retained.
     fireEvent.keyDown(composer(), { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
+    expect(composer().value).toBe("rascunho enquanto envia");
   });
 
   it("while idle the composer textarea is enabled", () => {

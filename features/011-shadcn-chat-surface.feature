@@ -13,6 +13,8 @@
 # (sole "Sair" directly under the widget identity header) and
 # ACC-117..121 appended per Plan 80 §C.2 as frozen (D3 as amended).
 # ACC-108..114 and ACC-116 unchanged (Plan 80 §C.1 zero-delta).
+# amended-by-human-freeze 2026-12-15 (traces-polish slice) —
+# ACC-110/116/119 amendments frozen per human gate.
 
 Feature: shadcn chat surface (Plan 72 P2)
 
@@ -37,7 +39,9 @@ Feature: shadcn chat surface (Plan 72 P2)
     Given the user sends a message
     And the created task is still queued or running
     Then a "Pensando…" status region is visible
-    And the composer and the suggestion chips are disabled
+    And the suggestion chips are disabled
+    And the composer textarea stays enabled for composing the next message
+    And only the send button is disabled while sending
 
   @ACC-111
   Scenario: Completion replaces thinking with the outcome
@@ -101,6 +105,8 @@ Feature: shadcn chat surface (Plan 72 P2)
     Then the message is sent through the same path as a typed send
     And Shift+Enter inserts a newline instead of sending
     And clicking a suggestion chip sends that prompt
+    When the user presses Enter while a previous message is still sending
+    Then nothing is sent and the typed draft is retained
 
   @ACC-117
   Scenario: A turn records bounded per-call tool_calls on its TRACE
@@ -127,7 +133,9 @@ Feature: shadcn chat surface (Plan 72 P2)
     Given a signed-in user with traces closed and the chat at full width
     When the user activates the "Traces" icon in the app header
     Then a split view opens side-by-side with chat, chat at 57% and traces at 43% of the main pane width
-    And each pane scrolls independently and no horizontal scroll appears
+    And each pane scrolls independently and no horizontal scroll appears on the page or the main pane
+    And wide trace content scrolls horizontally only inside its own trace expansion
+    And wide tables in assistant messages scroll horizontally only inside their own frame, while the rest of the chat shows no horizontal scroll
     When the user expands a turn row
     Then the expansion shows the user message as plain text authored "Você" and the assistant reply for the turn joined by task_id
     And commits and blocked entries render inside the expansion

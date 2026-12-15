@@ -200,6 +200,60 @@ describe("styles.css scroller retirements (Plan 78)", () => {
   });
 });
 
+// Dark scrollbars + independent horizontal scroll frames (ACC-119
+// polish): `color-scheme: dark` is pinned per shipped scrollable
+// selector (never a :root/global rule), and the markdown table frame
+// carries its own overflow/min-width contract. File-level pins: jsdom
+// never loads the cascade, so a dropped declaration would otherwise
+// pass every DOM test while the browser scrollbar/frame regresses.
+describe("styles.css dark scrollbars and table scroll frame (ACC-119)", () => {
+  const stylesCss = read("./styles.css");
+
+  it("pins color-scheme: dark on every shipped scrollable region", () => {
+    expect(stylesCss).toMatch(
+      /\.account-sheet-content\s*\{[^}]*color-scheme:\s*dark/,
+    );
+    expect(stylesCss).toMatch(/\.transcript\s*\{[^}]*color-scheme:\s*dark/);
+    expect(stylesCss).toMatch(
+      /\.transcript \[data-slot="message-scroller-viewport"\]\s*\{[^}]*color-scheme:\s*dark/,
+    );
+    expect(stylesCss).toMatch(
+      /\.composer-input\s*\{[^}]*color-scheme:\s*dark/,
+    );
+    // First `.traces-pane {` occurrence is the desktop rule.
+    expect(stylesCss).toMatch(/\.traces-pane\s*\{[^}]*color-scheme:\s*dark/);
+    expect(stylesCss).toMatch(
+      /\.trace-expansion-scroll\s*\{[^}]*color-scheme:\s*dark/,
+    );
+    expect(stylesCss).toMatch(
+      /\.markdown-table-wrap\s*\{[^}]*color-scheme:\s*dark/,
+    );
+  });
+
+  it("keeps dark scrollbars off :root (per-region only)", () => {
+    expect(stylesCss).not.toMatch(/:root\s*\{[^}]*color-scheme/);
+  });
+
+  it("pins the markdown table wrap scroll contract", () => {
+    expect(stylesCss).toMatch(
+      /\.markdown-table-wrap\s*\{[^}]*overflow-x:\s*auto/,
+    );
+    expect(stylesCss).toMatch(
+      /\.markdown-table-wrap\s*\{[^}]*min-width:\s*0/,
+    );
+    expect(stylesCss).toMatch(
+      /\.markdown-table-wrap\s*\{[^}]*max-width:\s*100%/,
+    );
+  });
+
+  it("pins the traces toggle as a compact stacked caption button", () => {
+    expect(stylesCss).toMatch(
+      /\.traces-toggle\s*\{[^}]*flex-direction:\s*column/,
+    );
+    expect(stylesCss).toMatch(/\.traces-toggle-label\s*\{[^}]*font-size:/);
+  });
+});
+
 describe("exact dependency pins (Plan 72 §5.2)", () => {
   it("pins every added dependency exactly (no ^ or ~ ranges)", () => {
     for (const name of EXACT_PINNED) {
