@@ -47,7 +47,7 @@ Print stylesheet stacks all stations for PDF handout.
 |---|---|---|
 | 0:00–0:20 | Título | Hook: agente que negocia antes de pagar |
 | 0:20–1:20 | Problema | KPI: custo médio final/pedido; baseline etiqueta R$ 188,27 |
-| 1:20–3:20 | Solução (#/3) | Diagrama do turno (verde/âmbar/violeta); teto verificado antes de assinar |
+| 1:20–3:20 | Solução (#/3) | Diagrama do fluxo (product_catalog grátis → loja específica? → caminho exato / melhores ofertas → apresentar); teto verificado antes de assinar |
 | 3:20–6:20 | Resultado (#/4) | Demo AWS + KPI com ferramentas pagas R$ 185,67 vs sem ferramentas R$ 188,27; PRIMEIRA30 −R$ 18,20; tx real 0xe6ff…a88e |
 | (reserva) | Como (#/5) | Gauntlet horizontal: Specifier → Human freeze → Coder → Cleaner (CRAP < 10) → Architect → Hardender (mutmut survived=0) → QA clean-context → Human sign-off; Merge (coordinator) fecha o loop; engraving ao lado |
 | (reserva · perguntas) | Mutação I–II (#/6–7) | 2 slides: operadores/expressões/constantes (signer) → quais testes escrever? (_29 morto pelo teste endurecido); 764 → 3.944 kills, 0 sobreviventes (Plan 74 §3.2) |

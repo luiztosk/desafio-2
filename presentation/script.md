@@ -17,9 +17,9 @@ Notas completas vivem em cada slide (`data-notes`, tecla `S`).
 
 ## 1:20–3:20 · Solução (2 min)
 
-Caminhar pelo diagrama do turno — caixa tracejada = um turno (verde grátis, fork violeta, âmbar pago) (estação sem fragmentos):
+Caminhar pelo diagrama do fluxo (estação sem fragmentos):
 
-- Verde, sem gastar nada, resolve o produto exato; depois o pago (âmbar) gasta só onde muda a comparação — loja fixa vai direto ao exato, aberta compara todas com cupom e frete; convergem e a resposta sai dentro do orçamento do turno. Acertou: mostra o resultado e pode começar outro produto na mesma sessão; errou: volta antes do pago ou admite o limite sem inventar ranking.
+- Decidir produto: a tool call grátis `product_catalog` resolve o produto, sem gastar nada; depois o pago (âmbar) só roda onde muda a decisão — Loja específica? Sim: Caminho Exato (`store_applicable_coupons` + `shipping_quotes`); não: Melhores Ofertas (`aggregator_coupons` + `shipping_quotes*`, *só se couber no budget); fim: Apresentar melhor oferta. Errou: admite o limite sem inventar ranking.
 - **Antes de assinar qualquer coisa**, o sistema confere saldo + teto. O chat não pode aumentá-lo.
 - Consulta paga via x402: 402 → assina (EIP-712) → retry recebe; o facilitador CDP liquida US$ 0,01 ao seller (Base Sepolia).
 - Traces ao vivo ao lado do chat, por turno: verde grátis, amarelo pago, vermelho erro — chips por ferramenta, gasto por turno (Plan 80).

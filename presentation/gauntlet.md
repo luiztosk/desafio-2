@@ -26,9 +26,9 @@ and on `push` to `main`; its header states mutation/complexity/
 duplication are deliberately excluded (slow; the local aggregate
 remains the truth); no credentials, no deploy step;
 `presentation/assets/` holds `README.md`, the pajama still +
-`uncle-bob-pajamas-source.md`, the turn-cycle diagram assets
-(`turn-cycle.mmd`/`.png`: green = free resolve, amber = paid compare,
-violet = logic/fork, inside one neutral dashed "one turn" box),
+`uncle-bob-pajamas-source.md`, the solution-flow diagram assets
+(`solution-flow.mmd`/`.png`: green free `product_catalog`, amber paid
+store/aggregator coupons + shipping, violet decider + present box),
 `running-the-gauntlet.jpeg` (B&W engraving portrait on the Como station), and
 `checks-2026-12-14/` + `checks-2026-12-15/` (slide-check screenshots).
 Catalog v2 seeded (`sim_data`: 264 products / 13 coupons; oracle pricing
@@ -144,13 +144,13 @@ Timing frame from `presentation/script.md`: **6:00 presentation + 1:00
 questions**; Solution station **1:20–3:20 (2 min)**; Resultado
 **3:20–6:20 (3 min) = 90s live demo + 90s KPI numbers — these must not be
 displaced**. Funding rule: the Solution gauntlet beat (~40s) is paid for by
-tightening the generic Solution expansion (compress the turn-cycle
-walkthrough (green resolve → violet fork → amber compare),
+tightening the generic Solution expansion (compress the solution-flow
+walkthrough (free product_catalog → violet decider → amber paid paths),
 drop one price-list repetition), so the section still ends at 3:20 and the
 total stays 6:00. The Q&A beat lives in the questions minute / appendix and
 costs the main clock nothing.
 
-### Beat A — Solution section, ~40s (insert at ~2:40, inside Solution 1:20–3:20, right after the turn-cycle diagram walkthrough and before the PRIMEIRA30 concrete example; tighten the preceding generic expansion to fund it)
+### Beat A — Solution section, ~40s (insert at ~2:40, inside Solution 1:20–3:20, right after the solution-flow diagram walkthrough and before the PRIMEIRA30 concrete example; tighten the preceding generic expansion to fund it)
 
 - [~10s] Display the gauntlet diagram (§2 ASCII/mermaid) or the pajama still (§4) as the visual.
 - Spoken (pt-BR): "E quem garante que o código escrito por agentes presta? Não sou eu lendo linha a linha."
