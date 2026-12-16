@@ -187,7 +187,7 @@ for delivery, pickup sentence for pickup, first-purchase sentence for the
 first-purchase variant. Generator output must **equal** committed data
 exactly (test-pinned); QA independently recomputes the table (§7).
 
-## 4. Metrics schema (PICO-005, PICO-006, PICO-007, PICO-016, PICO-017, PICO-018, PICO-019, PICO-020)
+## 4. Metrics schema (PICO-005, PICO-006, PICO-007, PICO-016, PICO-017, PICO-018, PICO-019, PICO-020, PICO-023)
 
 Per arm, over the tier's cases (candidate = one case×arm run; one `task_id`,
 cap 0.05; last commit wins, as evaluator):
@@ -267,6 +267,48 @@ actual_total = compute_final_price(last commit, inv)   # incl. shipping
 - The **Z column is the reference** in results tables; product tables keep
   §3.1 oracle arm-best totals (incl. shipping) with the asymmetry footnote
   (§6) — the two table families intentionally use different bases.
+
+### 4.2 Extraction sources (supersedes trajectory-only assumption)
+
+Coordinator evidence (2026-12-16): a `pico-s` run completed **30/30**
+case-runs (AB sim-spend $0.45, FULL $0.40, Z $0) yet every arm reported
+`n_commits=0`, `avg_tool_calls=0`, `trajectory=[]`. Root cause: pico metrics
+read `result.trajectory`, populated only via the `strands_evals` extractor
+in `run.py`, which the in-process real-`Agent` path leaves empty. The run
+is therefore recorded (§10) as **COMPLETE-but-zero-metrics extraction bug**,
+not as evidence of no commits / no tool calls. Ledger `spend_usdc` was
+already correct.
+
+Extraction sources for all §4 metrics:
+
+- **Commits (primary):** the `_agent_state_snapshot` trio — `product_id` +
+  `locked_store` (+ `coupon_code`, `None` when absent) →
+  `OrderCommit(store=locked_store, product_id=…, coupon_code=…)`; same
+  source the `run.py` KPI path uses.
+- **Commits (secondary):** `commit_order` entries in `result.trajectory`
+  when present (extractor-populated paths), used when the snapshot yields
+  no commit; last commit wins (§4) within a source.
+- **Tool calls / blocked / spend:** in-process captured records —
+  `ToolTrajectoryCollector` entries passed to `build_agent` (production
+  pattern `main.py`/`turn_runner`), mapped to legacy trajectory shape
+  `{name,input,cancelled}` (`tool`→`name`, `params`→`input`) when the
+  extractor yields nothing, plus executor/ledger `spend_usdc` per case
+  (already correct; ledger stays truth for `paid turn` / totals, §4).
+  Blocked = outcome blocked/cancelled.
+- **Evaluator-oracle totals unchanged:** `compute_final_price` on the
+  extracted commit (ADR 0001); no price derives from seller, collector, or
+  extractor text.
+
+**Results schema note:** `RunResult` fields unchanged; `trajectory` is now
+synthesized from the collector when the extractor is empty — documented as
+extraction fix, not schema change.
+
+**Acceptance — PICO-023:** a real-`Agent` scripted buy turn through the
+pico executor on the extractor-empty path extracts non-empty commits +
+tool counts. **PICO-005/PICO-007 note:** commit-rate / commits-only average
+(PICO-005) and D-metrics (PICO-007) now read these extracted sources, not
+`result.trajectory` alone; synthetic-trajectory pins remain valid for the
+secondary source.
 
 ## 5. Cost guard (PICO-008, PICO-021, PICO-022)
 
@@ -546,4 +588,13 @@ the global Haiku profile; absence → §8 BLOCKED branch, honest record.
   BLOCKED-at-$0.10 LOG/§10 facts stand append-only; going forward all
   S arms pass at default (Z $0.0792 / AB $0.0990 / FULL $0.1056; tier
   total ≈$0.2838 reported, never gated). Amendment-4 check:
+  `<downstream-owned>`.
+- Amendment 5 (§4.2 extraction fix, PICO-023): coordinator `pico-s` run
+  **COMPLETE 30/30** (AB sim-spend $0.45, FULL $0.40, Z $0) recorded as
+  **extraction bug** — all arms `n_commits=0`, `avg_tool_calls=0`,
+  `trajectory=[]` because pico metrics read `result.trajectory` (populated
+  only via the `strands_evals` extractor in `run.py`, empty on the
+  in-process real-`Agent` path); ledger spend was already correct.
+  Corrected rerun pending this slice (§4.2 sources; PICO-005/007 read
+  extracted sources); spend so far cents only. Amendment-5 check:
   `<downstream-owned>`.

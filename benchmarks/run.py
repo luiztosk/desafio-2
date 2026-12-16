@@ -48,6 +48,11 @@ except ImportError:  # pragma: no cover
     AGENT_STATE_SYNC_KEYS = ()
 
 try:
+    from buyer_api.tool_trajectory import ToolTrajectoryCollector
+except ImportError:  # pragma: no cover
+    ToolTrajectoryCollector = None  # type: ignore[assignment]
+
+try:
     from strands_evals import Case, Experiment
 except ImportError:  # pragma: no cover
     Case = None  # type: ignore[assignment]
@@ -132,13 +137,84 @@ def _agent_state_snapshot(agent: Any) -> dict[str, Any]:
     return {k: v for k in AGENT_STATE_SYNC_KEYS if (v := get(k)) is not None}
 
 
-def _run_case_build_kwargs(disabled_tools, model) -> dict[str, Any]:
-    build_kwargs: dict[str, Any] = {}
+def _trajectory_from_collector(collector: Any) -> list[dict[str, Any]]:
+    """Legacy trajectory shape synthesized from collector entries (§4.2).
+
+    ``commit_order`` params unwrap ``{"commit": {...}}`` to the flat
+    legacy input dict so extractor-shaped consumers (evaluator,
+    commit extraction) read both sources identically.
+    """
+    if collector is None:
+        return []
+    trajectory = []
+    for entry in collector.entries():
+        params = entry.get("params") or {}
+        commit = params.get("commit") if isinstance(params, dict) else None
+        legacy_input = commit if isinstance(commit, dict) else params
+        trajectory.append(
+            {
+                "name": entry.get("tool"),
+                "input": legacy_input,
+                "cancelled": entry.get("outcome") == "blocked",
+            }
+        )
+    return trajectory
+
+
+def _commit_from_snapshot(snapshot: dict[str, Any]) -> OrderCommit | None:
+    """Primary commit source (§4.2): the agent-state trio, when present."""
+    product_id = snapshot.get("product_id")
+    store = snapshot.get("locked_store")
+    if not product_id or not store:
+        return None
+    return OrderCommit(
+        store=store, product_id=product_id, coupon_code=snapshot.get("coupon_code")
+    )
+
+
+def _commits_from_trajectory(trajectory: list[dict[str, Any]]) -> list[OrderCommit]:
+    """Secondary commit source (§4.2): trajectory ``commit_order`` entries."""
+    commits = []
+    for entry in trajectory:
+        if entry.get("name") != "commit_order":
+            continue
+        inp = entry.get("input") or {}
+        nested = inp.get("commit") if isinstance(inp, dict) else None
+        commits.append(OrderCommit(**(nested if isinstance(nested, dict) else inp)))
+    return commits
+
+
+def _run_case_build_kwargs(disabled_tools, model, tool_trajectory=None) -> dict[str, Any]:
+    # tool_trajectory is always passed (Plan 82 §4.2): the production
+    # collector hook is the extractor-independent trajectory source.
+    build_kwargs: dict[str, Any] = {"tool_trajectory": tool_trajectory}
     if disabled_tools is not None:
         build_kwargs["disabled_tools"] = disabled_tools
     if model is not None:
         build_kwargs["model"] = model
     return build_kwargs
+
+
+def _extract_run_outputs(
+    agent: Any, collector: Any
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[OrderCommit], list[dict[str, Any]]]:
+    """§4.2 extraction: extractor-first trajectory, collector synthesis
+    when empty, trio-primary commits (see run_case docstring)."""
+    try:
+        from strands_evals.extractors import tools_use_extractor
+
+        trajectory = tools_use_extractor.extract_agent_tools_used_from_messages(
+            agent.messages
+        )
+    except ImportError:  # pragma: no cover
+        trajectory = []
+    if not trajectory:
+        trajectory = _trajectory_from_collector(collector)
+    snapshot = _agent_state_snapshot(agent)
+    trio_commit = _commit_from_snapshot(snapshot)
+    commits = [trio_commit] if trio_commit is not None else _commits_from_trajectory(trajectory)
+    blocked = [c for c in trajectory if c.get("cancelled")]
+    return trajectory, snapshot, commits, blocked
 
 
 def run_case(
@@ -151,7 +227,16 @@ def run_case(
     disabled_tools=None,
     model=None,
 ) -> RunResult:
-    """Unified run_case (§C.7). Returns invocation_state + agent_state + commits + spend."""
+    """Unified run_case (§C.7). Returns invocation_state + agent_state + commits + spend.
+
+    Extraction (§4.2 of Plan 82): trajectory is extractor-first (existing
+    semantics preserved when the extractor yields); when it yields
+    nothing, trajectory is synthesized from the ToolTrajectoryCollector
+    passed to build_agent. Commits are trio-primary: the agent-state
+    snapshot commit wins whenever present; trajectory ``commit_order``
+    entries are the secondary source used only when the snapshot yields
+    no commit (last commit wins within a source).
+    """
     case_name, case_input, case_metadata = _case_fields(case)
     meta = CaseMetadata(**case_metadata)
     inv = InvocationState(
@@ -168,26 +253,14 @@ def run_case(
         raise RuntimeError("buyer_api.build_agent not importable; install deps")
 
     inventory = paid_tools if paid_tools is not None else _paid_tools(ledger, executor)
-    build_kwargs = _run_case_build_kwargs(disabled_tools, model)
+    collector = ToolTrajectoryCollector() if ToolTrajectoryCollector is not None else None
+    build_kwargs = _run_case_build_kwargs(disabled_tools, model, collector)
     agent = build_agent(
         ledger=ledger, profile=profile, paid_tools=inventory, **build_kwargs
     )
     response = agent(case_input, invocation_state=inv.model_dump())
 
-    # strands_evals extractor shape: list of {"name","input","tool_result"}
-    try:
-        from strands_evals.extractors import tools_use_extractor
-
-        trajectory = tools_use_extractor.extract_agent_tools_used_from_messages(
-            agent.messages
-        )
-    except ImportError:  # pragma: no cover
-        trajectory = []
-
-    commits = [
-        OrderCommit(**c["input"]) for c in trajectory if c.get("name") == "commit_order"
-    ]
-    blocked = [c for c in trajectory if c.get("cancelled")]
+    trajectory, snapshot, commits, blocked = _extract_run_outputs(agent, collector)
 
     spend_usdc = meta.task_cap_usdc - ledger.remaining(inv.task_id)
 
@@ -195,7 +268,7 @@ def run_case(
         output=str(response),
         trajectory=trajectory,
         invocation_state=inv.model_dump(),
-        agent_state=_agent_state_snapshot(agent),
+        agent_state=snapshot,
         commits=commits,
         spend_usdc=spend_usdc,
         blocked_calls=blocked,
