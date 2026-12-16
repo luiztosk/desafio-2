@@ -4,7 +4,7 @@
 > is in English (repo language rule). Spoken lines in §3 quote pt-BR
 > audience-facing text with an English gloss. Every path and command cited
 > below was verified to exist in this worktree on 2026-12-13; recounts
-refreshed 2026-12-15 on base `70d3c12` (see §Recounts).
+refreshed 2026-12-15 on base `0ee32d8` (see §Recounts).
 
 ## Recounts (run by the author; methods and actual results)
 
@@ -13,7 +13,7 @@ refreshed 2026-12-15 on base `70d3c12` (see §Recounts).
 | Distinct ACC ids | `grep -rhoE "ACC-[0-9]{3}" features/*.feature \| sort -u \| wc -l` | **100** = ACC-001…066 + ACC-072…091 + ACC-108…121; ACC-067…071 and ACC-092…107 absent. ACC-115 amended; ACC-117…121 frozen (PR #137). |
 | Scenario lines | `grep -c Scenario features/*.feature` (001:7, 002:4, 003:7, 004:10, 005:13, 006:19, 007:6, 008:7, 009:8, 010:4, 011:14) | **99** |
 | BDD-bound ACC tags | Count of `BOUND_ACC_TAGS` entries in `features/conftest.py` (set literal, lines 47–113; AST-parsed for this refresh). Unbound = distinct − bound | **65** bound — say "100 tagged, 65 BDD-bound", never "all bound". Unbound (35): ACC-015, ACC-017, ACC-018, ACC-025, ACC-028, ACC-046, ACC-048, ACC-049, ACC-050, ACC-051, ACC-052, ACC-063, ACC-064, ACC-072…078, ACC-091, ACC-108…121. Unbound scenarios are collected as explicit skips with a reason, not deleted (see `features/conftest.py` `SKIP_REASON`). |
-| Test function definitions | `grep -rn "def test_" --include="*.py" apps packages tests benchmarks features \| wc -l` | **2645** definitions (apps 937, packages 184, tests 1335, benchmarks 189, features 0). These are *definitions in the scoped directories*, not collected items; parametrization expands some definitions into many collected cases, so the collected-item count differs. |
+| Test function definitions | `grep -rn "def test_" --include="*.py" apps packages tests benchmarks features \| wc -l` | **2896** definitions (apps 985, packages 196, tests 1374, benchmarks 341, features 0). These are *definitions in the scoped directories*, not collected items; parametrization expands some definitions into many collected cases, so the collected-item count differs. |
 
 Other verified repository facts: `.kilo/agent/` holds 7 `gauntlet_*.md`
 files; `.kilo/command/` holds `gates.md`, `review-clean.md`, `handoff.md`;
@@ -31,7 +31,7 @@ remains the truth); no credentials, no deploy step;
 store/aggregator coupons + shipping, violet decider + present box),
 `running-the-gauntlet.jpeg` (B&W engraving portrait on the Como station), and
 `checks-2026-12-14/` + `checks-2026-12-15/` (slide-check screenshots).
-Catalog v2 seeded (`sim_data`: 264 products / 13 coupons; oracle pricing
+Catalog v2 seeded (`sim_data`: 240 products / 13 coupons; oracle pricing
 snapshot: 104 products / 10 coupons, fone-xyz);
 traces split view + widget-as-header are now live (Plan 80, PRs #138/#139/#142),
 so the deck no longer presents them as design-stage.
@@ -60,7 +60,7 @@ including the frozen Gherkin ACC bindings in `features/*.feature` executed
 via pytest-bdd (`features/conftest.py`, `features/steps/`) — **are** the
 challenge test layer: 100 tagged ACC ids, **65 BDD-bound** (the other 35 are
 collected as explicit reasoned skips in this slice), 99 Scenario lines, and
-2645 `def test_` definitions across `apps packages tests benchmarks
+2896 `def test_` definitions across `apps packages tests benchmarks
 features`. Hosted CI (`.github/workflows/ci.yml`) runs the lint, test
 and web-build jobs on PRs and pushes to `main`; the mutation
 meta-gate stays local by design (see R1). Mutation, coverage, CRAP < 10,
