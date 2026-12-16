@@ -71,3 +71,12 @@ Captured-saving values are calculated from the first pico-S run
 results (results_pico_s.json) once the cap/model patch lands and
 the run executes; values are appended to Plan 82 §outcome and
 benchmarks/LOG.md, not retrofitted into projections.
+
+**Note (2026-12-16, first pico-s run):** ratio-of-means on the first
+run reads **−170.7%** — Z reference mean 2154.11, optimum mean 1811.18,
+FULL committed average 2739.38 from its single most-expensive committed
+case (1/10 commits; Plan 82 §11). This is a subset-bias artifact (n=1
+committed subset vs tier-wide baseline/optimum means), **not** negative
+savings skill. Rule: report `captured_saving` only at/near-full commit;
+below full commit the headline is the per-case commit-penalized score
+(Plan 82 §4.1). Formula unchanged.
