@@ -45,13 +45,13 @@ Print stylesheet stacks all stations for PDF handout.
 
 | Time | Station | Slide beat |
 |---|---|---|
-| 0:00–0:20 | Título | Hook: agente que negocia antes de pagar |
-| 0:20–1:20 | Problema | KPI: custo médio final/pedido; baseline etiqueta R$ 188,27 |
+| 0:00–0:20 | Título | Hook: a melhor oferta toda vez (Sêneca) |
+| 0:20–1:20 | Problema (#/2) | Cupons e Frete: um jogo de azar — como é hoje (cupons na sorte, frete no fim); KPI custo médio final/pedido; baseline R$ 188,27 |
 | 1:20–3:20 | Solução (#/3) | Diagrama do fluxo (product_catalog grátis → loja específica? → caminho exato / melhores ofertas → apresentar); teto verificado antes de assinar |
 | 3:20–6:20 | Resultado (#/4) | Demo AWS + KPI com ferramentas pagas R$ 185,67 vs sem ferramentas R$ 188,27; PRIMEIRA30 −R$ 18,20; tx real 0xe6ff…a88e |
-| (reserva) | Como (#/5) | Gauntlet horizontal: Specifier → Human freeze → Coder → Cleaner (CRAP < 10) → Architect → Hardender (mutmut survived=0) → QA clean-context → Human sign-off; Merge (coordinator) fecha o loop; engraving ao lado |
-| (reserva · perguntas) | Mutação I–II (#/6–7) | 2 slides: operadores/expressões/constantes (signer) → quais testes escrever? (_29 morto pelo teste endurecido); 764 → 3.944 kills, 0 sobreviventes (Plan 74 §3.2) |
-| (perguntas) | Segurança (#/8) | 401/teto/fail-closed |
+| (reserva) | Bench (#/5) | Placeholder: execução pendente, tabela com/sem ferramentas vazia |
+| (reserva) | Como (#/6) | Gauntlet horizontal: Specifier → Human freeze → Coder → Cleaner (CRAP < 10) → Architect → Hardender (mutmut survived=0) → QA clean-context → Human sign-off; Merge (coordinator) fecha o loop; engraving ao lado |
+| (reserva · perguntas) | Mutação I–II (#/7–8) | 2 slides: operadores/expressões/constantes (signer) → quais testes escrever? (_29 morto pelo teste endurecido); 764 → 3.944 kills, 0 sobreviventes (Plan 74 §3.2) |
 | (fechamento) | ROI código (#/9) | E se pagássemos a API? Tabela OpenRouter por modelo + benchmark ≈ US$ 0,23 |
 | (fechamento) | ROI operação (#/10) | Rodar custa centavos; breakeven ~39 jornadas/mês; próximo passo KMS/mainnet |
 | 6:20–7:00 | Mapa final (#/11) | Zoom-out da jornada → perguntas |
