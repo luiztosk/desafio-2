@@ -532,7 +532,7 @@ def test_pico008_guard_projections_and_boundaries():
 def test_pico008_guard_boundaries_full11_zero_and_m20():
     global_id = "anthropic.claude-haiku-4-5"
     assert pico.projected_arm_run_usd(pico.ARM_FULL, 11, global_id) == pytest.approx(0.1056)
-    assert not pico.arm_within_cap(pico.ARM_FULL, 11, "pico-s", global_id)
+    assert not pico.arm_within_cap(pico.ARM_FULL, 11, "pico-s", global_id, cap_usd=0.10)
     assert pico.projected_arm_run_usd(pico.ARM_FULL, 0, global_id) == 0.0
     assert pico.arm_within_cap(pico.ARM_FULL, 0, "pico-s", global_id)
     assert pico.projected_arm_run_usd(pico.ARM_FULL, 20, global_id) == pytest.approx(0.192)
@@ -546,7 +546,8 @@ def test_pico008_regional_premium_branch():
     assert pico.model_premium("eu.anthropic.claude-haiku-4-5") == pytest.approx(1.10)
     assert pico.model_premium("anthropic.claude-haiku-4-5") == pytest.approx(1.0)
     assert pico.projected_arm_run_usd(pico.ARM_FULL, 10, regional) == pytest.approx(0.1056)
-    assert not pico.arm_within_cap(pico.ARM_FULL, 10, "pico-s", regional)
+    assert pico.arm_within_cap(pico.ARM_FULL, 10, "pico-s", regional) is True
+    assert not pico.arm_within_cap(pico.ARM_FULL, 10, "pico-s", regional, cap_usd=0.10)
 
 
 # --------------------------------------------------------------------------
@@ -706,7 +707,7 @@ def test_pico010_over_cap_preflight_blocks_without_running(monkeypatch):
         raise AssertionError("run_case must not run when projection is over cap")
 
     monkeypatch.setattr(pico, "run_case", counting_run_case)
-    out = pico.run_pico("pico-s", model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0")
+    out = pico.run_pico("pico-s", model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0", cap_usd=0.10)
     assert out["status"] == "BLOCKED"
     assert out["completed_case_runs"] == 0
     assert out["projections_usd"][pico.ARM_FULL] == pytest.approx(0.1056)
@@ -1065,8 +1066,8 @@ def test_pico019_two_cost_lines_separate_never_summed():
 def test_pico019_aws_line_contents_and_never_summed():
     _report, x402_lines, aws_lines = _pico019_report_and_lines()
     assert "projected per arm-run" in aws_lines[0]
-    assert "$0.0960" in aws_lines[0]
-    assert "vs $0.10 cap" in aws_lines[0]
+    assert "$0.1056" in aws_lines[0]
+    assert "vs $0.15 cap" in aws_lines[0]
     assert "not metered in-process / pending console readback" in aws_lines[0]
     assert "never summed" in x402_lines[0]
     assert "never summed" in aws_lines[0]
@@ -1156,7 +1157,7 @@ def test_pico020_render_log_entry_pins_and_failures():
     entry = _pico020_log_entry()
     assert entry.startswith("## 2026-12-15 — pico-s — PARTIAL")
     assert (
-        "- date: 2026-12-15 | commit: abc1234 | model: anthropic.claude-haiku-4-5 "
+        "- date: 2026-12-15 | commit: abc1234 | model: us.anthropic.claude-haiku-4-5-20251001-v1:0 "
         "| config: 0123456789ab"
     ) in entry
     assert "- x402_usdc (simulated test-USDC, separate from AWS):" in entry
@@ -1185,9 +1186,9 @@ def test_pico020_render_log_entry_aws_and_no_commit_lines():
 
 
 def test_mh_cost_constants_and_caps_exact():
-    assert pico.PICO_S_CAP_PER_ARM_RUN_USD == 0.10
+    assert pico.PICO_S_CAP_PER_ARM_RUN_USD == 0.15
     assert pico.PICO_M_CAP_PER_ARM_RUN_USD == 1.00
-    assert pico.TIER_CAPS_USD == {"pico-s": 0.10, "pico-m": 1.00}
+    assert pico.TIER_CAPS_USD == {"pico-s": 0.15, "pico-m": 1.00}
 
 
 def test_mh_cost_constants_per_case_and_limits():
@@ -1249,10 +1250,11 @@ def test_mh_cost_guard_exact_cap_boundary(monkeypatch):
     monkeypatch.setitem(pico.HIGH_PER_CASE_USD, pico.ARM_FULL, 0.01)
     assert pico.projected_arm_run_usd(pico.ARM_FULL, 10) == pytest.approx(0.10)
     assert pico.arm_within_cap(pico.ARM_FULL, 10, "pico-s") is True
-    assert pico.arm_within_cap(pico.ARM_FULL, 11, "pico-s") is False
-    # Regional premium pushes the same run over the pico-s cap (x1.10 abort).
+    assert pico.arm_within_cap(pico.ARM_FULL, 15, "pico-s") is True
+    assert pico.arm_within_cap(pico.ARM_FULL, 16, "pico-s") is False
+    # Regional premium pushes the same run over an explicit $0.10 override cap.
     assert pico.projected_arm_run_usd(pico.ARM_FULL, 10, "eu.anthropic.x") == pytest.approx(0.11)
-    assert pico.arm_within_cap(pico.ARM_FULL, 10, "pico-s", "eu.anthropic.x") is False
+    assert pico.arm_within_cap(pico.ARM_FULL, 10, "pico-s", "eu.anthropic.x", cap_usd=0.10) is False
     assert pico.arm_within_cap(pico.ARM_FULL, 10, "pico-m", "eu.anthropic.x") is True
 
 
@@ -1273,9 +1275,9 @@ def test_mh_cost_guard_pico_m_cap_boundary_and_premium_still_inside():
 
 def test_mh_preflight_reports_first_over_cap_arm_in_order(monkeypatch):
     monkeypatch.setitem(pico.HIGH_PER_CASE_USD, pico.ARM_Z, 0.02)
-    result, over = pico._pico_preflight("pico-s", PICO_S_CASES, pico.PICO_MODEL_ID)
+    result, over = pico._pico_preflight("pico-s", PICO_S_CASES, "anthropic.claude-haiku-4-5")
     assert over == [pico.ARM_Z]
-    assert result["error"] == f"projected over cap: {pico.ARM_Z} $0.2000 > $0.10"
+    assert result["error"] == f"projected over cap: {pico.ARM_Z} $0.2000 > $0.15"
     assert pico._pico_status(result["error"], 0) == "BLOCKED"
     assert pico._pico_status(result["error"], 3) == "PARTIAL"
     assert pico._pico_status(None, 0) == "COMPLETE"
@@ -1818,8 +1820,8 @@ def test_mh_x402_and_aws_cost_lines_pins():
 def test_mh_aws_cost_line_caps_and_fallback():
     assert "vs $1.00 cap" in pico.aws_cost_line(20, "pico-m")
     unknown = pico.aws_cost_line(10, "pico-x")  # falls back to the pico-s cap
-    assert "vs $0.10 cap" in unknown
-    assert "full $0.0960" in unknown
+    assert "vs $0.15 cap" in unknown
+    assert "full $0.1056" in unknown
     assert "full $0.0000" in pico.aws_cost_line(0, "pico-s")
 
 
@@ -1830,7 +1832,7 @@ def test_mh_log_entry_missing_projections_unknown_tier_none_model():
     )
     assert "model: —" in entry
     assert f"{pico.ARM_Z} —" in entry
-    assert "vs $0.10 cap" in entry
+    assert "vs $0.15 cap" in entry
     assert pico._x402_log_line(None) == (
         "- x402_usdc (simulated test-USDC, separate from AWS): "
         "Z total — (per paid turn —) | AB total — (per paid turn —) | FULL total — (per paid turn —)"
@@ -2097,3 +2099,174 @@ def test_mh_table_and_generator_unknown_tier_and_bad_case_name():
     assert pico.build_oracle_table([], "pico-s") == []
     with pytest.raises(ValueError, match="not a pico case name"):
         pico._entry_for_case({"name": "nope", "metadata": {}})
+
+
+# --------------------------------------------------------------------------
+# PICO-021 regional default model; PICO-022 --cap-usd waiver override
+# --------------------------------------------------------------------------
+
+REGIONAL_MODEL_ID = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+GLOBAL_MODEL_ID = "anthropic.claude-haiku-4-5"
+
+
+def test_pico021_default_model_id_regional_projections_exact():
+    assert pico.PICO_MODEL_ID == REGIONAL_MODEL_ID
+    assert pico.projected_arm_run_usd(pico.ARM_Z, 10, pico.PICO_MODEL_ID) == pytest.approx(0.0792)
+    assert pico.projected_arm_run_usd(pico.ARM_AB, 10, pico.PICO_MODEL_ID) == pytest.approx(0.0990)
+    assert pico.projected_arm_run_usd(pico.ARM_FULL, 10, pico.PICO_MODEL_ID) == pytest.approx(0.1056)
+    assert pico.arm_within_cap(pico.ARM_Z, 10, "pico-s", pico.PICO_MODEL_ID) is True
+    assert pico.arm_within_cap(pico.ARM_AB, 10, "pico-s", pico.PICO_MODEL_ID) is True
+    assert pico.arm_within_cap(pico.ARM_FULL, 10, "pico-s", pico.PICO_MODEL_ID) is True
+    assert pico.arm_within_cap(pico.ARM_FULL, 20, "pico-m", pico.PICO_MODEL_ID) is True
+
+
+def test_pico021_default_cap_passes_and_fake_run_completes(monkeypatch):
+    monkeypatch.setattr(pico, "run_case", _fake_completed_run_case)
+    out = pico.run_pico("pico-s")
+    assert out["status"] == "COMPLETE"
+    assert out["completed_case_runs"] == 30
+    assert out["cap_usd"] == pytest.approx(0.15)
+    assert out["cap_override_usd"] is None
+    assert out["projections_usd"][pico.ARM_FULL] == pytest.approx(0.1056)
+
+
+def test_pico021_lower_override_cap_blocks_before_any_construction(monkeypatch):
+    calls = {"n": 0}
+
+    def counting(*args, **kwargs):
+        calls["n"] += 1
+        raise AssertionError("run_case must not be reached when preflight blocks")
+
+    monkeypatch.setattr(pico, "run_case", counting)
+    out = pico.run_pico("pico-s", cap_usd=0.10)
+    assert out["status"] == "BLOCKED"
+    assert out["completed_case_runs"] == 0
+    assert calls["n"] == 0
+    assert out["cap_usd"] == pytest.approx(0.10)
+    assert out["cap_override_usd"] == pytest.approx(0.10)
+    assert out["projections_usd"][pico.ARM_FULL] == pytest.approx(0.1056)
+    assert pico.ARM_FULL in out["error"]
+
+
+def _fake_completed_run_case(case, *args, **kwargs):
+    return RunResult(
+        output="fake",
+        trajectory=[],
+        invocation_state=_inv_for(case).model_dump(),
+        agent_state={},
+        commits=[],
+        spend_usdc=0.0,
+        blocked_calls=[],
+    )
+
+
+def test_pico022_cap_override_allows_and_records(monkeypatch):
+    assert pico.tier_cap_usd("pico-s", 0.11) == pytest.approx(0.11)
+    assert pico.arm_within_cap(pico.ARM_FULL, 10, "pico-s", pico.PICO_MODEL_ID, cap_usd=0.11) is True
+    monkeypatch.setattr(pico, "run_case", _fake_completed_run_case)
+    out = pico.run_pico("pico-s", cap_usd=0.11)
+    assert out["status"] == "COMPLETE"
+    assert out["completed_case_runs"] == 30
+    assert out["cap_usd"] == pytest.approx(0.11)
+    assert out["cap_override_usd"] == pytest.approx(0.11)
+    assert out["cap_per_arm_run_usd"] == pytest.approx(0.11)
+
+
+def test_pico022_override_omitted_defaults_unchanged(monkeypatch):
+    assert pico.tier_cap_usd("pico-s") == 0.15
+    assert pico.tier_cap_usd("pico-m") == 1.00
+    monkeypatch.setattr(pico, "run_case", _fake_completed_run_case)
+    out = pico.run_pico("pico-s", model_id=GLOBAL_MODEL_ID)
+    assert out["status"] == "COMPLETE"
+    assert out["cap_override_usd"] is None
+    assert out["cap_usd"] == pytest.approx(0.15)
+
+
+def test_pico022_m_refusal_first_and_m_default_cap(monkeypatch):
+    calls = {"n": 0}
+
+    def counting(*args, **kwargs):
+        calls["n"] += 1
+        raise AssertionError("run_case must not be reached")
+
+    monkeypatch.setattr(pico, "run_case", counting)
+    with pytest.raises(pico.PicoMRunRefused):
+        pico.run_pico("pico-m", cap_usd=0.11)
+    assert calls["n"] == 0
+    assert pico.tier_cap_usd("pico-m") == 1.00
+    assert pico.arm_within_cap(pico.ARM_FULL, 20, "pico-m", pico.PICO_MODEL_ID) is True
+
+
+def test_pico022_log_entry_records_cap_override_only_when_used():
+    base = {
+        "date": "2026-12-15",
+        "tier": "pico-s",
+        "status": "BLOCKED",
+        "config_digest": "0123456789ab",
+        "short_commit": "abc1234",
+        "projections": {
+            arm: pico.projected_arm_run_usd(arm, 10, pico.PICO_MODEL_ID) for arm in pico.ARM_IDS
+        },
+        "headline": "h",
+        "notes": "n",
+    }
+    with_override = pico.render_log_entry(**base, cap_override=0.11)
+    assert (
+        "- cap_override_usd: $0.11 (waiver override recorded; "
+        "default cap $0.15, effective cap $0.11)"
+    ) in with_override
+    assert "vs $0.11 cap" in with_override
+    without = pico.render_log_entry(**base)
+    assert "cap_override_usd" not in without
+
+
+def test_pico022_cli_cap_usd_flag_forwarded(monkeypatch, capsys):
+    captured = {}
+
+    def fake_run_pico(tier, *, go=False, model_id=None, results_path=None, cap_usd=None):
+        captured.update(tier=tier, go=go, model_id=model_id, cap_usd=cap_usd)
+        return {
+            "tier": tier,
+            "status": "BLOCKED",
+            "error": "x",
+            "config_hash": "0123456789ab",
+            "cap_usd": cap_usd if cap_usd is not None else 0.15,
+            "cap_override_usd": cap_usd,
+            "projections_usd": {},
+            "completed_case_runs": 0,
+        }
+
+    monkeypatch.setattr(pico, "run_pico", fake_run_pico)
+    assert pico.main(["pico-s", "--cap-usd", "0.11"]) == 0
+    assert captured["cap_usd"] == pytest.approx(0.11)
+    printed = capsys.readouterr().out
+    assert '"cap_override_usd": 0.11' in printed
+    assert '"cap_usd": 0.11' in printed
+
+
+def test_pico008_amended_regional_boundaries_at_015_default():
+    model = pico.PICO_MODEL_ID
+    assert pico.projected_arm_run_usd(pico.ARM_FULL, 14, model) == pytest.approx(0.14784)
+    assert pico.arm_within_cap(pico.ARM_FULL, 14, "pico-s", model) is True
+    assert pico.projected_arm_run_usd(pico.ARM_FULL, 15, model) == pytest.approx(0.1584)
+    assert pico.arm_within_cap(pico.ARM_FULL, 15, "pico-s", model) is False
+
+
+def test_pico008_amended_regional_ab_boundaries_at_015_default():
+    model = pico.PICO_MODEL_ID
+    assert pico.projected_arm_run_usd(pico.ARM_AB, 15, model) == pytest.approx(0.1485)
+    assert pico.arm_within_cap(pico.ARM_AB, 15, "pico-s", model) is True
+    assert pico.arm_within_cap(pico.ARM_AB, 16, "pico-s", model) is False
+
+
+def test_pico008_amended_regional_z_boundaries_at_015_default():
+    model = pico.PICO_MODEL_ID
+    assert pico.projected_arm_run_usd(pico.ARM_Z, 18, model) == pytest.approx(0.14256)
+    assert pico.arm_within_cap(pico.ARM_Z, 18, "pico-s", model) is True
+    assert pico.arm_within_cap(pico.ARM_Z, 19, "pico-s", model) is False
+
+
+def test_pico008_amended_regional_zero_cases_at_015_default():
+    model = pico.PICO_MODEL_ID
+    assert pico.projected_arm_run_usd(pico.ARM_FULL, 0, model) == 0.0
+    assert pico.arm_within_cap(pico.ARM_FULL, 0, "pico-s", model) is True
