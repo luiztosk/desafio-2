@@ -572,7 +572,7 @@ def run_smoke(
         return 1
 
     # 3. Settle evidence (D6): 200 alone is not enough.
-    print(f"resource: {json.dumps(result, sort_keys=True)}")
+    print(f"resource: {json.dumps(result, sort_keys=True, indent=2)}")
     last = recording.last_response
     header = _header_value(last.headers, PAYMENT_RESPONSE_HEADER) if last else None
     if not header or not header.strip():
