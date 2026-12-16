@@ -94,6 +94,7 @@ Map of the documents collected in this phase. Content unchanged, only reorganize
 ## 3. References (`docs/references/`)
 
 - `test-oracles.md` — bibliographic basis of the test oracle concept (Turing, Howden, Weyuker) and AI-agent evaluation guides.
+- `pico-kpi-reference-definitions.md` — `z_reference_total` vs Z-oracle (`commits.z.total`) vs `oracle_best_total`: definitions, pico-m means, and the Z-oracle-filled KPI formulas (2026-12-16).
 - `kilo-subagent-permissions.md` — live probe findings (2026-12-10) on Kilo subagent tool exposure: reload-time registration snapshot, deny catch-all suppresses tools, per-path pattern denies unenforced on subagent writes; probe matrix + reuse checklist.
 - `uncle-bob-ai-agent-directives.md` — what Robert C. Martin ("Uncle Bob") says about code/architecture directives for AI agents: short constitution + deterministic gates, values-not-disciplines, author/reviewer separation; evidence table with primary sources from 2026.
 - `uncle-bob-adopted-directives.md` (in `docs/`) — readable version of the exact points adopted from him, with links; it is the document cited/linked in the main `README.md`.
