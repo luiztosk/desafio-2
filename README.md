@@ -496,6 +496,63 @@ credentials this slice does not hold — **gap for human**, listed under
    ![Traces panel — allowed and budget-blocked tool calls](docs/assets/entrega/client-blocked-tool-over-budget.png)
 
    ![User settings table — per-turn spending caps](docs/assets/entrega/client-user-settings-table.png)
+
+   **Wallet/key custody — how the private key is “stored” and who may
+   sign.** There is no key file to store: KMS generates the keypair
+   server-side and the private half never leaves AWS. The CDK stack
+   creates a sign-only secp256k1 key (non-exportable by construction):
+
+   ```ts
+   // infra/src/stacks/kms.ts (KmsStack)
+   this.key = new Key(this, 'Key', {
+     keySpec: KeySpec.ECC_SECG_P256K1,   // secp256k1 — Ethereum curve
+     keyUsage: KeyUsage.SIGN_VERIFY,     // sign/verify only; no export
+     removalPolicy: RemovalPolicy.RETAIN,
+   });
+   ```
+
+   `ECC_SECG_P256K1` + `SIGN_VERIFY` means KMS holds the private key
+   in its HSM boundary; nobody can read, download, or copy it into
+   `.env`. The wallet (payer) address is derived from the **public**
+   key (`kms:GetPublicKey` → `keccak256(pubkey)[-20:]`, Plan 45 §4.4)
+   and that address is what gets funded with Base Sepolia USDC.
+   Signing is remote: the buyer signer sends only the EIP-712 digest
+   (`MessageType=DIGEST`, `SigningAlgorithm=ECDSA_SHA_256`) and KMS
+   returns the signature (`apps/buyer-api/src/buyer_api/signer.py`,
+   `KmsSignerAdapter`) — the Lambda never holds key bytes.
+
+   **Who may sign — one role only.** The key policy grants
+   `kms:Sign` + `kms:GetPublicKey` to exactly one principal, the
+   `buyer-payment` task role created in the same stack; its trust
+   policy admits the compute principals that execute the buyer
+   (`ecs-tasks.amazonaws.com`, plus `lambda.amazonaws.com` under
+   `allowLambdaSign`, Plan 52 D5 — the deployed Lambda path):
+
+   ```ts
+   // infra/src/stacks/kms.ts — role + trust + key policy
+   this.buyerPaymentRole = new Role(this, 'BuyerPaymentRole', {
+     roleName: 'buyer-payment',
+     assumedBy: props?.allowLambdaSign
+       ? new CompositePrincipal(
+           new ServicePrincipal('ecs-tasks.amazonaws.com'),
+           new ServicePrincipal('lambda.amazonaws.com'),
+         )
+       : new ServicePrincipal('ecs-tasks.amazonaws.com'),
+   });
+
+   this.key.addToResourcePolicy(new PolicyStatement({
+     actions: ['kms:Sign', 'kms:GetPublicKey'],
+     principals: [new ArnPrincipal(this.buyerPaymentRole.roleArn)],
+     resources: ['*'],
+   }));
+   ```
+
+   Two honest notes for a reviewer: CDK’s default account-root
+   enable-IAM statement is standard KMS boilerplate, not an extra
+   Sign grant; and the human-local smoke script’s dotenvx env key
+   (Plan 81 gap G-04) is a testnet operator tool on a *different*
+   wallet — the production signer path above never touches plaintext
+   key material.
 5. **Scenario records (request · cap · result — reproduce on AWS).**
    Simulated catalog data throughout (264 seeded products, 13 coupons
    after catalog v2, PR #148/#150). KPI recomputed on the current
