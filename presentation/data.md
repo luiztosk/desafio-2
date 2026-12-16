@@ -35,6 +35,11 @@ supersedes the 2026-12-13 figures):
 - Data: **simulated catalog** (240 seeded products / 13 coupons in
   `sim_data` after catalog v2; the oracle pricing snapshot itself holds
   104 products / 10 coupons), labeled on-slide.
+- Slide-2 KPI card value: Nano-M oracle Z-column mean R$2,097.50 over 20
+  cases (deterministic oracle via `benchmarks/pico_cases.py`
+  PICO_ORACLE_TABLE_M / `build_oracle_table`; agent run pending — not an
+  agent result). Distinct from the 7-case trilha means above (188.27/185.67)
+  used on slide 4.
 
 ## On-chain proof
 

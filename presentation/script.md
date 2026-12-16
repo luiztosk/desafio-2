@@ -12,7 +12,7 @@ Notas completas vivem em cada slide (`data-notes`, tecla `S`).
 
 - Como é hoje: cupons procurados na web, encontrados só na sorte; frete só aparece no fim da compra.
 - KPI (trilha Compras): **custo médio final por pedido** = produto + desconto + frete.
-- Sem procurar cupom, paga a etiqueta. Nos 7 casos simulados: **R$ 188,27/pedido**.
+- Sem ferramentas (Z, Nano-M): **R$ 2.097,50/pedido** em média (oráculo determinístico, 20 casos).
 - Declarar: dados simulados (catálogo fictício, oráculo determinístico).
 
 ## 1:20–3:20 · Solução (2 min)
