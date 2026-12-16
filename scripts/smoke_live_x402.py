@@ -461,6 +461,26 @@ def _recorder_count(recorder: Any) -> int:
     return len(records) if isinstance(records, list) else 0
 
 
+def _settle_tx_hash(header: str) -> str:
+    """Tx hash from the seller's PAYMENT-RESPONSE header (display only).
+
+    The header is the x402 lib's base64 ``SettleResponse``; its
+    ``transaction`` field is the on-chain settle hash. Any decode
+    failure (e.g. fake evidence headers in tests) prints
+    ``unavailable`` and never fails an otherwise-settled run.
+    """
+    try:
+        from x402.http import decode_payment_response_header
+
+        decoded = decode_payment_response_header(header)
+        tx = getattr(decoded, "transaction", None)
+        if isinstance(tx, str) and tx.strip():
+            return tx.strip()
+    except Exception:  # noqa: BLE001  (display only; settle evidence already proven)
+        pass
+    return "unavailable (header not decodable)"
+
+
 def run_smoke(
     config: SmokeConfig,
     transport: Any = None,
@@ -581,6 +601,8 @@ def run_smoke(
             "non-empty PAYMENT-RESPONSE header"
         )
         return 1
+    print(f"buyer_wallet_address: {signer.address}")
+    print(f"transaction: {_settle_tx_hash(header)}")
     print("OK: settled with PAYMENT-RESPONSE evidence")
     return 0
 

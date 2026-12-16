@@ -400,6 +400,26 @@ credentials this slice does not hold — **gap for human**, listed under
    tx `0x6047c51d9ab906e685ff875785204dcf6b272360991711d7b81ffb41383ea497`,
    status ok, 10000 raw = 0.01 USDC, 2026-12-16T16:40:13Z, block
    72586722 (Blockscout API render; the tx page itself is a JS app).
+   **Human-run terminal captures (2026-12-16):** free offers —
+   [`curl-seller_api-offers.png`](docs/assets/entrega/curl-seller_api-offers.png);
+
+   ![GET /offers — free price/coverage discovery](docs/assets/entrega/curl-seller_api-offers.png)
+
+   signed purchase with delivered payload —
+   [`curl-aggregator-purchase-x402.png`](docs/assets/entrega/curl-aggregator-purchase-x402.png)
+   (shows preflight, offers pin, pretty `resource:` JSON with 13
+   coupons, buyer wallet, `transaction:
+   0x0c5c8c6c3a1d98c64071c521ca37f70f766db7a9d0801bc0bc1fbc9591cf9d3`,
+   and the settled-evidence line; key presence shown as a boolean
+   only);
+
+   ![Signed aggregator purchase — delivered coupons payload](docs/assets/entrega/curl-aggregator-purchase-x402.png)
+
+   Basescan token-holder view of that settle —
+   [`basescan-aggregator-purchase-proof.png`](docs/assets/entrega/basescan-aggregator-purchase-proof.png)
+   (TransferWithAuthorization, 0.01 USDC buyer→seller).
+
+   ![Basescan — USDC token transfer buyer to seller](docs/assets/entrega/basescan-aggregator-purchase-proof.png)
    Earlier failed x402.org attempts cost 0.00 (never broadcast).
 3. **Access test.** Without a token: `POST /chat` → **401** (deployed
    gateway shape `{"message":"Unauthorized"}`; app-layer shape
@@ -415,6 +435,38 @@ credentials this slice does not hold — **gap for human**, listed under
    (`selfSignUpEnabled: false`, `infra/src/stacks/cognito.ts`); users
    arrive only via Admins-only `POST /admin/invites`. Seller routes
    stay token-free for x402 clients (no authorizer on the seller API).
+   **Live captures (2026-12-16):** no-token `POST /chat/tasks` — client
+   ([`curl-chat-tasks-401-IAMEYoQ.png`](docs/assets/entrega/curl-chat-tasks-401-IAMEYoQ.png):
+   `HTTP/2 401`, `www-authenticate: Bearer`) and API Gateway log
+   ([`chat-tasks-buyer-api-401-gateway.png`](docs/assets/entrega/chat-tasks-buyer-api-401-gateway.png):
+   `"POST POST /chat/tasks" 401 26`; separate requests minutes apart —
+   request-id correlation not claimed for the 401 pair). With an
+   invited token on the same endpoint: client DevTools
+   ([`chat-tasks-MEa9A-authorized-client.png`](docs/assets/entrega/chat-tasks-MEa9A-authorized-client.png):
+   `POST /chat/tasks` → `202 Accepted`, `Apigw-RequestId
+   IfQryjDXoAMEa9A=`, completed answer with commit), payload
+   `session_id` ([`chat-tasks-MEa9A-session-id.png`](docs/assets/entrega/chat-tasks-MEa9A-session-id.png)):
+   `message "melhor preco galaxy a17"`, `session_id
+   f1607ff3-b0f7-4998-a1be-a31ae83ae065`), API Gateway log
+   ([`chat-tasks-MEa9A-gateway.png`](docs/assets/entrega/chat-tasks-MEa9A-gateway.png):
+   `"POST POST /chat/tasks" 202`, same request-id `IfQryjDXoAMEa9A=`),
+   task ledger ([`chat-tasks-MEa9A-task-ledger.png`](docs/assets/entrega/chat-tasks-MEa9A-task-ledger.png):
+   `task-ledger` item `SESSION#…` with the same `session_id`,
+   `history`, `owner_sub`). Email and client IP redacted in-frame;
+   short-lived Cognito JWT prefixes remain visible in DevTools
+   (re-login after capture recommended).
+
+   ![No-token POST /chat/tasks — client 401](docs/assets/entrega/curl-chat-tasks-401-IAMEYoQ.png)
+
+   ![API Gateway log — no-token POST /chat/tasks 401](docs/assets/entrega/chat-tasks-buyer-api-401-gateway.png)
+
+   ![Authorized client — POST /chat/tasks 202 with completed answer](docs/assets/entrega/chat-tasks-MEa9A-authorized-client.png)
+
+   ![Authorized client — request payload session_id](docs/assets/entrega/chat-tasks-MEa9A-session-id.png)
+
+   ![API Gateway log — POST /chat/tasks 202, same request-id](docs/assets/entrega/chat-tasks-MEa9A-gateway.png)
+
+   ![Task ledger — same session_id persisted](docs/assets/entrega/chat-tasks-MEa9A-task-ledger.png)
 4. **Wallet and budget.** Custody: AWS KMS `ECC_SECG_P256K1` with
    `SIGN_VERIFY` (`infra/src/stacks/kms.ts`); `kms:Sign` +
    `kms:GetPublicKey` are granted to the buyer-payment role only, and
@@ -430,6 +482,20 @@ credentials this slice does not hold — **gap for human**, listed under
    0.02 USDC shipping call is blocked *before signing, even if the
    chat authorizes it* (frozen ACC-016; reserve-before-sign in
    `apps/buyer-api/src/buyer_api/hooks.py`); spend never exceeds the cap.
+   **Live captures (2026-12-16):** frontend traces panel
+   ([`client-blocked-tool-over-budget.png`](docs/assets/entrega/client-blocked-tool-over-budget.png):
+   turn spend `0.05 USDC`; allowed calls `store_applicable_coupons
+   0.03` + `shipping_quotes 0.02` returned `status: success`,
+   over-budget attempts returned `blocked budget` with
+   `required`/`remaining` — recorded before any signing) and
+   settings store
+   ([`client-user-settings-table.png`](docs/assets/entrega/client-user-settings-table.png):
+   `user-settings` items with per-user `per_turn_spending_usdc`
+   0.01 / 0.05 — the cap is data, configured outside chat).
+
+   ![Traces panel — allowed and budget-blocked tool calls](docs/assets/entrega/client-blocked-tool-over-budget.png)
+
+   ![User settings table — per-turn spending caps](docs/assets/entrega/client-user-settings-table.png)
 5. **Scenario records (request · cap · result — reproduce on AWS).**
    Simulated catalog data throughout (264 seeded products, 13 coupons
    after catalog v2, PR #148/#150). KPI recomputed on the current
