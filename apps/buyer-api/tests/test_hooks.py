@@ -74,7 +74,7 @@ def test_acc020_zero_cap_blocks_every_paid_tool_but_not_free():
         assert result["tool"] == tool
         assert result["required"] == float(TOOL_PRICES_USDC[tool])
         assert result["remaining"] == 0.0
-    free = stack.core.reserve_for("commit_order", TASK_ID, "tu-free")
+    free = stack.core.reserve_for("commit_offer", TASK_ID, "tu-free")
     assert free["price"] is None
     assert stack.ledger.remaining(TASK_ID) == 0.0
 
@@ -84,7 +84,7 @@ def test_acc020_zero_cap_blocks_every_paid_tool_but_not_free():
 # ---------------------------------------------------------------------------
 def test_acc023_free_tools_no_ledger_call(counting):
     core = BudgetGuardCore(counting)
-    for tool in ("get_checkout_context", "commit_order", "clear_product_lock"):
+    for tool in ("get_checkout_context", "commit_offer", "clear_product_lock"):
         result = core.reserve_for(tool, TASK_ID, f"tu-{tool}")
         assert result["price"] is None
         core.settle_for(tool, TASK_ID, f"tu-{tool}", success=True, was_cancelled=False)

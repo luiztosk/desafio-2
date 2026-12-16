@@ -27,7 +27,7 @@ from buyer_api.stores import (
     _session_copy,
     _sync_title_from_draft,
 )
-from buyer_api.tools import PaidTools, clear_product_lock, commit_order
+from buyer_api.tools import PaidTools, clear_product_lock, commit_offer
 from buyer_api.turn_runner import _commits_from_agent_state
 from shared_python.prompts import SYSTEM_PROMPT
 from shared_python.schemas import OrderCommit
@@ -259,7 +259,7 @@ def test_bare_context_skips_lock_and_mapping_state_locks():
 
 def test_commit_and_clear_clear_all_draft_keys():
     state = _State(SENTINEL)
-    commit_order(
+    commit_offer(
         _ctx(state),
         OrderCommit(store="libre_store", product_id="fone-xyz", coupon_code=None),
     )

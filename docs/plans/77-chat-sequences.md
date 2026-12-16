@@ -2128,4 +2128,38 @@ searches). Scope: `packages/sim-data/**`, `tests/**`, seller test
 expectations only, this note; seller/buyer/shared/oracle production
 code and `features/**` untouched.
 
+## 23. Outcome — offer framing reframe + human-freeze tool rename (2026-12-16, branch `slice/offer-framing`)
+
+Human reframe (approved gate): this is not a shopping agent — the
+agent finds and presents the best offer; closing the offer records
+that decision and is NOT a purchase (no payment to the store);
+buying is a later stage, not this agent's job. Model-facing copy in
+`SYSTEM_PROMPT`, tool docstrings/returns, the shipping pickup
+guidance, `COMMIT_REMINDER`, and progress copy now uses
+best-offer / offer-seeking language; after closing, the agent
+presents the best offer declaratively and never asks a confirmation
+question. Semantics unchanged: triggers, ranking rules (winner =
+minimum total), coupon confirmation, budget-reserve rules,
+commit-once-before-final-text, and no-commit on price-only /
+greeting / clarification / exhausted turns all stay.
+
+Human-freeze amendment (2026-12-16, mechanical only): the closing
+tool is renamed everywhere in code, tests, benchmarks, and the
+frozen features (`features/001-checkout_flow.feature`,
+`004-spend_cap.feature`,
+`006-oracle_commit_and_evaluation.feature` — name lines plus a
+header comment per file, semantics byte-identical). The earlier
+pending rename decision is therefore closed by this freeze.
+`get_checkout_context` keeps its name (docstring reframed to user
+context only: CEP / shipping method / customer profile). State
+trio keys (`product_id` / `locked_store` / `coupon_code`) and the
+bare word "commit" (bench terminology) are unchanged. Historical
+plan narrative mentioning the old tool name stays as history.
+
+Mutation waiver (2026-12-16, human ruling): the hardender/mutation
+stage is explicitly skipped for this slice only, to deliver and
+witness live behavior; test/lint/complexity/deps/duplication legs
+ran green. Mutation debt is recorded as a follow-up harden slice —
+do not treat this waiver as a standing threshold change.
+
 

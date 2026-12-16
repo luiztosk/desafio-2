@@ -841,7 +841,7 @@ def test_real_sequences_derive_prices_and_coupons():
             ("aggregator_coupons",),
             None,
         ),
-        ("buy-intent-fone-xyz", 0, ("commit_order",), ("commit_order",), True),
+        ("buy-intent-fone-xyz", 0, ("commit_offer",), ("commit_offer",), True),
         (
             "best-price-across-stores-fone-xyz",
             0,
@@ -853,7 +853,7 @@ def test_real_sequences_derive_prices_and_coupons():
         (
             "first-purchase-primeira30",
             0,
-            ("store_applicable_coupons", "commit_order"),
+            ("store_applicable_coupons", "commit_offer"),
             None,
             None,
         ),
@@ -1542,7 +1542,7 @@ def _seq11_assert_step_shape(step):
     assert step.expected_trajectory == (
         "store_applicable_coupons",
         "shipping_quotes",
-        "commit_order",
+        "commit_offer",
     )
     assert "aggregator_coupons" not in step.expected_trajectory
 

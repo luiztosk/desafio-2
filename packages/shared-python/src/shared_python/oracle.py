@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 from .schemas import InvocationState, OrderCommit
 
-# Simulated catalog (BRL). Keys match product_id used by commit_order.
+# Simulated catalog (BRL). Keys match product_id used by commit_offer.
 CATALOG: dict[str, dict] = {
     "fone-xyz": {
         "prices_by_store": {"china_store": 175.14, "libre_store": 182.01, "mara_stores": 216.53},

@@ -145,7 +145,7 @@ def _warm_sellers(tools: Any) -> None:
 
 
 def _commits_from_agent_state(agent_state: MutableMapping) -> list[OrderCommit]:
-    """Read back the commit ``commit_order`` wrote, mirroring the driver.
+    """Read back the commit ``commit_offer`` wrote, mirroring the driver.
 
     One ``OrderCommit`` when both ``locked_store`` and ``product_id``
     are set (``coupon_code`` may be ``None`` — it is optional on the
@@ -243,7 +243,7 @@ class StrandsTurnRunner:
     report what it never saw complete.
 
     ``build_agent`` contract: it already owns the free trio
-    (``get_checkout_context``/``commit_order``/``clear_product_lock``)
+    (``get_checkout_context``/``commit_offer``/``clear_product_lock``)
     and appends ``paid_tools``; ``tools_factory`` therefore supplies
     PAID tools only, and no factory means ``paid_tools=[]``. The
     ``profile`` constructor argument is ``build_agent``'s tool-profile

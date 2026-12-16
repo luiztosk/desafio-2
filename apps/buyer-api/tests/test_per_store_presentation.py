@@ -8,7 +8,7 @@ never fabricate a price) on 404, timeout, and missing transport. The
 SYSTEM_PROMPT pins guard the Plan 60 presentation contract: tool-result
 prices MAY be reported, ties present all offers, blocked tools are listed
 with the ranking marked partial, and the commit firewall (no
-prices/shipping in commit_order) is unchanged.
+prices/shipping in commit_offer) is unchanged.
 """
 
 from types import SimpleNamespace
@@ -204,7 +204,7 @@ def test_prompt_commit_firewall_forbids_prices():
     text = _prompt_text()
     assert "Never include shipping or prices." in text
     assert (
-        "The order system recomputes the final price from the commit; "
+        "The final price is recomputed from the commit recording the best offer; "
         "agent-reported prices are never trusted." in text
     )
 
@@ -246,7 +246,7 @@ def test_prompt_totals_table_winner_rule_and_trap_before_portuguese():
     assert SYSTEM_PROMPT.count(pt) == 1
     assert SYSTEM_PROMPT.index(header) < SYSTEM_PROMPT.index(pt)
     assert SYSTEM_PROMPT.index(winner) < SYSTEM_PROMPT.index(pt)
-    worked = "Worked buy-intent example"
+    worked = "Worked best-offer example"
     assert SYSTEM_PROMPT.index(header) < SYSTEM_PROMPT.index(worked)
     assert SYSTEM_PROMPT.index(winner) < SYSTEM_PROMPT.index(worked)
     assert SYSTEM_PROMPT.index("728,87") < SYSTEM_PROMPT.index(worked)

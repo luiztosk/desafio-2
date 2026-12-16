@@ -6,7 +6,7 @@ Single-sourced from packages/shared-python:
   - InMemoryLedger
 
 The evaluator is the operational test-oracle: it computes the final price
-from the agent's commit_order + invocation_state and compares against the
+from the agent's commit_offer + invocation_state and compares against the
 expected price produced by the same oracle.
 """
 
@@ -32,7 +32,7 @@ except ImportError:  # pragma: no cover - allows import without strands-evals
 
 
 def _select_last_commit(trajectory) -> dict | None:
-    commits = [s for s in (trajectory or []) if s.get("name") == "commit_order"]
+    commits = [s for s in (trajectory or []) if s.get("name") == "commit_offer"]
     return commits[-1] if commits else None
 
 
@@ -47,14 +47,14 @@ class FinalPriceEvaluator(Evaluator):  # type: ignore[misc]
     TOLERANCE = 0.01  # 1 cent
 
     def evaluate(self, case: EvaluationData) -> list[EvaluationOutput]:
-        # Last commit_order call wins.
+        # Last commit_offer call wins.
         step = _select_last_commit(case.actual_trajectory)
         if step is None:
             return [
                 EvaluationOutput(
                     score=0.0,
                     test_pass=False,
-                    reason="Agent never called commit_order.",
+                    reason="Agent never called commit_offer.",
                 )
             ]
 

@@ -47,7 +47,7 @@ const ECHO: SettingsPayload = {
 // Seven-tool catalog (Plan 80 §B.7.1) consistent with fixture echoes.
 const TOOL_CATALOG: ToolInfo[] = [
   { id: "get_checkout_context", kind: "free", price_usdc: null, enabled: true },
-  { id: "commit_order", kind: "free", price_usdc: null, enabled: true },
+  { id: "commit_offer", kind: "free", price_usdc: null, enabled: true },
   { id: "clear_product_lock", kind: "free", price_usdc: null, enabled: true },
   { id: "product_catalog", kind: "free", price_usdc: null, enabled: true },
   { id: "aggregator_coupons", kind: "paid", price_usdc: 0.01, enabled: true },
@@ -552,7 +552,7 @@ describe("SettingsPanel tool toggles (Plan 80 §B.7.7)", () => {
     expect(document.body.textContent).toContain("US$ 0,01 por uso");
     expect(document.body.textContent).toContain("US$ 0,03 por uso");
     expect(document.body.textContent).toContain("US$ 0,02 por uso");
-    const freeRow = toolSwitch("commit_order").closest("div");
+    const freeRow = toolSwitch("commit_offer").closest("div");
     expect(freeRow?.textContent).not.toContain("US$");
     const paidRow = toolSwitch("shipping_quotes").closest("div");
     expect(paidRow?.textContent).toContain("shipping_quotes");
@@ -562,17 +562,17 @@ describe("SettingsPanel tool toggles (Plan 80 §B.7.7)", () => {
   it("toggle off saves only disabled_tools and unchecks after success echo", async () => {
     saveSettingsMock.mockResolvedValue({
       ...ECHO,
-      disabled_tools: ["commit_order"],
+      disabled_tools: ["commit_offer"],
     });
     renderSettings();
     await awaitLoaded();
-    fireEvent.click(toolSwitch("commit_order"));
+    fireEvent.click(toolSwitch("commit_offer"));
     await waitFor(() => {
-      expect(toolSwitch("commit_order").checked).toBe(false);
+      expect(toolSwitch("commit_offer").checked).toBe(false);
     });
     expect(saveSettingsMock).toHaveBeenCalledTimes(1);
     expect(saveSettingsMock).toHaveBeenCalledWith("test-token", {
-      disabled_tools: ["commit_order"],
+      disabled_tools: ["commit_offer"],
     });
     expect(screen.queryByText("Configurações salvas")).toBeNull();
   });
@@ -603,7 +603,7 @@ describe("SettingsPanel tool toggles (Plan 80 §B.7.7)", () => {
     renderSettings();
     await awaitLoaded();
     expect(toolSwitch("shipping_quotes").checked).toBe(false);
-    expect(toolSwitch("commit_order").checked).toBe(true);
+    expect(toolSwitch("commit_offer").checked).toBe(true);
   });
 
   it("absent echo disabled_tools keeps the optimistic list", async () => {
@@ -611,12 +611,12 @@ describe("SettingsPanel tool toggles (Plan 80 §B.7.7)", () => {
     saveSettingsMock.mockResolvedValue(echoWithoutTools as SettingsPayload);
     renderSettings();
     await awaitLoaded();
-    fireEvent.click(toolSwitch("commit_order"));
+    fireEvent.click(toolSwitch("commit_offer"));
     await waitFor(() => {
-      expect(toolSwitch("commit_order").checked).toBe(false);
+      expect(toolSwitch("commit_offer").checked).toBe(false);
     });
     expect(saveSettingsMock).toHaveBeenCalledWith("test-token", {
-      disabled_tools: ["commit_order"],
+      disabled_tools: ["commit_offer"],
     });
   });
 });

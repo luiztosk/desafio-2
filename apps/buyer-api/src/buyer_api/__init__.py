@@ -21,7 +21,7 @@ __all__ = [
     "PaidTools",
     "build_agent",
     "clear_product_lock",
-    "commit_order",
+    "commit_offer",
     "get_checkout_context",
     "invocation_state_for",
 ]
@@ -34,7 +34,7 @@ _LAZY_MODULES = {
     "build_agent": "agent",
     "invocation_state_for": "agent",
     "clear_product_lock": "tools",
-    "commit_order": "tools",
+    "commit_offer": "tools",
     "get_checkout_context": "tools",
 }
 

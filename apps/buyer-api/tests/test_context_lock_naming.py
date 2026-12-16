@@ -30,7 +30,7 @@ from buyer_api.stores import (
     SessionRecord,
     _session_copy,
 )
-from buyer_api.tools import PaidTools, clear_product_lock, commit_order
+from buyer_api.tools import PaidTools, clear_product_lock, commit_offer
 from buyer_api.turn_runner import TurnOutcome, _commits_from_agent_state
 from buyer_api.worker import ChatTaskWorker
 from shared_python.in_memory_ledger import InMemoryLedger
@@ -448,7 +448,7 @@ def test_search_timeout_never_clears_existing_draft():
 # ---------------------------------------------------------------------------
 def test_commit_overwrites_trio_and_clears_all_draft_keys():
     state = _seeded_state()
-    commit_order(
+    commit_offer(
         _ctx(state),
         OrderCommit(
             store="libre_store", product_id="fone-xyz", coupon_code="PRIMEIRA30"
@@ -794,7 +794,7 @@ def test_commit_clearing_draft_does_not_erase_promoted_title():
 
     current = store.get(record.session_id)
     fake = FakeAgentState(dict(current.agent_state))
-    commit_order(
+    commit_offer(
         _ctx(fake),
         OrderCommit(store="libre_store", product_id="fone-xyz", coupon_code=None),
     )

@@ -15,8 +15,8 @@ Split in two layers:
   ``COMMIT_REMINDER`` as a text block to that tool result — ``result``
   is a sanctioned writable ``AfterToolCallEvent`` field in strands
   1.69, so the reminder is visible at the next model step, exactly
-  where a buy-intent turn must self-insert ``commit_order`` before
-  any final text. Once per invocation; no other tool triggers it.
+  where an offer-seeking turn must self-insert ``commit_offer`` before
+  any final text (presenting the best offer, never asking for confirmation). Once per invocation; no other tool triggers it.
 
 The cap is NEVER read from invocation_state or chat args. It is loaded
 from the ledger by ``task_id`` (executed by ``ledger.reserve`` here).
@@ -42,7 +42,7 @@ TOOL_PRICES_USDC: dict[str, Decimal] = {
 # the table above — no other price literal exists anywhere.
 FREE_TOOL_IDS: tuple[str, ...] = (
     "get_checkout_context",
-    "commit_order",
+    "commit_offer",
     "clear_product_lock",
     "product_catalog",
 )
@@ -66,14 +66,15 @@ RESERVE_GUARDED_TOOLS = frozenset({"store_applicable_coupons"})
 RESERVE_GUIDANCE = (
     "do_not_retry_store_applicable_coupons; compose the best offer from "
     "aggregator_coupons and shipping_quotes results already obtained and "
-    "call commit_order once with the winning store, product_id and coupon_code"
+    "call commit_offer once with the winning store, product_id and coupon_code"
 )
 
 QUOTA_CANCEL_REASON = "Monthly usage limit reached. Update limits in User Details."
 
 COMMIT_REMINDER = (
-    "Antes da resposta final: se houve intenção de compra, chame "
-    "commit_order com a oferta vencedora."
+    "Antes da resposta final: se você compôs a melhor oferta, chame "
+    "commit_offer com a oferta vencedora e apresente a melhor oferta "
+    "em seguida, sem pedir confirmação."
 )
 
 

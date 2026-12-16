@@ -42,14 +42,14 @@ PROGRESS_COPY: dict[str, dict[str, str]] = {
         "blocked": "Não foi possível consultar as opções de entrega.",
     },
     "get_checkout_context": {
-        "start": "Consultando seu contexto de compra...",
-        "done": "Contexto de compra consultado.",
-        "blocked": "Não foi possível consultar seu contexto de compra.",
+        "start": "Consultando seu CEP e perfil...",
+        "done": "CEP e perfil consultados.",
+        "blocked": "Não foi possível consultar seu CEP e perfil.",
     },
-    "commit_order": {
-        "start": "Confirmando sua escolha...",
-        "done": "Escolha confirmada.",
-        "blocked": "Não foi possível confirmar sua escolha.",
+    "commit_offer": {
+        "start": "Confirmando a melhor oferta...",
+        "done": "Melhor oferta confirmada.",
+        "blocked": "Não foi possível confirmar a melhor oferta.",
     },
     "clear_product_lock": {
         "start": "Limpando a seleção atual...",

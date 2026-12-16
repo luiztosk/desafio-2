@@ -887,7 +887,7 @@ def test_mirror_settings_from_record_full_snapshot_and_isolation():
             "shipping_method": "express",
             "customer_profile": profile,
             "per_turn_spending_usdc": 0.33,
-            "disabled_tools": ["commit_order", 7, None, "shipping_quotes"],
+            "disabled_tools": ["commit_offer", 7, None, "shipping_quotes"],
         }
     }
     settings = _settings_from_record(record, 0.08)
@@ -895,7 +895,7 @@ def test_mirror_settings_from_record_full_snapshot_and_isolation():
     assert settings.shipping_method == "express"
     assert settings.customer_profile == {"tier": ["gold"], "nested": {"n": [1]}}
     assert settings.per_turn_spending_usdc == 0.33
-    assert settings.disabled_tools == ["commit_order", "shipping_quotes"]
+    assert settings.disabled_tools == ["commit_offer", "shipping_quotes"]
     profile["tier"].append("mutated")
     profile["nested"]["n"].append(99)
     assert settings.customer_profile == {"tier": ["gold"], "nested": {"n": [1]}}

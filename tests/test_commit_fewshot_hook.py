@@ -3,7 +3,7 @@
 Prompt pins (few-shot present, PT law last), strands-free core pins for
 the once-per-invocation reminder, and real-agent probes through
 ``build_agent`` with a capturing scripted model: a buy-intent script
-(catalog -> applicable -> shipping -> commit_order with the winner the
+(catalog -> applicable -> shipping -> commit_offer with the winner the
 in-process stack returns) asserting the state trio and that the
 reminder text is visible in the messages of the step that commits.
 Scripted models prove plumbing/visibility only — live seq3/seq9 is the
@@ -18,6 +18,13 @@ from test_buyer_hardening import TASK_ID, CountingLedger, make_stack
 
 from buyer_api.agent import build_agent, invocation_state_for
 from buyer_api.hooks import COMMIT_REMINDER, BudgetGuardCore, create_budget_guard
+from buyer_api.progress import PROGRESS_COPY
+from buyer_api.tools import (
+    PaidTools,
+    clear_product_lock,
+    commit_offer,
+    get_checkout_context,
+)
 from shared_python.prompts import SYSTEM_PROMPT
 
 PT_LINE = "- Always answer the user in Portuguese, never in English."
@@ -33,13 +40,13 @@ def _normalized() -> str:
 def test_fewshot_block_present_before_pt_and_pt_last():
     normalized = _normalized()
     for needle in [
-        "Worked buy-intent example (shape only — never copy its values; use your own tool results):",
-        'User: "quero comprar o fone-xyz na libre_store usando o cupom PRIMEIRA30"',
+        "Worked best-offer example (shape only — never copy its values; use your own tool results):",
+        'User: "procuro a melhor oferta do fone-xyz na libre_store usando o cupom PRIMEIRA30"',
         'Assistant: product_catalog(product_id="fone-xyz", store="libre_store")',
         "libre_store price from the tool result.",
         'Assistant: store_applicable_coupons(store="libre_store", cart=[{"product_id": "fone-xyz", "qty": 1}]) -> best coupon PRIMEIRA30.',
         'Assistant: shipping_quotes(store="libre_store", postal_code="<CEP>", cart=[{"product_id": "fone-xyz", "qty": 1}]) -> shipping cost.',
-        'Assistant: commit_order(commit={"store": "libre_store", "product_id": "fone-xyz", "coupon_code": "PRIMEIRA30"}) BEFORE any text.',
+        'Assistant: commit_offer(commit={"store": "libre_store", "product_id": "fone-xyz", "coupon_code": "PRIMEIRA30"}) BEFORE any text.',
         "Assistant: final summary sentence in Portuguese.",
     ]:
         assert needle in normalized, needle
@@ -50,12 +57,87 @@ def test_fewshot_block_present_before_pt_and_pt_last():
 
 def test_fewshot_block_is_penultimate_and_at_most_twelve_lines():
     lines = SYSTEM_PROMPT.splitlines()
-    start = next(i for i, line in enumerate(lines) if "Worked buy-intent example" in line)
+    start = next(i for i, line in enumerate(lines) if "Worked best-offer example" in line)
     pt_index = lines.index(PT_LINE)
     block = [line for line in lines[start:pt_index] if line.strip()]
     assert 0 < len(block) <= 12
-    assert "Final step on buy intent" in "\n".join(lines[:start])
+    assert "Final step on offer-seeking turns" in "\n".join(lines[:start])
     assert "never call aggregator_coupons on that path" in _normalized()
+
+
+def _model_facing_surfaces() -> dict[str, str]:
+    """Explicit model-facing strings for the offer-framing grep-zero pin."""
+
+    class _State:
+        def __init__(self):
+            self.data = {}
+
+        def set(self, key, value):
+            self.data[key] = value
+
+    ctx = SimpleNamespace(agent=SimpleNamespace(state=_State()))
+    return_string = commit_offer(
+        ctx,
+        {"store": "libre_store", "product_id": "fone-xyz", "coupon_code": "PRIMEIRA30"},
+    )
+    stack = make_stack()
+    pickup_ctx = SimpleNamespace(
+        invocation_state={"task_id": TASK_ID, "shipping_method": "pickup"},
+        tool_use={"toolUseId": "tu-grepzero"},
+    )
+    pickup = stack.tools.model_tools()["shipping_quotes"](
+        tool_context=pickup_ctx,
+        store="libre_store",
+        postal_code="01310-000",
+        cart=[{"product_id": "fone-xyz", "qty": 1}],
+    )
+    wrappers = stack.tools.model_tools()
+    surfaces = {
+        "SYSTEM_PROMPT": SYSTEM_PROMPT,
+        "get_checkout_context.__doc__": get_checkout_context.__doc__ or "",
+        "commit_offer.__doc__": commit_offer.__doc__ or "",
+        "clear_product_lock.__doc__": clear_product_lock.__doc__ or "",
+        "commit_offer return": return_string,
+        "pickup guidance": str(pickup.get("guidance", "")),
+        "COMMIT_REMINDER": COMMIT_REMINDER,
+    }
+    for name, wrapper in wrappers.items():
+        surfaces[f"{name} wrapper.__doc__"] = getattr(wrapper, "__doc__", "") or ""
+    for tool_name, phases in PROGRESS_COPY.items():
+        for phase, copy in phases.items():
+            surfaces[f"PROGRESS_COPY[{tool_name}][{phase}]"] = copy
+    assert isinstance(stack.tools, PaidTools)
+    return surfaces
+
+
+def test_model_facing_strings_have_no_purchase_framing():
+    forbidden = [
+        "shopping assistant",
+        "buy intent",
+        "buy-intent",
+        "wants to buy",
+        "Committed order",
+        "contexto de compra",
+        "quero comprar",
+        "commit_" + "order",
+        "intenção de compra",
+    ]
+    for surface_name, text in _model_facing_surfaces().items():
+        lowered = text.lower()
+        for phrase in forbidden:
+            assert phrase.lower() not in lowered, (surface_name, phrase)
+
+
+def test_fewshot_commit_before_summary_and_no_confirmation_question():
+    commit_index = SYSTEM_PROMPT.index("Assistant: commit_offer(")
+    summary_index = SYSTEM_PROMPT.index(
+        "Assistant: final summary sentence in Portuguese."
+    )
+    assert commit_index < summary_index
+    assert "commit_offer" in SYSTEM_PROMPT
+    assert "quer comprar" not in SYSTEM_PROMPT
+    assert "deseja prosseguir" not in SYSTEM_PROMPT
+    assert "NEVER" in SYSTEM_PROMPT and "confirmation question" in SYSTEM_PROMPT
 
 
 # --- core pins --------------------------------------------------------------
@@ -76,7 +158,7 @@ def test_commit_reminder_due_once_for_successful_shipping():
 
 def test_commit_reminder_never_due_for_other_tools():
     core = _core()
-    for tool_name in ("aggregator_coupons", "store_applicable_coupons", "product_catalog", "commit_order"):
+    for tool_name in ("aggregator_coupons", "store_applicable_coupons", "product_catalog", "commit_offer"):
         assert core.commit_reminder_due(tool_name, None, 0.25) is False
     assert core.commit_reminder_due("shipping_quotes", None, 0.25) is True
 
@@ -233,7 +315,7 @@ def test_real_agent_buy_intent_commits_winner_and_sees_reminder():
                 {"store": "libre_store", "postal_code": "01310-000", "cart": cart},
             ),
             _tool_batch(
-                "commit_order",
+                "commit_offer",
                 "tu-c4",
                 {"commit": {"store": "libre_store", "product_id": "fone-xyz", "coupon_code": "ELETRO10"}},
             ),

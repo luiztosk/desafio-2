@@ -13,11 +13,11 @@ from strands.models.model import Model
 
 from buyer_api.agent import _model_tools_for_resolved, build_agent, invocation_state_for
 from buyer_api.paid import CartItem
-from buyer_api.tools import PaidTools, commit_order
+from buyer_api.tools import PaidTools, commit_offer
 from shared_python.prompts import SYSTEM_PROMPT
 from shared_python.schemas import OrderCommit
 
-FREE_NAMES = ["get_checkout_context", "commit_order", "clear_product_lock"]
+FREE_NAMES = ["get_checkout_context", "commit_offer", "clear_product_lock"]
 PAID_NAMES = ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"]
 CATALOG_NAMES = ["product_catalog"]
 ALL_NAMES = FREE_NAMES + CATALOG_NAMES + PAID_NAMES
@@ -206,19 +206,20 @@ def test_free_tool_specs_names_and_no_context_param():
         assert "tool_context" not in dumped
 
 
-def test_commit_order_spec_surface_trigger_example_and_schema_unchanged():
+def test_commit_offer_spec_surface_trigger_example_and_schema_unchanged():
     # Spec-surface probe only: proves the model-facing description and
     # schema reach the registry through the real build_agent. It does NOT
-    # prove a live model will choose to call commit_order; live seq3/seq9
+    # prove a live model will choose to call commit_offer; live seq3/seq9
     # post-deploy is the witness for that choice.
     _stack, agent = _build()
     specs = {spec["name"]: spec for spec in agent.tool_registry.get_all_tool_specs()}
-    spec = specs["commit_order"]
+    spec = specs["commit_offer"]
     description = " ".join(spec["description"].split())
     lowered = description.lower()
     for needle in [
-        "call this when the user wants to buy",
-        "about to present the winning offer",
+        "call this when you are about to present the winning (best) offer",
+        "closing the offer-finding task",
+        "closing the offer is not a purchase",
         "before your final text answer, not after it",
         "exactly once",
         "most recent tool results for this product/store",
@@ -230,7 +231,7 @@ def test_commit_order_spec_surface_trigger_example_and_schema_unchanged():
         "greetings",
         "clarification",
         "no composed offer",
-        "after it returns, write your final answer",
+        "after it returns, present the best offer declaratively",
     ]:
         assert needle in lowered, needle
     for example_value in ("libre_store", "fone-xyz", "PRIMEIRA30"):
@@ -317,17 +318,17 @@ def test_paid_model_tools_keys_and_specs():
 
 
 # ---------------------------------------------------------------------------
-# REG-04: mocked-model loop executes commit_order end-to-end
+# REG-04: mocked-model loop executes commit_offer end-to-end
 # Scripted probe: proves plumbing (dict input, state trio) only, not live
-# model choice to call commit_order.
+# model choice to call commit_offer.
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("coupon_code", ["PRIMEIRA30", None])
-def test_mocked_loop_commit_order_end_to_end(coupon_code):
+def test_mocked_loop_commit_offer_end_to_end(coupon_code):
     stack = make_stack()
     model = _ScriptedModel(
         [
             _tool_events(
-                "commit_order",
+                "commit_offer",
                 "tu-commit-1",
                 {
                     "commit": {
@@ -360,7 +361,7 @@ def test_mocked_loop_commit_order_end_to_end(coupon_code):
 def test_text_only_xml_fake_invokes_nothing_registry_pinned():
     stack = make_stack()
     xml = (
-        '<function_calls><invoke name="commit_order">'
+        '<function_calls><invoke name="commit_offer">'
         '<parameter name="commit">{"store": "libre_store", '
         '"product_id": "fone-xyz"}</parameter></invoke></function_calls>'
     )
@@ -515,15 +516,15 @@ class _FakeState:
         return self.data.get(key)
 
 
-def test_commit_order_dict_and_ordercommit_both_ways():
+def test_commit_offer_dict_and_ordercommit_both_ways():
     ctx = SimpleNamespace(agent=SimpleNamespace(state=_FakeState()))
-    message = commit_order(
+    message = commit_offer(
         ctx,
         OrderCommit(
             store="libre_store", product_id="fone-xyz", coupon_code="PRIMEIRA30"
         ),
     )
-    assert message == "Committed order: fone-xyz from libre_store with coupon PRIMEIRA30"
+    assert message == "Best offer registered: fone-xyz from libre_store with coupon PRIMEIRA30"
     assert ctx.agent.state.data == {
         "product_id": "fone-xyz",
         "locked_store": "libre_store",
@@ -533,10 +534,10 @@ def test_commit_order_dict_and_ordercommit_both_ways():
         "draft_product_name": None,
     }
     ctx2 = SimpleNamespace(agent=SimpleNamespace(state=_FakeState()))
-    message2 = commit_order(
+    message2 = commit_offer(
         ctx2, {"store": "mara_stores", "product_id": "fone-abc"}
     )
-    assert message2 == "Committed order: fone-abc from mara_stores"
+    assert message2 == "Best offer registered: fone-abc from mara_stores"
     assert ctx2.agent.state.data == {
         "product_id": "fone-abc",
         "locked_store": "mara_stores",

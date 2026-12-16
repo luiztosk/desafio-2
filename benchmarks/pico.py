@@ -144,7 +144,7 @@ ARM_DISPLAY_LABELS = {
 PAID_TOOL_NAMES = ("aggregator_coupons", "store_applicable_coupons", "shipping_quotes")
 FREE_TOOL_NAMES = (
     "get_checkout_context",
-    "commit_order",
+    "commit_offer",
     "clear_product_lock",
     "product_catalog",
 )

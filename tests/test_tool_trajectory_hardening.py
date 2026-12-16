@@ -185,16 +185,16 @@ def test_params_key_order_follows_allowlist_not_source_order():
 def test_commit_exact_250_admitted_251_and_list_commit_omitted():
     overhead = len(compact({"commit": {"store": ""}}))
     collector = ToolTrajectoryCollector()
-    entry = drive(collector, "commit_order", tool_input={
+    entry = drive(collector, "commit_offer", tool_input={
         "commit": {"store": "x" * (250 - overhead)},
     })
     assert entry["params"] == {"commit": {"store": "x" * (250 - overhead)}}
     assert len(compact(entry["params"])) == 250
-    entry = drive(collector, "commit_order", tool_input={
+    entry = drive(collector, "commit_offer", tool_input={
         "commit": {"store": "x" * (251 - overhead)},
     })
     assert entry["params"] == {}
-    entry = drive(collector, "commit_order", tool_input={"commit": ["junk"]})
+    entry = drive(collector, "commit_offer", tool_input={"commit": ["junk"]})
     assert entry["params"] == {}
 
 
@@ -1359,7 +1359,7 @@ def test_cart_item_and_commit_non_scalar_values_dropped():
         ],
     })
     assert entry["params"]["cart"] == [{"qty": 1}, {"product_id": "p2"}]
-    entry = drive(collector, "commit_order", tool_input={
+    entry = drive(collector, "commit_offer", tool_input={
         "commit": {"store": "Loja", "coupon_code": ["BAD"]},
     })
     assert entry["params"] == {"commit": {"store": "Loja"}}

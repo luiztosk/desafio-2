@@ -127,7 +127,7 @@ const ECHO: SettingsPayload = {
 
 const TOOL_CATALOG: ToolInfo[] = [
   { id: "get_checkout_context", kind: "free", price_usdc: null, enabled: true },
-  { id: "commit_order", kind: "free", price_usdc: null, enabled: true },
+  { id: "commit_offer", kind: "free", price_usdc: null, enabled: true },
   { id: "clear_product_lock", kind: "free", price_usdc: null, enabled: true },
   { id: "product_catalog", kind: "free", price_usdc: null, enabled: true },
   { id: "aggregator_coupons", kind: "paid", price_usdc: 0.01, enabled: true },

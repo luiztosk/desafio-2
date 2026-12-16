@@ -90,7 +90,7 @@ def paid_entry(seq=1):
         ("shipping_quotes", False, None, 0.5, "paid", "done", 0.02),
         ("product_catalog", False, None, 1.0, "free", "done", 0.0),
         ("get_checkout_context", False, None, 1.0, "free", "done", 0.0),
-        ("commit_order", False, None, 1.0, "free", "done", 0.0),
+        ("commit_offer", False, None, 1.0, "free", "done", 0.0),
         ("aggregator_coupons", True, None, 1.0, "paid", "blocked", 0.0),
         ("aggregator_coupons", "budget-json", None, 1.0, "paid", "blocked", 0.0),
         ("aggregator_coupons", False, RuntimeError("x"), 1.0, "paid", "blocked", 0.0),
@@ -307,7 +307,7 @@ def test_allowlist_shipping_cart_rules():
 
 def test_allowlist_commit_nesting_atomic():
     collector = ToolTrajectoryCollector()
-    entry = drive(collector, "commit_order", tool_input={
+    entry = drive(collector, "commit_offer", tool_input={
         "commit": {
             "store": "Loja", "product_id": "p1", "coupon_code": "CODE",
             "secret": SENTINEL,
@@ -318,11 +318,11 @@ def test_allowlist_commit_nesting_atomic():
         "commit": {"store": "Loja", "product_id": "p1", "coupon_code": "CODE"},
     }
     assert SENTINEL not in compact(collector.entries())
-    entry = drive(collector, "commit_order", tool_input={"commit": "junk"})
+    entry = drive(collector, "commit_offer", tool_input={"commit": "junk"})
     assert entry["params"] == {}
-    entry = drive(collector, "commit_order", tool_input={})
+    entry = drive(collector, "commit_offer", tool_input={})
     assert entry["params"] == {}
-    entry = drive(collector, "commit_order", tool_input={
+    entry = drive(collector, "commit_offer", tool_input={
         "commit": {"store": "Loja", "coupon_code": {"bad": 1}},
     })
     assert entry["params"] == {"commit": {"store": "Loja"}}
@@ -405,7 +405,7 @@ def test_params_bound_cart_item_by_item():
 
 def test_params_bound_commit_oversize_omits_whole_key():
     collector = ToolTrajectoryCollector()
-    entry = drive(collector, "commit_order", tool_input={
+    entry = drive(collector, "commit_offer", tool_input={
         "commit": {"store": "x" * 300, "product_id": "p1"},
     })
     assert entry["params"] == {}
@@ -429,7 +429,7 @@ def test_result_str_raw_prefix_and_exact_boundary():
     assert entry["result"] == "y" * 500
     entry = drive(collector, "clear_product_lock", result="z" * 500)
     assert entry["result"] == "z" * 500
-    entry = drive(collector, "commit_order", result="Committed: p1")
+    entry = drive(collector, "commit_offer", result="Committed: p1")
     assert entry["result"] == "Committed: p1"
 
 

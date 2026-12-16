@@ -15,7 +15,7 @@ from test_buyer_hardening import TASK_ID, RecordingState, make_stack
 from test_per_store_presentation_hardening import RecordingExecutor
 from test_seller_hardening import build_client
 
-from buyer_api.tools import PaidTools, commit_order
+from buyer_api.tools import PaidTools, commit_offer
 from seller_api.main import _select_best_coupon, _shipping_cost
 from shared_python.prompts import SYSTEM_PROMPT
 from shared_python.schemas import OrderCommit
@@ -34,7 +34,7 @@ PICKUP_PAYLOAD = {
     "remaining_usdc": None,
     "price_usdc": 0.0,
     "shipping_reserve_usdc": 0.0,
-    "guidance": "shipping_method is pickup: freight is R$ 0; do not call shipping_quotes; commit with shipping 0.",
+    "guidance": "shipping_method is pickup: freight is R$ 0; do not call shipping_quotes; register the best offer with shipping 0.",
 }
 
 
@@ -433,7 +433,7 @@ def test_b_path_pickup_sequence_spend_point_zero_three():
     assert stack.fake.settle_calls[0][1].amount == "30000"
     assert stack.ledger.remaining(TASK_ID) == pytest.approx(1.00 - 0.03)
 
-    message = commit_order(
+    message = commit_offer(
         ctx("tu-commit"),
         OrderCommit(
             store="libre_store",
@@ -441,7 +441,7 @@ def test_b_path_pickup_sequence_spend_point_zero_three():
             coupon_code="PRIMEIRA30",
         ),
     )
-    assert message == "Committed order: fone-xyz from libre_store with coupon PRIMEIRA30"
+    assert message == "Best offer registered: fone-xyz from libre_store with coupon PRIMEIRA30"
     assert state.data["locked_store"] == "libre_store"
     assert state.data["coupon_code"] == "PRIMEIRA30"
 

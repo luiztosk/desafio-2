@@ -28,7 +28,7 @@ from buyer_api.worker import _settings_from_record
 
 FREE_IDS = [
     "get_checkout_context",
-    "commit_order",
+    "commit_offer",
     "clear_product_lock",
     "product_catalog",
 ]
@@ -37,7 +37,7 @@ FREE_TRIO = FREE_IDS[:3]
 
 EXPECTED_TOOLS = [
     {"id": "get_checkout_context", "kind": "free", "price_usdc": None, "enabled": True},
-    {"id": "commit_order", "kind": "free", "price_usdc": None, "enabled": True},
+    {"id": "commit_offer", "kind": "free", "price_usdc": None, "enabled": True},
     {"id": "clear_product_lock", "kind": "free", "price_usdc": None, "enabled": True},
     {"id": "product_catalog", "kind": "free", "price_usdc": None, "enabled": True},
     {"id": "aggregator_coupons", "kind": "paid", "price_usdc": 0.01, "enabled": True},
@@ -74,21 +74,21 @@ def test_settings_absent_disabled_tools_defaults_empty():
 
 def test_put_disabled_tools_roundtrip_echo_and_get():
     stack = build_client()
-    put = _put_disabled(stack, ["commit_order"])
+    put = _put_disabled(stack, ["commit_offer"])
     assert put.status_code == 200, put.text
-    assert put.json()["disabled_tools"] == ["commit_order"]
-    assert _get_settings(stack)["disabled_tools"] == ["commit_order"]
-    assert stack.settings_store.get("user-a").disabled_tools == ["commit_order"]
+    assert put.json()["disabled_tools"] == ["commit_offer"]
+    assert _get_settings(stack)["disabled_tools"] == ["commit_offer"]
+    assert stack.settings_store.get("user-a").disabled_tools == ["commit_offer"]
 
 
 def test_put_disabled_tools_dedupes_and_catalog_orders():
     stack = build_client()
     put = _put_disabled(
         stack,
-        ["shipping_quotes", "commit_order", "shipping_quotes", "get_checkout_context"],
+        ["shipping_quotes", "commit_offer", "shipping_quotes", "get_checkout_context"],
     )
     assert put.status_code == 200, put.text
-    expected = ["get_checkout_context", "commit_order", "shipping_quotes"]
+    expected = ["get_checkout_context", "commit_offer", "shipping_quotes"]
     assert put.json()["disabled_tools"] == expected
     assert _get_settings(stack)["disabled_tools"] == expected
     assert stack.settings_store.get("user-a").disabled_tools == expected
@@ -98,7 +98,7 @@ def test_put_unknown_disabled_tool_422_names_id_and_stored_unchanged():
     stack = build_client()
     seed = stack.client.put(
         "/settings",
-        json={"postal_code": "01310-000", "disabled_tools": ["commit_order"]},
+        json={"postal_code": "01310-000", "disabled_tools": ["commit_offer"]},
         headers=AUTH_A,
     )
     assert seed.status_code == 200, seed.text
@@ -108,7 +108,7 @@ def test_put_unknown_disabled_tool_422_names_id_and_stored_unchanged():
         "/settings",
         json={
             "postal_code": "99999-000",
-            "disabled_tools": ["bogus_tool", "commit_order"],
+            "disabled_tools": ["bogus_tool", "commit_offer"],
         },
         headers=AUTH_A,
     )
@@ -118,24 +118,24 @@ def test_put_unknown_disabled_tool_422_names_id_and_stored_unchanged():
     assert stack.settings_store.save_calls == []
     stored = _get_settings(stack)
     assert stored["postal_code"] == "01310-000"
-    assert stored["disabled_tools"] == ["commit_order"]
+    assert stored["disabled_tools"] == ["commit_offer"]
 
 
 def test_put_nonstring_disabled_tool_422_named_via_str():
     stack = build_client()
-    seed = _put_disabled(stack, ["commit_order"])
+    seed = _put_disabled(stack, ["commit_offer"])
     assert seed.status_code == 200, seed.text
     rejected = stack.client.put(
         "/settings",
-        json={"disabled_tools": ["nope", 7, ["commit_order"]]},
+        json={"disabled_tools": ["nope", 7, ["commit_offer"]]},
         headers=AUTH_A,
     )
     assert rejected.status_code == 422, rejected.text
     assert (
         rejected.json()["detail"]
-        == "Unknown disabled_tools: nope, 7, ['commit_order']"
+        == "Unknown disabled_tools: nope, 7, ['commit_offer']"
     )
-    assert _get_settings(stack)["disabled_tools"] == ["commit_order"]
+    assert _get_settings(stack)["disabled_tools"] == ["commit_offer"]
 
 
 def test_put_absent_disabled_tools_keeps_stored_normalized():
@@ -149,9 +149,9 @@ def test_put_absent_disabled_tools_keeps_stored_normalized():
             disabled_tools=[
                 "shipping_quotes",
                 "store_applicable_coupons",
-                "commit_order",
+                "commit_offer",
                 "aggregator_coupons",
-                "commit_order",
+                "commit_offer",
                 "bogus_tool",
                 7,
                 ["shipping_quotes"],
@@ -163,7 +163,7 @@ def test_put_absent_disabled_tools_keeps_stored_normalized():
     )
     assert put.status_code == 200, put.text
     expected = [
-        "commit_order",
+        "commit_offer",
         "aggregator_coupons",
         "store_applicable_coupons",
         "shipping_quotes",
@@ -175,7 +175,7 @@ def test_put_absent_disabled_tools_keeps_stored_normalized():
 
 def test_put_explicit_empty_disabled_tools_clears():
     stack = build_client()
-    assert _put_disabled(stack, ["commit_order", "shipping_quotes"]).status_code == 200
+    assert _put_disabled(stack, ["commit_offer", "shipping_quotes"]).status_code == 200
     cleared = _put_disabled(stack, [])
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["disabled_tools"] == []
@@ -187,27 +187,27 @@ def test_get_settings_legacy_unknown_stored_ids_ignored_on_read():
     stack.settings_store.save(
         "user-a",
         AccountSettings(
-            disabled_tools=["retired_tool", "commit_order", "commit_order"]
+            disabled_tools=["retired_tool", "commit_offer", "commit_offer"]
         ),
     )
-    assert _get_settings(stack)["disabled_tools"] == ["commit_order"]
+    assert _get_settings(stack)["disabled_tools"] == ["commit_offer"]
 
 
 def test_settings_snapshot_copies_disabled_tools_list():
     stack = build_client()
     seed = [
         "shipping_quotes",
-        "commit_order",
+        "commit_offer",
         "shipping_quotes",
         "bogus_tool",
         7,
-        ["commit_order"],
+        ["commit_offer"],
         "aggregator_coupons",
     ]
     stack.settings_store.save("user-a", AccountSettings(disabled_tools=seed))
     snapshot = _settings_snapshot(stack.settings_store, "user-a")
     assert snapshot.disabled_tools == [
-        "commit_order",
+        "commit_offer",
         "aggregator_coupons",
         "shipping_quotes",
     ]
@@ -216,10 +216,10 @@ def test_settings_snapshot_copies_disabled_tools_list():
 
 
 def test_settings_payload_normalizes_and_copies_disabled_tools():
-    seed = ["shipping_quotes", "commit_order", "commit_order", "bogus_tool", 7, ["x"]]
+    seed = ["shipping_quotes", "commit_offer", "commit_offer", "bogus_tool", 7, ["x"]]
     settings = AccountSettings(disabled_tools=seed)
     payload = _settings_payload(settings)
-    assert payload["disabled_tools"] == ["commit_order", "shipping_quotes"]
+    assert payload["disabled_tools"] == ["commit_offer", "shipping_quotes"]
     payload["disabled_tools"].append("aggregator_coupons")
     assert settings.disabled_tools == seed
 
@@ -250,16 +250,16 @@ class _RecordingTable:
 def test_dynamo_roundtrip_disabled_tools_as_copy():
     table = _RecordingTable()
     store = DynamoSettingsStore(table)
-    settings = AccountSettings(disabled_tools=["commit_order", "shipping_quotes"])
+    settings = AccountSettings(disabled_tools=["commit_offer", "shipping_quotes"])
     store.save("user-a", settings)
     written = table.put_calls[-1]["Item"]["disabled_tools"]
-    assert written == ["commit_order", "shipping_quotes"]
+    assert written == ["commit_offer", "shipping_quotes"]
     assert written is not settings.disabled_tools
     settings.disabled_tools.append("aggregator_coupons")
     loaded = store.get("user-a")
-    assert loaded.disabled_tools == ["commit_order", "shipping_quotes"]
+    assert loaded.disabled_tools == ["commit_offer", "shipping_quotes"]
     loaded.disabled_tools.append("aggregator_coupons")
-    assert store.get("user-a").disabled_tools == ["commit_order", "shipping_quotes"]
+    assert store.get("user-a").disabled_tools == ["commit_offer", "shipping_quotes"]
 
 
 def test_dynamo_absent_disabled_tools_field_reads_empty():
@@ -272,16 +272,16 @@ def test_dynamo_absent_disabled_tools_field_reads_empty():
 def test_settings_from_item_disabled_tools_variants():
     assert _settings_from_item({}).disabled_tools == []
     assert (
-        _settings_from_item({"disabled_tools": ["commit_order"]}).disabled_tools
-        == ["commit_order"]
+        _settings_from_item({"disabled_tools": ["commit_offer"]}).disabled_tools
+        == ["commit_offer"]
     )
-    assert _settings_from_item({"disabled_tools": "commit_order"}).disabled_tools == []
+    assert _settings_from_item({"disabled_tools": "commit_offer"}).disabled_tools == []
     assert _settings_from_item({"disabled_tools": None}).disabled_tools == []
     assert (
         _settings_from_item(
-            {"disabled_tools": ["commit_order", 7, None, "shipping_quotes"]}
+            {"disabled_tools": ["commit_offer", 7, None, "shipping_quotes"]}
         ).disabled_tools
-        == ["commit_order", "shipping_quotes"]
+        == ["commit_offer", "shipping_quotes"]
     )
 
 
@@ -411,7 +411,7 @@ def test_agent_disabled_paid_missing_from_inventory_does_not_raise(monkeypatch):
 
 def test_agent_unknown_and_nonstring_disabled_ignored(monkeypatch):
     for disabled in (
-        ["bogus_tool", 7, None, ["commit_order"], {"id": "commit_order"}],
+        ["bogus_tool", 7, None, ["commit_offer"], {"id": "commit_offer"}],
         [],
     ):
         tools = _captured_tools(
@@ -455,11 +455,11 @@ def _run_with_capturing_factory(request):
 
 
 def test_turn_runner_passes_disabled_tools_when_nonempty():
-    request = _turn_request(["commit_order"])
+    request = _turn_request(["commit_offer"])
     captured = _run_with_capturing_factory(request)
-    assert captured["disabled_tools"] == ["commit_order"]
+    assert captured["disabled_tools"] == ["commit_offer"]
     captured["disabled_tools"].append("shipping_quotes")
-    assert request.settings_snapshot.disabled_tools == ["commit_order"]
+    assert request.settings_snapshot.disabled_tools == ["commit_offer"]
 
 
 def test_turn_runner_omits_disabled_tools_when_empty():
@@ -472,19 +472,19 @@ def test_worker_settings_from_record_carries_disabled_tools():
         {
             "settings_snapshot": {
                 "per_turn_spending_usdc": 0.05,
-                "disabled_tools": ["commit_order", 7, None, "shipping_quotes"],
+                "disabled_tools": ["commit_offer", 7, None, "shipping_quotes"],
             }
         },
         0.05,
     )
-    assert settings.disabled_tools == ["commit_order", "shipping_quotes"]
+    assert settings.disabled_tools == ["commit_offer", "shipping_quotes"]
 
 
 def test_worker_settings_from_record_absent_or_nonlist_empty():
     assert _settings_from_record({"settings_snapshot": {}}, 0.05).disabled_tools == []
     assert (
         _settings_from_record(
-            {"settings_snapshot": {"disabled_tools": "commit_order"}}, 0.05
+            {"settings_snapshot": {"disabled_tools": "commit_offer"}}, 0.05
         ).disabled_tools
         == []
     )
@@ -497,7 +497,7 @@ def test_chat_task_record_carries_disabled_tools():
     stack = build_stack()
     stack.settings_store.save(
         "user-a",
-        AccountSettings(disabled_tools=["shipping_quotes", "commit_order"]),
+        AccountSettings(disabled_tools=["shipping_quotes", "commit_offer"]),
     )
     session = stack.session_store.create("user-a")
     response = stack.client.post(
@@ -508,6 +508,6 @@ def test_chat_task_record_carries_disabled_tools():
     assert response.status_code == 202, response.text
     record = stack.inner_task_store.get(response.json()["task_id"])
     assert record["settings_snapshot"]["disabled_tools"] == [
-        "commit_order",
+        "commit_offer",
         "shipping_quotes",
     ]

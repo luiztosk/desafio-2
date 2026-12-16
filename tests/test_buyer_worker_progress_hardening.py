@@ -60,14 +60,14 @@ MIRROR_COPY = {
         "blocked": "Não foi possível consultar as opções de entrega.",
     },
     "get_checkout_context": {
-        "start": "Consultando seu contexto de compra...",
-        "done": "Contexto de compra consultado.",
-        "blocked": "Não foi possível consultar seu contexto de compra.",
+        "start": "Consultando seu CEP e perfil...",
+        "done": "CEP e perfil consultados.",
+        "blocked": "Não foi possível consultar seu CEP e perfil.",
     },
-    "commit_order": {
-        "start": "Confirmando sua escolha...",
-        "done": "Escolha confirmada.",
-        "blocked": "Não foi possível confirmar sua escolha.",
+    "commit_offer": {
+        "start": "Confirmando a melhor oferta...",
+        "done": "Melhor oferta confirmada.",
+        "blocked": "Não foi possível confirmar a melhor oferta.",
     },
     "clear_product_lock": {
         "start": "Limpando a seleção atual...",
@@ -110,7 +110,7 @@ class Sink:
 
 
 class Ev:
-    def __init__(self, tool="commit_order", task_id=TASK, user_id=OWNER,
+    def __init__(self, tool="commit_offer", task_id=TASK, user_id=OWNER,
                  cancel_tool=False, exception=None, duration=0.75, drop=()):
         self.tool_use = {"name": tool, "tool_name": "decoy-name", "toolUseId": "tu-m"}
         self.invocation_state = {
@@ -211,8 +211,8 @@ def test_mirror_before_missing_cancel_attr_starts():
     hook, sink = hook_with()
     before(hook, Ev(drop=("cancel_tool",)))
     assert sink.calls == [
-        (OWNER, {"type": "progress", "seq": 1, "task_id": TASK, "tool": "commit_order",
-                 "phase": "start", "message": "Confirmando sua escolha...", "ts": NOW_TS})
+        (OWNER, {"type": "progress", "seq": 1, "task_id": TASK, "tool": "commit_offer",
+                 "phase": "start", "message": "Confirmando a melhor oferta...", "ts": NOW_TS})
     ]
 
 
@@ -247,15 +247,15 @@ def test_mirror_after_missing_duration_attr_blocked_exact_frame():
     event = Ev(drop=("duration",))
     after(hook, event)
     assert sink.calls == [
-        (OWNER, {"type": "progress", "seq": 1, "task_id": TASK, "tool": "commit_order",
-                 "phase": "blocked", "message": "Não foi possível confirmar sua escolha.",
+        (OWNER, {"type": "progress", "seq": 1, "task_id": TASK, "tool": "commit_offer",
+                 "phase": "blocked", "message": "Não foi possível confirmar a melhor oferta.",
                  "ts": NOW_TS})
     ]
     assert event.result_hits == 0
     after(hook, Ev())
     assert sink.calls[1] == (
-        OWNER, {"type": "progress", "seq": 2, "task_id": TASK, "tool": "commit_order",
-                "phase": "done", "message": "Escolha confirmada.", "ts": NOW_TS}
+        OWNER, {"type": "progress", "seq": 2, "task_id": TASK, "tool": "commit_offer",
+                "phase": "done", "message": "Melhor oferta confirmada.", "ts": NOW_TS}
     )
 
 
@@ -263,7 +263,7 @@ def test_mirror_blocked_result_dict_done_sentinel_absent():
     hook, sink = hook_with()
     event = Ev(exception=None, duration=3.0)
     after(hook, event)
-    assert sink.calls[0][1]["message"] == "Escolha confirmada."
+    assert sink.calls[0][1]["message"] == "Melhor oferta confirmada."
     assert event.result_hits == 0
     blob = json.dumps(sink.calls[0][1], ensure_ascii=False)
     assert LEAK not in blob and "4242" not in blob and OWNER not in blob
@@ -312,13 +312,13 @@ def test_mirror_whitespace_id_is_nonempty_and_emits():
 def test_mirror_seq_reset_and_core_direct_phases():
     sink = Sink()
     core = ProgressCore(sink, now_fn=lambda: NOW)
-    core.before_tool_call("commit_order", TASK, OWNER)
-    core.after_tool_call("commit_order", TASK, OWNER, exception=None, duration=None)
-    core.before_tool_call("commit_order", TASK, OWNER, cancelled=1)
+    core.before_tool_call("commit_offer", TASK, OWNER)
+    core.after_tool_call("commit_offer", TASK, OWNER, exception=None, duration=None)
+    core.before_tool_call("commit_offer", TASK, OWNER, cancelled=1)
     assert [(c[1]["seq"], c[1]["phase"]) for c in sink.calls] == [
         (1, "start"), (2, "blocked"), (3, "blocked")
     ]
-    ProgressCore(sink, now_fn=lambda: NOW).before_tool_call("commit_order", TASK, OWNER)
+    ProgressCore(sink, now_fn=lambda: NOW).before_tool_call("commit_offer", TASK, OWNER)
     assert sink.calls[3][1]["seq"] == 1
 
 
@@ -332,10 +332,10 @@ def test_mirror_now_fn_failure_and_raising_sink_swallowed():
 
     sink = Sink()
     core = ProgressCore(sink, now_fn=flaky)
-    core.before_tool_call("commit_order", TASK, OWNER)
+    core.before_tool_call("commit_offer", TASK, OWNER)
     assert sink.calls == []
     state["fail"] = False
-    core.before_tool_call("commit_order", TASK, OWNER)
+    core.before_tool_call("commit_offer", TASK, OWNER)
     assert sink.calls[0][1]["seq"] == 1
 
     boom_sink = Sink(error=RuntimeError(LEAK))
@@ -346,7 +346,7 @@ def test_mirror_now_fn_failure_and_raising_sink_swallowed():
 
 def test_mirror_default_now_fn_format():
     sink = Sink()
-    ProgressCore(sink).after_tool_call("commit_order", TASK, OWNER, exception=None, duration=1)
+    ProgressCore(sink).after_tool_call("commit_offer", TASK, OWNER, exception=None, duration=1)
     ts = sink.calls[0][1]["ts"]
     assert ts.endswith("+00:00") and datetime.fromisoformat(ts).tzinfo is not None
 
@@ -371,13 +371,13 @@ def test_mirror_exploding_tool_use_never_raises():
 # ---------------------------------------------------------------------------
 FRAME = {
     "type": "progress", "seq": 4, "task_id": TASK, "tool": "get_checkout_context",
-    "phase": "blocked", "message": "Não foi possível consultar seu contexto de compra.",
+    "phase": "blocked", "message": "Não foi possível consultar seu CEP e perfil.",
     "ts": NOW_TS,
 }
 FRAME_BYTES = (
     b'{"type": "progress", "seq": 4, "task_id": "mirror-task-7", '
     b'"tool": "get_checkout_context", "phase": "blocked", '
-    b'"message": "N\xc3\xa3o foi poss\xc3\xadvel consultar seu contexto de compra.", '
+    b'"message": "N\xc3\xa3o foi poss\xc3\xadvel consultar seu CEP e perfil.", '
     b'"ts": "2026-12-14T09:30:00+00:00"}'
 )
 
