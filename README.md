@@ -3,8 +3,32 @@
 Agent that decides whether it is worth buying information/a service (x402)
 within a query cap, and answers the user with the best offer. Two parts:
 **seller** (API that sells the resource) and **buyer** (agent with a test wallet).
+In short: an agent that buys information paying in test USDC — under a
+spend cap the chat itself cannot raise — verifies competing offers
+(coupons, freight, deadlines) before committing, and presents the best
+verified offer. Buying from the store is a later stage, by design.
 
 Documentation: `docs/README.md` (map), `docs/plans/` (plans), `docs/references/`.
+
+## Contents
+
+- [Adopted AI-agent directives](#adopted-ai-agent-directives)
+- [Repository structure (monorepo)](#repository-structure-monorepo)
+- [Run locally — host-native (primary flow)](#run-locally--host-native-primary-flow)
+  - [0. Clone and sync](#0-clone-and-sync)
+  - [1. Seller (terminal 1)](#1-seller-terminal-1)
+  - [2. Buyer — production composition (terminal 2)](#2-buyer--production-composition-terminal-2)
+  - [3. Web (terminal 3)](#3-web-terminal-3)
+- [Alternative: Docker local stack (rehearsal)](#alternative-docker-local-stack-rehearsal)
+- [Deploy to AWS (manual only — not executed by this flow)](#deploy-to-aws-manual-only--not-executed-by-this-flow)
+- [x402 (Base Sepolia)](#x402-base-sepolia)
+- [Technical delivery (evidence required by the challenge)](#technical-delivery-evidence-required-by-the-challenge)
+- [Tests](#tests)
+- [Benchmark pico (Plan 82)](#benchmark-pico-plan-82)
+  - [LATEST pico-s results](#latest-pico-s-results)
+  - [pico-m results](#pico-m-results)
+- [Appendix — per-case oracle tables (S and M)](#appendix--per-case-oracle-tables-s-and-m)
+- [License](#license)
 
 ---
 
@@ -330,7 +354,7 @@ The spend cap comes from DynamoDB (`task-ledger`, by `task_id`) — never from `
 
 ## Technical delivery (evidence required by the challenge)
 
-Repository: <https://github.com/luiztosk/desafio-2> (private). PRs run the
+Repository: <https://github.com/luiztosk/desafio-2> (public). PRs run the
 lint/test/build workflow (`.github/workflows/ci.yml` triggers on
 `pull_request` and on push to `main`; hosted run `49201970809` SUCCESS —
 Lint + Test + Build, recorded in `docs/plans/65-overnight-wrapup-2026-12-14.md`).
@@ -403,23 +427,32 @@ credentials this slice does not hold — **gap for human**, listed under
    **Human-run terminal captures (2026-12-16):** free offers —
    [`curl-seller_api-offers.png`](docs/assets/entrega/curl-seller_api-offers.png);
 
-   ![GET /offers — free price/coverage discovery](docs/assets/entrega/curl-seller_api-offers.png)
+   <figure>
+   <img src="docs/assets/entrega/curl-seller_api-offers.png" alt="GET /offers — free price/coverage discovery">
+   <figcaption>GET /offers — free price/coverage discovery (3 paid routes, prices, network pin).</figcaption>
+   </figure>
 
    signed purchase with delivered payload —
-   [`curl-aggregator-purchase-x402.png`](docs/assets/entrega/curl-aggregator-purchase-x402.png)
+   [`smoke-live-x402-aggregator-purchase.png`](docs/assets/entrega/smoke-live-x402-aggregator-purchase.png)
    (shows preflight, offers pin, pretty `resource:` JSON with 13
    coupons, buyer wallet, `transaction:
    0x0c5c8c6c3a1d98c64071c521ca37f70f766db7a9d0801bc0bc1fbc9591cf9d3`,
    and the settled-evidence line; key presence shown as a boolean
    only);
 
-   ![Signed aggregator purchase — delivered coupons payload](docs/assets/entrega/curl-aggregator-purchase-x402.png)
+   <figure>
+   <img src="docs/assets/entrega/smoke-live-x402-aggregator-purchase.png" alt="Signed aggregator purchase via smoke_live_x402.py — delivered coupons payload">
+   <figcaption>Signed aggregator purchase via the repo smoke client (<code>scripts/smoke_live_x402.py</code>) — delivered coupons payload, buyer wallet, tx <code>0x0c5c8c6c…</code>, settled-evidence line.</figcaption>
+   </figure>
 
    Basescan token-holder view of that settle —
    [`basescan-aggregator-purchase-proof.png`](docs/assets/entrega/basescan-aggregator-purchase-proof.png)
    (TransferWithAuthorization, 0.01 USDC buyer→seller).
 
-   ![Basescan — USDC token transfer buyer to seller](docs/assets/entrega/basescan-aggregator-purchase-proof.png)
+   <figure>
+   <img src="docs/assets/entrega/basescan-aggregator-purchase-proof.png" alt="Basescan — USDC token transfer buyer to seller">
+   <figcaption>Basescan token-holder view — TransferWithAuthorization, 0.01 USDC buyer → seller.</figcaption>
+   </figure>
    Earlier failed x402.org attempts cost 0.00 (never broadcast).
 3. **Access test.** Without a token: `POST /chat` → **401** (deployed
    gateway shape `{"message":"Unauthorized"}`; app-layer shape
@@ -440,7 +473,19 @@ credentials this slice does not hold — **gap for human**, listed under
    `HTTP/2 401`, `www-authenticate: Bearer`) and API Gateway log
    ([`chat-tasks-buyer-api-401-gateway.png`](docs/assets/entrega/chat-tasks-buyer-api-401-gateway.png):
    `"POST POST /chat/tasks" 401 26`; separate requests minutes apart —
-   request-id correlation not claimed for the 401 pair). With an
+   request-id correlation not claimed for the 401 pair).
+
+   <figure>
+   <img src="docs/assets/entrega/curl-chat-tasks-401-IAMEYoQ.png" alt="No-token POST /chat/tasks — client 401">
+   <figcaption>No-token POST /chat/tasks — client-side 401 (HTTP/2 401, Bearer challenge).</figcaption>
+   </figure>
+
+   <figure>
+   <img src="docs/assets/entrega/chat-tasks-buyer-api-401-gateway.png" alt="API Gateway log — no-token POST /chat/tasks 401">
+   <figcaption>API Gateway access log — the no-token request recorded as 401 (<code>"POST POST /chat/tasks" 401 26</code>).</figcaption>
+   </figure>
+
+   With an
    invited token on the same endpoint: client DevTools
    ([`chat-tasks-MEa9A-authorized-client.png`](docs/assets/entrega/chat-tasks-MEa9A-authorized-client.png):
    `POST /chat/tasks` → `202 Accepted`, `Apigw-RequestId
@@ -456,17 +501,25 @@ credentials this slice does not hold — **gap for human**, listed under
    short-lived Cognito JWT prefixes remain visible in DevTools
    (re-login after capture recommended).
 
-   ![No-token POST /chat/tasks — client 401](docs/assets/entrega/curl-chat-tasks-401-IAMEYoQ.png)
+   <figure>
+   <img src="docs/assets/entrega/chat-tasks-MEa9A-authorized-client.png" alt="Authorized client — POST /chat/tasks 202 with completed answer">
+   <figcaption>Authorized POST /chat/tasks — 202 Accepted, completed answer with commit (request-id IfQryjDXoAMEa9A=).</figcaption>
+   </figure>
 
-   ![API Gateway log — no-token POST /chat/tasks 401](docs/assets/entrega/chat-tasks-buyer-api-401-gateway.png)
+   <figure>
+   <img src="docs/assets/entrega/chat-tasks-MEa9A-session-id.png" alt="Authorized client — request payload session_id">
+   <figcaption>Request payload — <code>session_id f1607ff3-…</code> (the conversation this turn belongs to).</figcaption>
+   </figure>
 
-   ![Authorized client — POST /chat/tasks 202 with completed answer](docs/assets/entrega/chat-tasks-MEa9A-authorized-client.png)
+   <figure>
+   <img src="docs/assets/entrega/chat-tasks-MEa9A-gateway.png" alt="API Gateway log — POST /chat/tasks 202, same request-id">
+   <figcaption>API Gateway log — POST /chat/tasks 202, same request-id IfQryjDXoAMEa9A=.</figcaption>
+   </figure>
 
-   ![Authorized client — request payload session_id](docs/assets/entrega/chat-tasks-MEa9A-session-id.png)
-
-   ![API Gateway log — POST /chat/tasks 202, same request-id](docs/assets/entrega/chat-tasks-MEa9A-gateway.png)
-
-   ![Task ledger — same session_id persisted](docs/assets/entrega/chat-tasks-MEa9A-task-ledger.png)
+   <figure>
+   <img src="docs/assets/entrega/chat-tasks-MEa9A-task-ledger.png" alt="Task ledger — same session_id persisted">
+   <figcaption>Task ledger item — SESSION#… persisted with the same session_id, history and owner_sub.</figcaption>
+   </figure>
 4. **Wallet and budget.** Custody: AWS KMS `ECC_SECG_P256K1` with
    `SIGN_VERIFY` (`infra/src/stacks/kms.ts`); `kms:Sign` +
    `kms:GetPublicKey` are granted to the buyer-payment role only, and
@@ -487,15 +540,22 @@ credentials this slice does not hold — **gap for human**, listed under
    turn spend `0.05 USDC`; allowed calls `store_applicable_coupons
    0.03` + `shipping_quotes 0.02` returned `status: success`,
    over-budget attempts returned `blocked budget` with
-   `required`/`remaining` — recorded before any signing) and
-   settings store
+   `required`/`remaining` — recorded before any signing).
+
+   <figure>
+   <img src="docs/assets/entrega/client-blocked-tool-over-budget.png" alt="Traces panel — allowed and budget-blocked tool calls">
+   <figcaption>Traces panel — allowed calls returned success; over-budget attempts blocked before signing (<code>required</code>/<code>remaining</code> shown).</figcaption>
+   </figure>
+
+   And the settings store
    ([`client-user-settings-table.png`](docs/assets/entrega/client-user-settings-table.png):
    `user-settings` items with per-user `per_turn_spending_usdc`
    0.01 / 0.05 — the cap is data, configured outside chat).
 
-   ![Traces panel — allowed and budget-blocked tool calls](docs/assets/entrega/client-blocked-tool-over-budget.png)
-
-   ![User settings table — per-turn spending caps](docs/assets/entrega/client-user-settings-table.png)
+   <figure>
+   <img src="docs/assets/entrega/client-user-settings-table.png" alt="User settings table — per-turn spending caps">
+   <figcaption>User-settings store — per-turn spending caps (0.01 / 0.05 USDC) are data, configured outside chat.</figcaption>
+   </figure>
 
    **Wallet/key custody — how the private key is “stored” and who may
    sign.** There is no key file to store: KMS generates the keypair
@@ -554,13 +614,13 @@ credentials this slice does not hold — **gap for human**, listed under
    wallet — the production signer path above never touches plaintext
    key material.
 5. **Scenario records (request · cap · result — reproduce on AWS).**
-   Simulated catalog data throughout (264 seeded products, 13 coupons
-   after catalog v2, PR #148/#150). KPI recomputed on the current
+   Simulated catalog data throughout (240 seeded products, 13 coupons
+   after catalog v2 + dedupe, PR #148/#171).
+   KPI recomputed on the current
    oracle 2026-12-15 (n=7 benchmark cases): R$ 188.27 → R$ 185.67
    (−R$ 2.60, −1.4%); contributor PRIMEIRA30 (−R$ 18.20 on its case).
    This supersedes the 2026-12-13 slide figures after the catalog-v2
-   shipping-stakes change — `presentation/data.md` refresh is tracked
-   separately.
+   shipping-stakes change (same figures in `presentation/data.md`).
 
    | Scenario | Request | Cap | Result |
    |---|---|---|---|
@@ -795,4 +855,4 @@ Asymmetry note (§4.1): `z_reference_total` excludes freight (cheapest list pric
 
 ## License
 
-Private — internship challenge.
+MIT — see [LICENSE](LICENSE). Internship challenge (phase 2, agentic payments with x402); business data is simulated and payments run on Base Sepolia testnet.
