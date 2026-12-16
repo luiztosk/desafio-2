@@ -76,7 +76,37 @@ body.no-motion #world { transition: none; }
    so inactive neighbors at 0.16 opacity cannot ghost through its text zones
    where station rectangles overlap (e.g. Gauntlet/Mutação). */
 .step.active.station { background-color: var(--ground-2); z-index: 2; }
-.title-station { text-align: left; }
+.title-station {
+  text-align: left;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 356px;
+  align-items: center;
+  column-gap: 56px;
+}
+.title-station h1 { font-size: 80px; }
+.cover-copy { min-width: 0; }
+.figure-card {
+  margin: 0;
+  padding: 12px 12px 14px;
+  background: #efe8d8;
+  border: 1px solid var(--line);
+  border-radius: var(--cmp-deck-card-radius);
+  box-shadow: var(--cmp-deck-station-shadow);
+}
+.figure-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid rgba(0, 0, 0, 0.28);
+  border-radius: 4px;
+}
+.figure-card figcaption {
+  margin-top: 12px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.45;
+  color: #3c3529;
+}
 
 /* Type scale: ratio 1.25 anchored at body 20px — 16 / 20 / 25 / 31 / 39 / 61 / 95.
    Body/card leading held at lh 1.5 (30px); the strict 8pt-baseline alternative
@@ -190,9 +220,10 @@ kbd {
 .g-arrow { color: var(--muted); font-size: 20px; }
 
 /* gauntlet station (Como): horizontal pill graph + badges + feedback strip */
+.gauntlet-station { min-height: 800px; }
 .gauntlet-station .kicker { margin-bottom: 16px; }
 .gauntlet-station h2 { margin-bottom: 20px; }
-.gauntlet-cols { display: grid; grid-template-columns: 1.25fr .75fr; gap: 24px; margin-top: 4px; }
+.gauntlet-cols { display: grid; grid-template-columns: minmax(0, 1fr) 356px; align-items: start; gap: 24px; margin-top: 4px; }
 .pill-flow { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 34px 28px; }
 .pill { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 8px 10px; text-align: center; }
 .pill::after { content: "→"; position: absolute; right: -22px; top: 50%; transform: translateY(-50%); color: var(--proof); font-weight: 700; }
@@ -207,14 +238,22 @@ kbd {
 .merge-row { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-top: 12px; }
 .merge-pill { display: inline-block; white-space: nowrap; }
 .merge-note { margin: 0; font-size: 14px; line-height: 1.45; text-align: right; }
-.crap-formula { font-family: var(--mono); font-size: 15px; line-height: 1.45; color: var(--text-2); margin-top: 20px; }
-.gauntlet-img { display: block; width: 100%; height: 100%; max-height: 560px; object-fit: cover; object-position: center; border: 1px solid var(--line); border-radius: 16px; }
+.crap-formula { font-family: var(--mono); font-size: 25px; line-height: 1.45; color: var(--text-2); margin-top: 20px; }
+.gauntlet-figure { justify-self: end; width: 100%; }
 
 /* ROI-1 pricing table (compact; numbers right-aligned mono, cost emphasized) */
 .roi-table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 17px; }
 .roi-table th, .roi-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; color: var(--text-2); }
 .roi-table th.num, .roi-table td.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .roi-table th.cost, .roi-table td.cost { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--cmp-deck-strong-text); }
+
+/* bench tables (pico-m budgets): seven columns, oracle_best as reference row */
+.bench-table { margin-top: 24px; font-size: 19px; }
+.bench-table th, .bench-table td { padding: 11px 12px; }
+.bench-table thead th { font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.bench-table .row-best td { border-top: 2px solid var(--proof); border-bottom: 2px solid var(--proof); }
+.bench-table td strong { color: var(--cmp-deck-strong-text); }
+.bench-table + .small { margin-top: 14px; }
 
 /* KPI bars: flat fills only (no gradient in data ink, §5.4). Baseline bar is
    a muted-grey graphic paired with its printed value; agent bar uses the
@@ -285,6 +324,9 @@ body.no-motion .frag { transition: none; }
 
 /* overview */
 .overview { text-align: center; }
+/* scaled 3.9x for the closing zoom-out; keep it invisible while inactive so
+   its giant map text cannot ghost across the bench/gauntlet stations. */
+.overview:not(.active) { opacity: 0; }
 .overview .map-title { font-size: 61px; }
 .overview .sub { font-size: 39px; line-height: 1.45; color: var(--proof-soft); font-family: var(--serif); font-style: italic; }
 
