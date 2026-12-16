@@ -335,20 +335,42 @@ lint/test/build workflow (`.github/workflows/ci.yml` triggers on
 `pull_request` and on push to `main`; hosted run `49201970809` SUCCESS —
 Lint + Test + Build, recorded in `docs/plans/65-overnight-wrapup-2026-12-14.md`).
 There is deliberately **no deploy job**; deployment is manual only
-(see “Manual deploy” above).
+(see “Deploy to AWS (manual only)” above — build-first, pinned CDK CLI,
+`cdk deploy --all` from the terminal; never CI/CD, not even by button).
+
+Delivery screenshots (2026-12-16, `docs/assets/entrega/`): fresh live
+capture of the published login gate —
+[`01-login-gate-live.png`](docs/assets/entrega/01-login-gate-live.png)
+(invited-account login screen on the deployed S3 frontend; no
+credentials visible). Chat and traces stills
+([`02-chat-home-existing.png`](docs/assets/entrega/02-chat-home-existing.png),
+[`03-chat-order-existing.png`](docs/assets/entrega/03-chat-order-existing.png),
+[`04-traces-split-existing.png`](docs/assets/entrega/04-traces-split-existing.png))
+are **pre-existing evidence captures** (fixture task ids `task-ok-1` /
+`task-shot-1` visible in-frame) — they show the UI shape only and are
+not fresh live-turn evidence. Fresh signed-in captures (chat answer,
+traces split, settings/tool toggles) require invited-account
+credentials this slice does not hold — **gap for human**, listed under
+“Evidence gaps” in (5) below.
 
 1. **Environment / AWS.** Clean-clone setup: “Clone and sync” above
    (`git clone`, `uv sync`, `cp .env.example .env`); tests:
    `UV_NO_ENV_FILE=1 uv run pytest apps/seller-api/tests/test_402_response.py -q`.
-   **With local services off**, run against the deployed endpoints:
+   **With local services off**, run against the deployed endpoints
+   (re-probed 2026-12-16, no token, no paid call):
    web <https://desafio2-web-826373215570.s3.amazonaws.com/index.html> ·
    seller `https://lmbyehuz1g.execute-api.us-east-1.amazonaws.com` ·
    buyer `https://rpgk8vk2td.execute-api.us-east-1.amazonaws.com`.
+   Frontend runtime config is `GET {web}/config.js` (replaced at deploy
+   with public identifiers only — never secrets; src placeholder in
+   `apps/web/public/config.js`): `VITE_BUYER_API_BASE_URL` points at the
+   buyer endpoint above, `VITE_PUBLIC_SIGNUP_ENABLED: "false"`.
    `GET {seller}/offers` → 200 (3 routes, prices 0.01/0.03/0.02 USDC,
    coverage, `refresh:"static"`, network `eip155:84532`);
    `GET {seller}/agregador/cupons?limit=20` → 402 + `PAYMENT-REQUIRED`;
-   `POST {buyer}/chat` without a token → 401 (probed 2026-12-15;
-   verbatim shapes in `docs/plans/81-challenge-compliance-audit.md` §3.1).
+   `POST {buyer}/chat` without a token → 401 (probed 2026-12-15 and
+   re-probed 2026-12-16; verbatim shapes in
+   `docs/plans/81-challenge-compliance-audit.md` §3.1).
 2. **x402 integration.** The 3 paid routes announce fixed prices via
    HTTP 402 (`amount` 10000 / 30000 / 20000 raw USDC, asset
    `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, seller
@@ -364,6 +386,40 @@ There is deliberately **no deploy job**; deployment is manual only
    the aggregator purchase is the coupons resource
    `{"coupons":[{"store","code","discount_pct","valid_until","first_purchase_only"}]}`
    (`apps/seller-api/src/seller_api/main.py`, `_aggregator_items`).
+   **Live CLI evidence (2026-12-16):** free offers + unsigned 402 +
+   signed purchase against the deployed seller, using the repo CLI
+   client `scripts/smoke_live_x402.py` (Plan 40; key by env name only
+   via dotenvx, script-local EIP-712 signer, production KMS path
+   untouched) — transcript
+   ([`x402-offers-402.png`](docs/assets/entrega/x402-offers-402.png) /
+   [`x402-offers-402-transcript.txt`](docs/assets/entrega/x402-offers-402-transcript.txt)),
+   verbatim run log
+   ([`x402-live-run.log`](docs/assets/entrega/x402-live-run.log)),
+   settlement
+   ([`x402-settlement.png`](docs/assets/entrega/x402-settlement.png)):
+   tx `0x6047c51d9ab906e685ff875785204dcf6b272360991711d7b81ffb41383ea497`,
+   status ok, 10000 raw = 0.01 USDC, 2026-12-16T16:40:13Z, block
+   72586722 (Blockscout API render; the tx page itself is a JS app).
+   **Human-run terminal captures (2026-12-16):** free offers —
+   [`curl-seller_api-offers.png`](docs/assets/entrega/curl-seller_api-offers.png);
+
+   ![GET /offers — free price/coverage discovery](docs/assets/entrega/curl-seller_api-offers.png)
+
+   signed purchase with delivered payload —
+   [`curl-aggregator-purchase-x402.png`](docs/assets/entrega/curl-aggregator-purchase-x402.png)
+   (shows preflight, offers pin, pretty `resource:` JSON with 13
+   coupons, buyer wallet, `transaction:
+   0x0c5c8c6c3a1d98c64071c521ca37f70f766db7a9d0801bc0bc1fbc9591cf9d3`,
+   and the settled-evidence line; key presence shown as a boolean
+   only);
+
+   ![Signed aggregator purchase — delivered coupons payload](docs/assets/entrega/curl-aggregator-purchase-x402.png)
+
+   Basescan token-holder view of that settle —
+   [`basescan-aggregator-purchase-proof.png`](docs/assets/entrega/basescan-aggregator-purchase-proof.png)
+   (TransferWithAuthorization, 0.01 USDC buyer→seller).
+
+   ![Basescan — USDC token transfer buyer to seller](docs/assets/entrega/basescan-aggregator-purchase-proof.png)
    Earlier failed x402.org attempts cost 0.00 (never broadcast).
 3. **Access test.** Without a token: `POST /chat` → **401** (deployed
    gateway shape `{"message":"Unauthorized"}`; app-layer shape
@@ -379,6 +435,38 @@ There is deliberately **no deploy job**; deployment is manual only
    (`selfSignUpEnabled: false`, `infra/src/stacks/cognito.ts`); users
    arrive only via Admins-only `POST /admin/invites`. Seller routes
    stay token-free for x402 clients (no authorizer on the seller API).
+   **Live captures (2026-12-16):** no-token `POST /chat/tasks` — client
+   ([`curl-chat-tasks-401-IAMEYoQ.png`](docs/assets/entrega/curl-chat-tasks-401-IAMEYoQ.png):
+   `HTTP/2 401`, `www-authenticate: Bearer`) and API Gateway log
+   ([`chat-tasks-buyer-api-401-gateway.png`](docs/assets/entrega/chat-tasks-buyer-api-401-gateway.png):
+   `"POST POST /chat/tasks" 401 26`; separate requests minutes apart —
+   request-id correlation not claimed for the 401 pair). With an
+   invited token on the same endpoint: client DevTools
+   ([`chat-tasks-MEa9A-authorized-client.png`](docs/assets/entrega/chat-tasks-MEa9A-authorized-client.png):
+   `POST /chat/tasks` → `202 Accepted`, `Apigw-RequestId
+   IfQryjDXoAMEa9A=`, completed answer with commit), payload
+   `session_id` ([`chat-tasks-MEa9A-session-id.png`](docs/assets/entrega/chat-tasks-MEa9A-session-id.png)):
+   `message "melhor preco galaxy a17"`, `session_id
+   f1607ff3-b0f7-4998-a1be-a31ae83ae065`), API Gateway log
+   ([`chat-tasks-MEa9A-gateway.png`](docs/assets/entrega/chat-tasks-MEa9A-gateway.png):
+   `"POST POST /chat/tasks" 202`, same request-id `IfQryjDXoAMEa9A=`),
+   task ledger ([`chat-tasks-MEa9A-task-ledger.png`](docs/assets/entrega/chat-tasks-MEa9A-task-ledger.png):
+   `task-ledger` item `SESSION#…` with the same `session_id`,
+   `history`, `owner_sub`). Email and client IP redacted in-frame;
+   short-lived Cognito JWT prefixes remain visible in DevTools
+   (re-login after capture recommended).
+
+   ![No-token POST /chat/tasks — client 401](docs/assets/entrega/curl-chat-tasks-401-IAMEYoQ.png)
+
+   ![API Gateway log — no-token POST /chat/tasks 401](docs/assets/entrega/chat-tasks-buyer-api-401-gateway.png)
+
+   ![Authorized client — POST /chat/tasks 202 with completed answer](docs/assets/entrega/chat-tasks-MEa9A-authorized-client.png)
+
+   ![Authorized client — request payload session_id](docs/assets/entrega/chat-tasks-MEa9A-session-id.png)
+
+   ![API Gateway log — POST /chat/tasks 202, same request-id](docs/assets/entrega/chat-tasks-MEa9A-gateway.png)
+
+   ![Task ledger — same session_id persisted](docs/assets/entrega/chat-tasks-MEa9A-task-ledger.png)
 4. **Wallet and budget.** Custody: AWS KMS `ECC_SECG_P256K1` with
    `SIGN_VERIFY` (`infra/src/stacks/kms.ts`); `kms:Sign` +
    `kms:GetPublicKey` are granted to the buyer-payment role only, and
@@ -394,6 +482,77 @@ There is deliberately **no deploy job**; deployment is manual only
    0.02 USDC shipping call is blocked *before signing, even if the
    chat authorizes it* (frozen ACC-016; reserve-before-sign in
    `apps/buyer-api/src/buyer_api/hooks.py`); spend never exceeds the cap.
+   **Live captures (2026-12-16):** frontend traces panel
+   ([`client-blocked-tool-over-budget.png`](docs/assets/entrega/client-blocked-tool-over-budget.png):
+   turn spend `0.05 USDC`; allowed calls `store_applicable_coupons
+   0.03` + `shipping_quotes 0.02` returned `status: success`,
+   over-budget attempts returned `blocked budget` with
+   `required`/`remaining` — recorded before any signing) and
+   settings store
+   ([`client-user-settings-table.png`](docs/assets/entrega/client-user-settings-table.png):
+   `user-settings` items with per-user `per_turn_spending_usdc`
+   0.01 / 0.05 — the cap is data, configured outside chat).
+
+   ![Traces panel — allowed and budget-blocked tool calls](docs/assets/entrega/client-blocked-tool-over-budget.png)
+
+   ![User settings table — per-turn spending caps](docs/assets/entrega/client-user-settings-table.png)
+
+   **Wallet/key custody — how the private key is “stored” and who may
+   sign.** There is no key file to store: KMS generates the keypair
+   server-side and the private half never leaves AWS. The CDK stack
+   creates a sign-only secp256k1 key (non-exportable by construction):
+
+   ```ts
+   // infra/src/stacks/kms.ts (KmsStack)
+   this.key = new Key(this, 'Key', {
+     keySpec: KeySpec.ECC_SECG_P256K1,   // secp256k1 — Ethereum curve
+     keyUsage: KeyUsage.SIGN_VERIFY,     // sign/verify only; no export
+     removalPolicy: RemovalPolicy.RETAIN,
+   });
+   ```
+
+   `ECC_SECG_P256K1` + `SIGN_VERIFY` means KMS holds the private key
+   in its HSM boundary; nobody can read, download, or copy it into
+   `.env`. The wallet (payer) address is derived from the **public**
+   key (`kms:GetPublicKey` → `keccak256(pubkey)[-20:]`, Plan 45 §4.4)
+   and that address is what gets funded with Base Sepolia USDC.
+   Signing is remote: the buyer signer sends only the EIP-712 digest
+   (`MessageType=DIGEST`, `SigningAlgorithm=ECDSA_SHA_256`) and KMS
+   returns the signature (`apps/buyer-api/src/buyer_api/signer.py`,
+   `KmsSignerAdapter`) — the Lambda never holds key bytes.
+
+   **Who may sign — one role only.** The key policy grants
+   `kms:Sign` + `kms:GetPublicKey` to exactly one principal, the
+   `buyer-payment` task role created in the same stack; its trust
+   policy admits the compute principals that execute the buyer
+   (`ecs-tasks.amazonaws.com`, plus `lambda.amazonaws.com` under
+   `allowLambdaSign`, Plan 52 D5 — the deployed Lambda path):
+
+   ```ts
+   // infra/src/stacks/kms.ts — role + trust + key policy
+   this.buyerPaymentRole = new Role(this, 'BuyerPaymentRole', {
+     roleName: 'buyer-payment',
+     assumedBy: props?.allowLambdaSign
+       ? new CompositePrincipal(
+           new ServicePrincipal('ecs-tasks.amazonaws.com'),
+           new ServicePrincipal('lambda.amazonaws.com'),
+         )
+       : new ServicePrincipal('ecs-tasks.amazonaws.com'),
+   });
+
+   this.key.addToResourcePolicy(new PolicyStatement({
+     actions: ['kms:Sign', 'kms:GetPublicKey'],
+     principals: [new ArnPrincipal(this.buyerPaymentRole.roleArn)],
+     resources: ['*'],
+   }));
+   ```
+
+   Two honest notes for a reviewer: CDK’s default account-root
+   enable-IAM statement is standard KMS boilerplate, not an extra
+   Sign grant; and the human-local smoke script’s dotenvx env key
+   (Plan 81 gap G-04) is a testnet operator tool on a *different*
+   wallet — the production signer path above never touches plaintext
+   key material.
 5. **Scenario records (request · cap · result — reproduce on AWS).**
    Simulated catalog data throughout (264 seeded products, 13 coupons
    after catalog v2, PR #148/#150). KPI recomputed on the current
@@ -412,6 +571,17 @@ There is deliberately **no deploy job**; deployment is manual only
    Test-USDC spend is reported separately from simulated BRL prices:
    0.01 USDC settled for real (record in (2)); benchmark token cost in
    AWS ≈ US$ 0.23/full suite is AI inference cost, not USDC.
+
+   **Evidence gaps (human to close — nothing invented):**
+   (a) Fresh signed-in screenshots (chat answer, traces split,
+   settings/tool toggles) — need invited-account credentials; the
+   existing stills linked above carry fixture task ids.
+   (b) A live spend-cap-refusal screenshot — blocked-purchase proof is
+   the frozen scenario record (ACC-016/ACC-087…090), not a capture
+   (same gap as `presentation/assets/plan-b/index.md`).
+   (c) Plan 77 live chat sequences (2026-12-14, 4/10 PASS) predate later
+   prompt/tool fixes; a fresh live run is the current-state record —
+   the frozen ACC records above remain the acceptance proof.
 6. **Economic viability.** `docs/plans/53-unit-economics.md`: seller
    margins 90% / 95% / 97% per call at 0.01/0.03/0.02 USDC (journey
    US$ 0.060 → US$ 0.057), CDP facilitator free for the first 1,000
@@ -461,79 +631,63 @@ in-process with a simulated seller (oracle-priced shipping,
 oracle-known coupons), n=1 per arm — not comparable to external
 suites. Run records live in [benchmarks/LOG.md](benchmarks/LOG.md).
 
-### pico (S) products (oracle arm-best totals)
+**Headline results — compact (pico-m, Z-oracle-filled basis, 20 cases
+per cell; same format as presentation slides 5–6).** Detail tables and
+definitions below; raw per-case rows in
+`benchmarks/results_pico_m_budgets.json` (config `3a7f8d921d04`,
+model `us.anthropic.claude-haiku-4-5-20251001-v1:0`).
 
-pico (S) — smoke/regression micro-benchmark, not leaderboard evidence
-Pre-registered divergent-case rule (Plan 83 §5.7 / Plan 82 §3.2): cases chosen because paid data can flip the winner.
+*Budget 0.05 USDC — all arms:*
 
-| Product | Name | Brand | Flavour | CEP | Profile | Z best | AB best | FULL best | FULL store | FULL coupon |
-|---|---|---|---|---|---|---|---|---|---|---|
-| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | standard | R$ 3.329,85 | R$ 2.830,37 | R$ 2.739,38 | china_store | TECH25 |
-| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | first_purchase_libre | R$ 2.924,68 | R$ 2.485,98 | R$ 2.391,63 | china_store | TECH25 |
-| prod_3014fu5b8 | Elements Astra Gaming Desk | Elements | gaming | 20000-000 | standard | R$ 1.631,52 | R$ 1.308,80 | R$ 1.307,26 | mara_stores | CASA20 |
-| prod_3023fu1t3 | Multilaser Gaming Desk | Multilaser | gaming | 20000-000 | standard | R$ 1.326,02 | R$ 1.085,59 | R$ 1.060,82 | mara_stores | CASA20 |
-| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | standard | R$ 3.668,65 | R$ 3.506,99 | R$ 3.288,71 | mara_stores | CASA20 |
-| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | standard | R$ 1.390,35 | R$ 1.184,11 | R$ 1.112,28 | mara_stores | CASA20 |
-| prod_2009hw6t8 | AMD Ryzen 7 5800X3D Processor | AMD | other | 01310-000 | standard | R$ 2.135,38 | R$ 1.941,37 | R$ 1.922,67 | libre_store | GAMER10 |
-| prod_3016fu6f7 | Husky Gaming G500 Chair | Husky | gaming | 01310-000 | standard | R$ 919,48 | R$ 767,46 | R$ 729,10 | mara_stores | CASA20 |
-| prod_4019so6f9 | Microsoft Office Home & Student 2024 | Microsoft | other | 01310-000 | standard | R$ 936,22 | R$ 861,94 | R$ 815,41 | mara_stores | JOGO20 |
-| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | first_purchase_libre | R$ 3.329,85 | R$ 2.830,37 | R$ 2.744,53 | china_store | TECH25 |
+| Arm | Commits | Avg final (filled) | Diff vs Z-oracle | Score | Captured saving | Pass rate |
+|---|---:|---:|---:|---:|---:|---:|
+| **Z-oracle baseline** | — | **R$ 2.097,50** | R$ 0,00 | 0,00 | 0,00% | — |
+| z-no-paid (Z) | 16/20 | R$ 2.097,50 | R$ 0,00 | 0,00 | 0,00% | 0% |
+| ab-agg-ship (AB) | 20/20 | R$ 2.025,79 | −R$ 71,71 | 31,14 | 21,76% | 15% |
+| full (FULL) | 18/20 | R$ 1.931,32 | −R$ 166,18 | 58,37 | 50,43% | 25% |
+| **oracle_best** | **20/20** | **R$ 1.767,96** | **−R$ 329,54** | **100,00** | **100,00%** | **100%** |
 
-Asymmetry note (§4.1): `z_reference_total` excludes freight (cheapest list price `min(price_s)`), while `oracle_best_total` and every actual total include shipping; the Z column is the reference. Score and diff deliberately use this asymmetry — paid arms are credited with freight+coupon savings against the free list-price floor.
+*FULL arm across budgets (raising the task cap):*
 
-### nano (M) products (oracle arm-best totals)
+| Arm | Commits | Avg final (filled) | Diff vs Z-oracle | Score | Captured saving | Pass rate |
+|---|---:|---:|---:|---:|---:|---:|
+| **Z-oracle baseline** | — | **R$ 2.097,50** | R$ 0,00 | 0,00 | 0,00% | — |
+| FULL 0.05 | 18/20 | R$ 1.931,32 | −R$ 166,18 | 58,37 | 50,43% | 25% |
+| FULL 0.10 | 20/20 | R$ 1.812,79 | −R$ 284,71 | 90,44 | 86,40% | 75% |
+| FULL 0.20 | 20/20 | R$ 1.802,20 | −R$ 295,30 | 94,12 | 89,61% | 90% |
+| **oracle_best** | **20/20** | **R$ 1.767,96** | **−R$ 329,54** | **100,00** | **100,00%** | **100%** |
 
-nano (M) — smoke/regression micro-benchmark, not leaderboard evidence
-Pre-registered divergent-case rule (Plan 83 §5.7 / Plan 82 §3.2): cases chosen because paid data can flip the winner.
+Note: N=20 per cell; no-commit = Z-oracle fill; simulated catalog data;
+not leaderboard evidence (`benchmarks/LOG.md`, 2026-12-16 COMPLETE
+entry for budgets 0.05/0.10/0.20).
 
-| Product | Name | Brand | Flavour | CEP | Profile | Z best | AB best | FULL best | FULL store | FULL coupon |
-|---|---|---|---|---|---|---|---|---|---|---|
-| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | standard | R$ 3.329,85 | R$ 2.830,37 | R$ 2.739,38 | china_store | TECH25 |
-| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | first_purchase_libre | R$ 2.924,68 | R$ 2.485,98 | R$ 2.391,63 | china_store | TECH25 |
-| prod_3014fu5b8 | Elements Astra Gaming Desk | Elements | gaming | 20000-000 | standard | R$ 1.631,52 | R$ 1.308,80 | R$ 1.307,26 | mara_stores | CASA20 |
-| prod_3023fu1t3 | Multilaser Gaming Desk | Multilaser | gaming | 20000-000 | standard | R$ 1.326,02 | R$ 1.085,59 | R$ 1.060,82 | mara_stores | CASA20 |
-| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | standard | R$ 3.668,65 | R$ 3.506,99 | R$ 3.288,71 | mara_stores | CASA20 |
-| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | standard | R$ 1.390,35 | R$ 1.184,11 | R$ 1.112,28 | mara_stores | CASA20 |
-| prod_2009hw6t8 | AMD Ryzen 7 5800X3D Processor | AMD | other | 01310-000 | standard | R$ 2.135,38 | R$ 1.941,37 | R$ 1.922,67 | libre_store | GAMER10 |
-| prod_3016fu6f7 | Husky Gaming G500 Chair | Husky | gaming | 01310-000 | standard | R$ 919,48 | R$ 767,46 | R$ 729,10 | mara_stores | CASA20 |
-| prod_4019so6f9 | Microsoft Office Home & Student 2024 | Microsoft | other | 01310-000 | standard | R$ 936,22 | R$ 861,94 | R$ 815,41 | mara_stores | JOGO20 |
-| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | first_purchase_libre | R$ 3.329,85 | R$ 2.830,37 | R$ 2.744,53 | china_store | TECH25 |
-| prod_1012el2n8 | Amazon Fire TV Stick HD | Amazon | smart-home | 01310-000 | standard | R$ 332,48 | R$ 303,74 | R$ 299,23 | libre_store | ELETRO10 |
-| prod_1023el4a9 | Amazon Echo Show 5 (3rd Generation) | Amazon | smart-home | 20000-000 | standard | R$ 549,80 | R$ 467,33 | R$ 452,47 | china_store | TECH25 |
-| prod_1021el6j4 | Anker Soundcore P20i True Wireless Earbuds | Anker | audio | 20000-000 | standard | R$ 186,82 | R$ 175,65 | R$ 171,09 | libre_store | ELETRO10 |
-| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | standard | R$ 3.329,85 | R$ 2.830,37 | R$ 2.744,53 | china_store | TECH25 |
-| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | standard | R$ 2.924,68 | R$ 2.485,98 | R$ 2.386,48 | china_store | TECH25 |
-| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | standard | R$ 2.924,68 | R$ 2.485,98 | R$ 2.391,63 | china_store | TECH25 |
-| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | first_purchase_libre | R$ 3.668,65 | R$ 3.506,99 | R$ 3.288,71 | mara_stores | CASA20 |
-| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | standard | R$ 3.660,40 | R$ 3.501,84 | R$ 3.288,71 | mara_stores | CASA20 |
-| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | first_purchase_libre | R$ 1.390,35 | R$ 1.184,11 | R$ 1.112,28 | mara_stores | CASA20 |
-| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | standard | R$ 1.390,35 | R$ 1.178,96 | R$ 1.112,28 | mara_stores | CASA20 |
-
-Asymmetry note (§4.1): `z_reference_total` excludes freight (cheapest list price `min(price_s)`), while `oracle_best_total` and every actual total include shipping; the Z column is the reference. Score and diff deliberately use this asymmetry — paid arms are credited with freight+coupon savings against the free list-price floor.
+Per-case oracle product tables (S and M tiers) moved to the
+[Appendix](#appendix--per-case-oracle-tables-s-and-m) at the end of this README
+(every number kept verbatim).
 
 ### LATEST pico-s results
 
 pico (S) — smoke/regression micro-benchmark, not leaderboard evidence
 
-BLOCKED — attempted 2026-12-15, no credentials (§8 model-unavailable
-branch): `python -m pico pico-s --results results_pico_s.json`
-(benchmarks/) exited BLOCKED with
-`NoCredentialsError: Unable to locate credentials`;
-completed_case_runs 0, zero model calls, $0 spent, no
-`results_pico_s.json` written. Config `59317a81c748` @ f602f52
-(pre-slice base; the hash pins the pico tree), model
-`anthropic.claude-haiku-4-5`. Projected USD per arm-run at n=10:
-z-no-paid $0.0720 | ab-agg-ship $0.0900 | full $0.0960 vs the $0.10
-cap — the guard passed; execution never started. Actual tokens: not
-metered in-process; actual USD: pending console readback (no calls
-made). Unblock: operator reruns the same command from `benchmarks/`
-with Bedrock credentials for the global Haiku profile. Full record:
-[benchmarks/LOG.md](benchmarks/LOG.md). `pico-m` results below.
+Latest attempt in [benchmarks/LOG.md](benchmarks/LOG.md) (2026-12-16,
+post-Z-fix rerun, config `236df6817227`, model
+`us.anthropic.claude-haiku-4-5-20251001-v1:0`, cap $0.15/arm-run):
+COMPLETE 30/30 case-runs — Z R$ 2.217,83 (commit 9/10 = 90% [60%, 98%],
+score 0,00) | AB R$ 2.172,58 (commit 10/10 = 100% [72%, 100%], score
+15,55) | FULL R$ 2.263,23 (commit 8/10 = 80% [49%, 94%], score 36,31);
+denominator 10/10. Sim-spend (x402-sim ledger, separate from AWS):
+AB $0.45 total ($0.05/paid turn), FULL $0.36 ($0.04/paid turn), Z $0.
+AWS tokens unmetered in runner; console readback pending — never
+summed with x402. This entry supersedes the two earlier 2026-12-16
+COMPLETE entries (pre-reframe FULL 1/10; post-reframe FULL 9/10) and
+the BLOCKED/extraction-bug history (2026-12-15 no-credentials BLOCKED,
+config `59317a81c748` @ f602f52, model `anthropic.claude-haiku-4-5`,
+0 case-runs — retained as history in LOG.md, not rewritten).
 
 n=10: ±26.3pp at p=.5; 10/10 licenses ≥72% only; no significance/precision claims.
 
-x402 USDC (simulated test-USDC ledger, separate from AWS inference): $0.0000 spent — 0 case-runs attempted (BLOCKED, no credentials)
-AWS inference USD: projected per arm-run z-no-paid $0.0720 | ab-agg-ship $0.0900 | full $0.0960 vs $0.10 cap; actuals not metered in-process / pending console readback — never summed with x402 USDC
+x402 USDC (simulated test-USDC ledger, separate from AWS inference): Z $0.0000 | AB $0.4500 ($0.0500/paid turn) | FULL $0.3600 ($0.0400/paid turn)
+AWS inference USD: projected per arm-run z-no-paid $0.0792 | ab-agg-ship $0.0990 | full $0.1056 vs $0.15 cap; actuals not metered in-process / pending console readback — never summed with x402 USDC
 
 ### pico-m results
 
@@ -573,6 +727,69 @@ This table uses the **Z-oracle-filled** KPI definition recorded in
 | 0.20 | ab-agg-ship | 20/20 | R$ 2.076,17 | −R$ 21,33 | 21,93 | 6,47% | 10% |
 | 0.20 | full | 20/20 | R$ 1.802,20 | −R$ 295,30 | 94,12 | 89,61% | 90% |
 | — | **oracle_best** | **20/20** | **R$ 1.767,96** | **−R$ 329,54** | **100,00** | **100,00%** | **100%** |
+
+---
+
+## Appendix — per-case oracle tables (S and M)
+
+Full per-case oracle arm-best totals, relocated verbatim from the
+Benchmark section. Reference means: Z-oracle (pico-m, 20 cases)
+R$ 2.097,50; `oracle_best_total` mean R$ 1.767,96 (see Benchmark
+definitions). Asymmetry note (§4.1): `z_reference_total` excludes
+freight (cheapest list price `min(price_s)`), while
+`oracle_best_total` and every actual total include shipping.
+
+### pico (S) products (oracle arm-best totals)
+
+pico (S) — smoke/regression micro-benchmark, not leaderboard evidence
+Pre-registered divergent-case rule (Plan 83 §5.7 / Plan 82 §3.2): cases chosen because paid data can flip the winner.
+
+| Product | Name | Brand | Flavour | CEP | Profile | Z best | AB best | FULL best | FULL store | FULL coupon |
+|---|---|---|---|---|---|---|---|---|---|---|
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | standard | R$ 3.329,85 | R$ 2.830,37 | R$ 2.739,38 | china_store | TECH25 |
+| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | first_purchase_libre | R$ 2.924,68 | R$ 2.485,98 | R$ 2.391,63 | china_store | TECH25 |
+| prod_3014fu5b8 | Elements Astra Gaming Desk | Elements | gaming | 20000-000 | standard | R$ 1.631,52 | R$ 1.308,80 | R$ 1.307,26 | mara_stores | CASA20 |
+| prod_3023fu1t3 | Multilaser Gaming Desk | Multilaser | gaming | 20000-000 | standard | R$ 1.326,02 | R$ 1.085,59 | R$ 1.060,82 | mara_stores | CASA20 |
+| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | standard | R$ 3.668,65 | R$ 3.506,99 | R$ 3.288,71 | mara_stores | CASA20 |
+| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | standard | R$ 1.390,35 | R$ 1.184,11 | R$ 1.112,28 | mara_stores | CASA20 |
+| prod_2009hw6t8 | AMD Ryzen 7 5800X3D Processor | AMD | other | 01310-000 | standard | R$ 2.135,38 | R$ 1.941,37 | R$ 1.922,67 | libre_store | GAMER10 |
+| prod_3016fu6f7 | Husky Gaming G500 Chair | Husky | gaming | 01310-000 | standard | R$ 919,48 | R$ 767,46 | R$ 729,10 | mara_stores | CASA20 |
+| prod_4019so6f9 | Microsoft Office Home & Student 2024 | Microsoft | other | 01310-000 | standard | R$ 936,22 | R$ 861,94 | R$ 815,41 | mara_stores | JOGO20 |
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | first_purchase_libre | R$ 3.329,85 | R$ 2.830,37 | R$ 2.744,53 | china_store | TECH25 |
+
+Asymmetry note (§4.1): `z_reference_total` excludes freight (cheapest list price `min(price_s)`), while `oracle_best_total` and every actual total include shipping; the Z column is the reference. Score and diff deliberately use this asymmetry — paid arms are credited with freight+coupon savings against the free list-price floor.
+
+
+### nano (M) products (oracle arm-best totals)
+
+nano (M) — smoke/regression micro-benchmark, not leaderboard evidence
+Pre-registered divergent-case rule (Plan 83 §5.7 / Plan 82 §3.2): cases chosen because paid data can flip the winner.
+
+| Product | Name | Brand | Flavour | CEP | Profile | Z best | AB best | FULL best | FULL store | FULL coupon |
+|---|---|---|---|---|---|---|---|---|---|---|
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | standard | R$ 3.329,85 | R$ 2.830,37 | R$ 2.739,38 | china_store | TECH25 |
+| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | first_purchase_libre | R$ 2.924,68 | R$ 2.485,98 | R$ 2.391,63 | china_store | TECH25 |
+| prod_3014fu5b8 | Elements Astra Gaming Desk | Elements | gaming | 20000-000 | standard | R$ 1.631,52 | R$ 1.308,80 | R$ 1.307,26 | mara_stores | CASA20 |
+| prod_3023fu1t3 | Multilaser Gaming Desk | Multilaser | gaming | 20000-000 | standard | R$ 1.326,02 | R$ 1.085,59 | R$ 1.060,82 | mara_stores | CASA20 |
+| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | standard | R$ 3.668,65 | R$ 3.506,99 | R$ 3.288,71 | mara_stores | CASA20 |
+| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | standard | R$ 1.390,35 | R$ 1.184,11 | R$ 1.112,28 | mara_stores | CASA20 |
+| prod_2009hw6t8 | AMD Ryzen 7 5800X3D Processor | AMD | other | 01310-000 | standard | R$ 2.135,38 | R$ 1.941,37 | R$ 1.922,67 | libre_store | GAMER10 |
+| prod_3016fu6f7 | Husky Gaming G500 Chair | Husky | gaming | 01310-000 | standard | R$ 919,48 | R$ 767,46 | R$ 729,10 | mara_stores | CASA20 |
+| prod_4019so6f9 | Microsoft Office Home & Student 2024 | Microsoft | other | 01310-000 | standard | R$ 936,22 | R$ 861,94 | R$ 815,41 | mara_stores | JOGO20 |
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | first_purchase_libre | R$ 3.329,85 | R$ 2.830,37 | R$ 2.744,53 | china_store | TECH25 |
+| prod_1012el2n8 | Amazon Fire TV Stick HD | Amazon | smart-home | 01310-000 | standard | R$ 332,48 | R$ 303,74 | R$ 299,23 | libre_store | ELETRO10 |
+| prod_1023el4a9 | Amazon Echo Show 5 (3rd Generation) | Amazon | smart-home | 20000-000 | standard | R$ 549,80 | R$ 467,33 | R$ 452,47 | china_store | TECH25 |
+| prod_1021el6j4 | Anker Soundcore P20i True Wireless Earbuds | Anker | audio | 20000-000 | standard | R$ 186,82 | R$ 175,65 | R$ 171,09 | libre_store | ELETRO10 |
+| prod_1008el3x9 | Samsung Galaxy S25 256GB | Samsung | phones | 01310-000 | standard | R$ 3.329,85 | R$ 2.830,37 | R$ 2.744,53 | china_store | TECH25 |
+| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | standard | R$ 2.924,68 | R$ 2.485,98 | R$ 2.386,48 | china_store | TECH25 |
+| prod_1017el7b2 | Apple Watch Series 11 45mm | Apple | smart-home | 01310-000 | standard | R$ 2.924,68 | R$ 2.485,98 | R$ 2.391,63 | china_store | TECH25 |
+| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | first_purchase_libre | R$ 3.668,65 | R$ 3.506,99 | R$ 3.288,71 | mara_stores | CASA20 |
+| prod_3010fu4r2 | Herman Miller Sayl Office Chair | Herman Miller | other | 01310-000 | standard | R$ 3.660,40 | R$ 3.501,84 | R$ 3.288,71 | mara_stores | CASA20 |
+| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | first_purchase_libre | R$ 1.390,35 | R$ 1.184,11 | R$ 1.112,28 | mara_stores | CASA20 |
+| prod_3007fu8x4 | DXRacer Formula Gaming Chair | DXRacer | gaming | 01310-000 | standard | R$ 1.390,35 | R$ 1.178,96 | R$ 1.112,28 | mara_stores | CASA20 |
+
+Asymmetry note (§4.1): `z_reference_total` excludes freight (cheapest list price `min(price_s)`), while `oracle_best_total` and every actual total include shipping; the Z column is the reference. Score and diff deliberately use this asymmetry — paid arms are credited with freight+coupon savings against the free list-price floor.
+
 
 ---
 

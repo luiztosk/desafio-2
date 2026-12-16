@@ -1,0 +1,46 @@
+# x402 integration — live request/response transcript (2026-12-16, deployed seller)
+# Seller: https://lmbyehuz1g.execute-api.us-east-1.amazonaws.com
+# No auth, no payment signed for steps 1-2. No key material anywhere below.
+
+## 1) Free offers — price/coverage/update discovery (no payment)
+
+$ curl -s -i https://lmbyehuz1g.execute-api.us-east-1.amazonaws.com/offers
+
+HTTP/2 200
+content-type: application/json
+
+{"routes":[{"route":"/agregador/cupons","price_usdc":0.01,"coverage":"all_stores","refresh":"static"},{"route":"/loja/cupons/aplicaveis","price_usdc":0.03,"coverage":"per_store_cart","refresh":"static"},{"route":"/entregas/cotacoes","price_usdc":0.02,"coverage":"per_store_postal_code","refresh":"static"}],"currency":"USDC","network":"eip155:84532","seller":"0x965ce7380ef465177dBf3A0907C39f02Ff1A5e43"}
+
+## 2) Unpaid paid route — HTTP 402 offer (cheapest route, unsigned)
+
+$ curl -si "https://lmbyehuz1g.execute-api.us-east-1.amazonaws.com/agregador/cupons?limit=20"
+
+HTTP/2 402
+payment-required: eyJ4NDAyVmVyc2lvbiI6MiwiZXJyb3IiOiJQYXltZW50IHJlcXVpcmVkIiwiYWNjZXB0cyI6W3sic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMyIiwiYXNzZXQiOiIweDAzNkNiRDUzODQyYzU0MjY2MzRlNzkyOTU0MWVDMjMxOGYzZENGN2UiLCJhbW91bnQiOiIxMDAwMCIsInBheVRvIjoiMHg5NjVjZTczODBlZjQ2NTE3N2RCZjNBMDkwN0MzOWY0MkZmMUE1ZTQzIiwibWF4VGltZW91dFNlY29uZHMiOjM2MDAsImV4dHJhIjp7Im5hbWUiOiJVU0RDIiwidmVyc2lvbiI6IjIifX1dLCJleHRlbnNpb25zIjp7InNlbGxlciI6IjB4OTY1Y2U3MzgwZWY0NjUxNzdkQmYzQTA5MDdDMzlmMDJGZjFBNWU0MyIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MzIifX0=
+
+{"x402Version":2,"error":"Payment required","resource":null,"accepts":[{"scheme":"exact","network":"eip155:84532","asset":"0x036CbD53842c5426634e7929541eC2318f3dCF7e","amount":"10000","payTo":"0x965ce7380ef465177dBf3A0907C39f02Ff1A5e43","maxTimeoutSeconds":3600,"extra":{"name":"USDC","version":"2"}}],"extensions":{"seller":"0x965ce7380ef465177dBf3A0907C39f02Ff1A5e43","network":"eip155:84532"}}
+
+# Decoded PAYMENT-REQUIRED header (base64 -> JSON, amount shown raw):
+#   scheme=exact, network=eip155:84532 (Base Sepolia), asset=USDC 0x036C..CF7e,
+#   amount=10000 (= 0.01 USDC, 6 decimals), payTo=0x965c..5e43,
+#   extra={name:USDC, version:2}  ->  EIP-712 domain for TransferWithAuthorization
+# The other two routes announce the same shape with amount 30000 (0.03) and 20000 (0.02).
+
+## 3) Signed purchase — CLI client signs EIP-3009 on Base Sepolia, retries, settles
+# Repo CLI client: scripts/smoke_live_x402.py (Plan 40). Human-operated:
+# BUYER_PRIVATE_KEY is read by env NAME only (dotenvx-injected, value never
+# printed); script-local EIP-712 signer; production KMS path untouched.
+# Facilitator is called BY THE SELLER (CDP); buyer pays no gas.
+# Verbatim run log: docs/assets/entrega/x402-live-run.log
+
+$ dotenvx run -- uv run --no-env-file python scripts/smoke_live_x402.py --live \
+    --seller-base-url https://lmbyehuz1g.execute-api.us-east-1.amazonaws.com
+
+-> GET /offers (pin seller/price) -> GET /agregador/cupons?limit=20 unsigned -> 402
+-> verify accepts (amount/asset/network/recipient vs reserve) -> sign once ->
+   signed retry (PAYMENT-SIGNATURE / X-PAYMENT headers) -> seller verify ->
+   resource handler -> CDP settle -> 200 + PAYMENT-RESPONSE header
+-> delivered resource: {"coupons":[{store,code,discount_pct,valid_until,first_purchase_only} x13]}
+-> on-chain settle tx 0x6047c51d9ab906e685ff875785204dcf6b272360991711d7b81ffb41383ea497
+   (Blockscout: status ok, 10000 raw = 0.01 USDC, buyer 0x5D2f..86b24 -> seller
+   0x965c..5e43, 2026-12-16T16:40:13Z, block 72586722) — see x402-settlement.png
