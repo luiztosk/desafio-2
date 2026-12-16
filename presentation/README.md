@@ -46,9 +46,9 @@ Print stylesheet stacks all stations for PDF handout.
 | Time | Station | Slide beat |
 |---|---|---|
 | 0:00–0:20 | Título | Hook: a melhor oferta toda vez (Sêneca) |
-| 0:20–1:20 | Problema (#/2) | Cupons e Frete: um jogo de azar — como é hoje (cupons na sorte, frete no fim); KPI custo médio final/pedido; baseline R$ 188,27 |
+| 0:20–1:20 | Problema (#/2) | Cupons e Frete: um jogo de azar — como é hoje (cupons na sorte, frete no fim); KPI custo médio final/pedido; card: média Z Nano-M R$ 2.097,50 (oráculo, 20 casos) |
 | 1:20–3:20 | Solução (#/3) | Diagrama do fluxo (product_catalog grátis → loja específica? → caminho exato / melhores ofertas → apresentar); teto verificado antes de assinar |
-| 3:20–6:20 | Resultado (#/4) | Demo AWS + KPI com ferramentas pagas R$ 185,67 vs sem ferramentas R$ 188,27; PRIMEIRA30 −R$ 18,20; tx real 0xe6ff…a88e |
+| 3:20–6:20 | Resultado (#/4) | Demo AWS + KPI com ferramentas pagas R$ 185,67 vs sem ferramentas R$ 188,27; Galaxy S25 −R$ 585,32; tx real 0xe6ff…a88e |
 | (reserva) | Bench (#/5) | Placeholder: execução pendente, tabela com/sem ferramentas vazia |
 | (reserva) | Como (#/6) | Gauntlet horizontal: Specifier → Human freeze → Coder → Cleaner (CRAP < 10) → Architect → Hardender (mutmut survived=0) → QA clean-context → Human sign-off; Merge (coordinator) fecha o loop; engraving ao lado |
 | (reserva · perguntas) | Mutação I–II (#/7–8) | 2 slides: operadores/expressões/constantes (signer) → quais testes escrever? (_29 morto pelo teste endurecido); 764 → 3.944 kills, 0 sobreviventes (Plan 74 §3.2) |
