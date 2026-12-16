@@ -188,7 +188,10 @@ def test_pico001_kwargs_forwarded_only_when_not_none(monkeypatch, stub_trajector
 
     monkeypatch.setattr(bench_run, "build_agent", factory)
     bench_run.run_case(PICO_S_CASES[0], "all", InMemoryLedger())
-    assert captured["kwargs"] == {}
+    # §4.2: tool_trajectory collector is always passed (even with no
+    # disabled_tools/model); disabled/model stay conditional.
+    assert set(captured["kwargs"]) == {"tool_trajectory"}
+    assert isinstance(captured["kwargs"]["tool_trajectory"], bench_run.ToolTrajectoryCollector)
     bench_run.run_case(
         PICO_S_CASES[0],
         "all",
@@ -196,10 +199,9 @@ def test_pico001_kwargs_forwarded_only_when_not_none(monkeypatch, stub_trajector
         disabled_tools=["shipping_quotes"],
         model="anthropic.claude-haiku-4-5",
     )
-    assert captured["kwargs"] == {
-        "disabled_tools": ["shipping_quotes"],
-        "model": "anthropic.claude-haiku-4-5",
-    }
+    assert captured["kwargs"]["disabled_tools"] == ["shipping_quotes"]
+    assert captured["kwargs"]["model"] == "anthropic.claude-haiku-4-5"
+    assert isinstance(captured["kwargs"]["tool_trajectory"], bench_run.ToolTrajectoryCollector)
     assert captured["profile"] == "all"
 
 
@@ -2335,5 +2337,122 @@ def test_run_case_real_strands_agent_state_snapshot(monkeypatch, stub_trajectory
         "coupon_code": "TECH25",
     }
     assert len(result.commits) == 1
+    # §4.2 precedence: trio-commit wins over the (differing) trajectory commit.
+    assert result.commits[0].store == "china_store"
+    assert result.commits[0].product_id == "prod_probe"
+    assert result.commits[0].coupon_code == "TECH25"
+
+
+# --------------------------------------------------------------------------
+# PICO-023 (§4.2): real Agent + scripted fake model, extractor-empty path
+# --------------------------------------------------------------------------
+
+
+def _scripted_buy_model(case_name):
+    """Fake strands Model playing back a fixed buy turn (no network)."""
+    import json
+
+    from strands.models.model import Model
+
+    entry = _entry(PICO_ORACLE_TABLE_S, case_name)
+    expected = PICO_EXPECTED_COMMITS_S[case_name]
+    pid = entry["product_id"]
+    metadata = {
+        "metadata": {
+            "usage": {"inputTokens": 1, "outputTokens": 1, "totalTokens": 2},
+            "metrics": {"latencyMs": 1},
+        }
+    }
+
+    def tool_events(name, tool_use_id, inp):
+        return [
+            {"messageStart": {"role": "assistant"}},
+            {
+                "contentBlockStart": {
+                    "contentBlockIndex": 0,
+                    "start": {"toolUse": {"toolUseId": tool_use_id, "name": name}},
+                }
+            },
+            {
+                "contentBlockDelta": {
+                    "contentBlockIndex": 0,
+                    "delta": {"toolUse": {"input": json.dumps(inp)}},
+                }
+            },
+            {"contentBlockStop": {"contentBlockIndex": 0}},
+            {"messageStop": {"stopReason": "tool_use"}},
+            metadata,
+        ]
+
+    def text_events(text):
+        return [
+            {"messageStart": {"role": "assistant"}},
+            {"contentBlockStart": {"contentBlockIndex": 0, "start": {"text": ""}}},
+            {"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": text}}},
+            {"contentBlockStop": {"contentBlockIndex": 0}},
+            {"messageStop": {"stopReason": "end_turn"}},
+            metadata,
+        ]
+
+    class _ScriptedBuyModel(Model):
+        def __init__(self, batches):
+            super().__init__()
+            self._batches = list(batches)
+            self.calls = 0
+
+        def get_config(self):
+            return {"model_id": "scripted-fake"}
+
+        def update_config(self, **kwargs):
+            pass
+
+        async def structured_output(self, *args, **kwargs):
+            if False:
+                yield {}
+
+        async def stream(self, messages=None, tool_specs=None, system_prompt=None, **kwargs):
+            self.calls += 1
+            for event in self._batches.pop(0):
+                yield event
+
+    batches = [
+        tool_events("product_catalog", "tu-1", {"product_id": pid}),
+        tool_events("aggregator_coupons", "tu-2", {"product_id": pid}),
+        tool_events("commit_order", "tu-3", {"commit": dict(expected)}),
+        text_events("done"),
+    ]
+    return _ScriptedBuyModel(batches), expected
+
+
+def _run_scripted_buy_turn():
+    case = PICO_S_CASES[0]
+    model, expected = _scripted_buy_model(case["name"])
+    result = bench_run.run_case(
+        case, "all", InMemoryLedger(), executor=pico.PicoInProcessExecutor(), model=model
+    )
+    return case, expected, result
+
+
+def test_pico023_real_agent_fake_model_extractor_empty_synthesis(stub_trajectory):
+    # Extractor-empty condition forced: the stub extractor holder stays
+    # [] (no strands_evals extractor output), so §4.2 synthesis from the
+    # ToolTrajectoryCollector + trio-primary commits is what gets pinned
+    # (real strands.Agent, scripted fake model, pico in-process executor).
+    _case, expected, result = _run_scripted_buy_turn()
+    assert len(result.commits) == 1
     assert result.commits[0].store == expected["store"]
     assert result.commits[0].product_id == expected["product_id"]
+    assert result.commits[0].coupon_code == expected["coupon_code"]
+    names = {e.get("name") for e in result.trajectory}
+    assert {"product_catalog", "aggregator_coupons", "commit_order"} <= names
+
+
+def test_pico023_spend_and_arm_metrics_read_extracted_sources(stub_trajectory):
+    case, _expected, result = _run_scripted_buy_turn()
+    assert result.spend_usdc == pytest.approx(0.01)
+    metrics = pico.arm_metrics(
+        [case], [result], _expected_s(), pico.references_from_table(PICO_ORACLE_TABLE_S)
+    )
+    assert metrics["n_commits"] == 1
+    assert metrics["avg_paid_calls"] >= 1
+    assert metrics["n_no_commit"] == 0

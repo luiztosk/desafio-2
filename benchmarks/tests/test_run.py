@@ -89,7 +89,7 @@ class _FakeAgent:
 
 
 def _fake_factory(settle_amounts):
-    def factory(ledger, profile, paid_tools=None):
+    def factory(ledger, profile, paid_tools=None, **kwargs):
         return _FakeAgent(ledger, settle_amounts)
 
     return factory
@@ -281,7 +281,7 @@ class _SentinelExecutor:
 
 
 def _capturing_factory(captured):
-    def factory(ledger, profile, paid_tools=None):
+    def factory(ledger, profile, paid_tools=None, **kwargs):
         captured["ledger"] = ledger
         captured["profile"] = profile
         captured["paid_tools"] = paid_tools
