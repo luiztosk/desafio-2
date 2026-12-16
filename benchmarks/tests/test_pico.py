@@ -2270,3 +2270,70 @@ def test_pico008_amended_regional_zero_cases_at_015_default():
     model = pico.PICO_MODEL_ID
     assert pico.projected_arm_run_usd(pico.ARM_FULL, 0, model) == 0.0
     assert pico.arm_within_cap(pico.ARM_FULL, 0, "pico-s", model) is True
+
+
+# --------------------------------------------------------------------------
+# Regression (slice/pico-state-iter): real Strands AgentState snapshot
+# --------------------------------------------------------------------------
+
+
+def test_agent_state_snapshot_non_iterable_fake_state():
+    class _FakeState:
+        def __init__(self):
+            self._data = {
+                "product_id": "p1",
+                "locked_store": None,
+                "coupon_code": "C1",
+                "other": "x",
+            }
+
+        def get(self, key):
+            return self._data.get(key)
+
+        def __iter__(self):
+            raise AssertionError("agent state must not be iterated")
+
+    agent = types.SimpleNamespace(state=_FakeState())
+    # Per-key path: non-sync keys filtered, None values dropped.
+    assert bench_run._agent_state_snapshot(agent) == {"product_id": "p1", "coupon_code": "C1"}
+
+
+def test_agent_state_snapshot_plain_dict_preserves_none_and_filters():
+    agent = types.SimpleNamespace(state={"product_id": "p1", "locked_store": None, "other": 1})
+    assert bench_run._agent_state_snapshot(agent) == {"product_id": "p1", "locked_store": None}
+    assert bench_run._agent_state_snapshot(types.SimpleNamespace(state={})) == {}
+    assert bench_run._agent_state_snapshot(types.SimpleNamespace()) == {}
+
+
+def test_run_case_real_strands_agent_state_snapshot(monkeypatch, stub_trajectory):
+    import strands
+
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "fake-for-construction-only")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "fake-for-construction-only")
+
+    class _RealStateAgent(strands.Agent):
+        def __call__(self, *args, **kwargs):
+            self.state.set("product_id", "prod_probe")
+            self.state.set("locked_store", "china_store")
+            self.state.set("coupon_code", "TECH25")
+            self.state.set("unrelated_key", "ignored")
+            return "ok"
+
+    agent = _RealStateAgent(tools=[], callback_handler=None)
+    case = PICO_S_CASES[0]
+    expected = PICO_EXPECTED_COMMITS_S[case["name"]]
+    stub_trajectory["trajectory"] = [{"name": "commit_order", "input": expected}]
+    monkeypatch.setattr(bench_run, "build_agent", lambda *args, **kwargs: agent)
+
+    result = bench_run.run_case(case, "all", InMemoryLedger())
+
+    assert result.agent_state == {
+        "product_id": "prod_probe",
+        "locked_store": "china_store",
+        "coupon_code": "TECH25",
+    }
+    assert len(result.commits) == 1
+    assert result.commits[0].store == expected["store"]
+    assert result.commits[0].product_id == expected["product_id"]

@@ -43,6 +43,11 @@ except ImportError:  # pragma: no cover
     PaidTools = None  # type: ignore[assignment]
 
 try:
+    from buyer_api.stores import AGENT_STATE_SYNC_KEYS
+except ImportError:  # pragma: no cover
+    AGENT_STATE_SYNC_KEYS = ()
+
+try:
     from strands_evals import Case, Experiment
 except ImportError:  # pragma: no cover
     Case = None  # type: ignore[assignment]
@@ -101,6 +106,30 @@ def _paid_tools(ledger, executor=None) -> list:
         tools.store_applicable_coupons,
         tools.shipping_quotes,
     ]
+
+
+def _agent_state_snapshot(agent: Any) -> dict[str, Any]:
+    """Snapshot ``agent.state`` filtered to ``AGENT_STATE_SYNC_KEYS``.
+
+    Real Strands ``AgentState`` is not iterable and not ``dict()``-able
+    (its class is ``JSONSerializableDict``); only its public ``get()``
+    API is used, never iteration. Semantics by state shape:
+
+    - plain dict (offline fakes): keep sync keys present via
+      ``key in state`` (explicit ``None`` values preserved).
+    - real AgentState / ``get(key)``-only state: per-key ``get``;
+      keep non-``None`` values (missing and ``None`` are
+      indistinguishable there, and both stay out of the snapshot).
+
+    Non-sync keys never leak into the snapshot.
+    """
+    state = getattr(agent, "state", None)
+    if isinstance(state, dict):
+        return {k: state[k] for k in AGENT_STATE_SYNC_KEYS if k in state}
+    get = getattr(state, "get", None)
+    if not callable(get):
+        return {}
+    return {k: v for k in AGENT_STATE_SYNC_KEYS if (v := get(k)) is not None}
 
 
 def _run_case_build_kwargs(disabled_tools, model) -> dict[str, Any]:
@@ -166,7 +195,7 @@ def run_case(
         output=str(response),
         trajectory=trajectory,
         invocation_state=inv.model_dump(),
-        agent_state=dict(agent.state),
+        agent_state=_agent_state_snapshot(agent),
         commits=commits,
         spend_usdc=spend_usdc,
         blocked_calls=blocked,
