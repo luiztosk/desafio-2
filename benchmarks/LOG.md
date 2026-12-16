@@ -13,7 +13,7 @@ Entry template:
 - date: YYYY-MM-DD | commit: <short> | model: <profile id> | config: <12-hex sha256 of canonical {tier, arms, cap, model_id, case names}>
 - projected_usd: <per arm> | actual tokens: not metered in-process | actual_usd: <readback|pending>
 - x402_usdc (simulated test-USDC, separate from AWS): total <…> | per paid turn <…>
-- aws_inference_usd: projected <per arm vs $0.10 cap> | actual: not metered in-process / pending console readback
+- aws_inference_usd: projected <per arm vs effective cap (default $0.15 S / $1.00 M, or recorded --cap-usd override)> | actual: not metered in-process / pending console readback
 - headline: Z R$… (commit …, score …) | AB R$… (diff −R$…, commit …, score …) | FULL R$… (diff −R$…, commit …, score …) | denom>0: S 10/10, M 19/20 (excluded counted)
 - no_commit_failures: Z [<case ids>] (n) | AB [<case ids>] (n) | FULL [<case ids>] (n)
 - notes: <waivers, aborts, console readback>

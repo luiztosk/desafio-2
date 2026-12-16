@@ -113,15 +113,17 @@ from sim_data import CATALOG as SIM_CATALOG
 # Constants (Plan 82 §1-§6)
 # --------------------------------------------------------------------------
 
-PICO_S_CAP_PER_ARM_RUN_USD = 0.10
+# Human decision 2026-12-16: pico-s cap raised $0.10 -> $0.15 permanent (Plan 82 amendment 4).
+PICO_S_CAP_PER_ARM_RUN_USD = 0.15
 PICO_M_CAP_PER_ARM_RUN_USD = 1.00
 TIER_CAPS_USD = {
     "pico-s": PICO_S_CAP_PER_ARM_RUN_USD,
     "pico-m": PICO_M_CAP_PER_ARM_RUN_USD,
 }
 
-#: Global (non-regional) Haiku 4.5 profile id; premium factor 1.0 (§5/§8).
-PICO_MODEL_ID = "anthropic.claude-haiku-4-5"
+#: Regional Haiku 4.5 profile id (buyer default, amendment 3 PICO-021);
+#: the former global profile id is invalid on Bedrock. Premium x1.10 applies.
+PICO_MODEL_ID = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 
 ARM_Z = "z-no-paid"
 ARM_AB = "ab-agg-ship"
@@ -763,10 +765,11 @@ def build_oracle_table(cases: list[dict[str, Any]], tier: str | None = None) -> 
 # --------------------------------------------------------------------------
 
 
-def tier_cap_usd(tier: str) -> float:
+def tier_cap_usd(tier: str, cap_override: float | None = None) -> float:
+    """Effective per-arm-run cap: waiver override when given, else tier constant."""
     if tier not in TIER_CAPS_USD:
         raise ValueError(f"unknown pico tier: {tier!r}")
-    return TIER_CAPS_USD[tier]
+    return float(cap_override) if cap_override is not None else TIER_CAPS_USD[tier]
 
 
 def model_premium(model_id: str | None) -> float:
@@ -780,8 +783,10 @@ def projected_arm_run_usd(arm: str, n_cases: int, model_id: str | None = None) -
     return HIGH_PER_CASE_USD[arm] * n_cases * model_premium(model_id)
 
 
-def arm_within_cap(arm: str, n_cases: int, tier: str, model_id: str | None = None) -> bool:
-    return projected_arm_run_usd(arm, n_cases, model_id) <= tier_cap_usd(tier) + 1e-12
+def arm_within_cap(
+    arm: str, n_cases: int, tier: str, model_id: str | None = None, cap_usd: float | None = None
+) -> bool:
+    return projected_arm_run_usd(arm, n_cases, model_id) <= tier_cap_usd(tier, cap_usd) + 1e-12
 
 
 # --------------------------------------------------------------------------
@@ -1290,12 +1295,12 @@ def x402_cost_line(metrics_by_arm: dict[str, dict[str, Any]] | None) -> str:
     )
 
 
-def aws_cost_line(n_cases: int, tier: str) -> str:
-    """PICO-019 line (b): AWS/inference projection vs cap; actuals pending."""
+def aws_cost_line(n_cases: int, tier: str, cap_usd: float | None = None) -> str:
+    """PICO-019 line (b): AWS/inference projection vs effective cap; actuals pending."""
     try:
-        cap = tier_cap_usd(tier)
+        cap = tier_cap_usd(tier, cap_usd)
     except ValueError:
-        cap = PICO_S_CAP_PER_ARM_RUN_USD
+        cap = float(cap_usd) if cap_usd is not None else PICO_S_CAP_PER_ARM_RUN_USD
     segments = " | ".join(
         f"{arm} ${projected_arm_run_usd(arm, n_cases, PICO_MODEL_ID):.4f}" for arm in ARM_IDS
     )
@@ -1518,7 +1523,15 @@ def pico_config_hash(
     model_id: str | None,
     case_names: Any,
 ) -> str:
-    """12-hex sha256 of canonical {tier, arms, cap, model_id, case names}."""
+    """12-hex sha256 of canonical {tier, arms, cap, model_id, case names}.
+
+    ``cap_per_arm_run_usd`` is the *effective* cap: a waiver override
+    (PICO-022) therefore changes the digest deliberately and is never
+    silent. With the regional default model (PICO-021) the default
+    digest differs from the pre-amendment global-id digest
+    (``59317a81c748`` for the S tier at global/0.10) because both the
+    model id and, when used, the cap are hash inputs.
+    """
     payload = {
         "tier": tier,
         "arms": list(arm_ids),
@@ -1554,6 +1567,18 @@ def _x402_log_line(x402_totals: dict[str, tuple[float | None, float | None]] | N
     return "- x402_usdc (simulated test-USDC, separate from AWS): " + " | ".join(segments)
 
 
+def _cap_override_line(tier: str, cap_override: float) -> str:
+    """Waiver recording line, rendered only when an override was used (PICO-022)."""
+    try:
+        default_cap = tier_cap_usd(tier)
+    except ValueError:
+        default_cap = PICO_S_CAP_PER_ARM_RUN_USD
+    return (
+        f"- cap_override_usd: ${float(cap_override):.2f} (waiver override recorded; "
+        f"default cap ${default_cap:.2f}, effective cap ${float(cap_override):.2f})"
+    )
+
+
 def render_log_entry(
     *,
     date: str,
@@ -1568,6 +1593,7 @@ def render_log_entry(
     model_id: str | None = None,
     x402_totals: dict[str, tuple[float | None, float | None]] | None = None,
     no_commit_by_arm: dict[str, Any] | None = None,
+    cap_override: float | None = None,
 ) -> str:
     """One LOG entry (§6): date/commit/model/config pins, two-line cost
     disclosure (never summed), headline, named no-commit failures."""
@@ -1578,14 +1604,16 @@ def render_log_entry(
     aws_line = (
         "- aws_inference_usd: projected "
         + projected
-        + f" vs ${tier_cap_usd(tier) if tier in TIER_CAPS_USD else PICO_S_CAP_PER_ARM_RUN_USD:.2f} cap"
+        + f" vs ${tier_cap_usd(tier, cap_override) if tier in TIER_CAPS_USD else (float(cap_override) if cap_override is not None else PICO_S_CAP_PER_ARM_RUN_USD):.2f} cap"
         + " | actual: not metered in-process / pending console readback"
     )
+    override_lines = [_cap_override_line(tier, cap_override)] if cap_override is not None else []
     return "\n".join(
         [
             f"## {date} — {tier} — {status}",
             f"- date: {date} | commit: {short_commit} | model: {model_id or '—'} | config: {config_digest}",
             f"- projected_usd: {projected} | actual tokens: not metered in-process | actual_usd: {actual_usd}",
+            *override_lines,
             _x402_log_line(x402_totals),
             aws_line,
             f"- headline: {headline}",
@@ -1619,8 +1647,10 @@ def _load_pico_tier(tier: str) -> tuple[list[Any], dict[str, OrderCommit], dict[
     return cases, expected, references
 
 
-def _pico_preflight(tier: str, cases: list[Any], model_id: str | None) -> tuple[dict[str, Any], list[str]]:
-    cap = TIER_CAPS_USD[tier]
+def _pico_preflight(
+    tier: str, cases: list[Any], model_id: str | None, cap_override: float | None = None
+) -> tuple[dict[str, Any], list[str]]:
+    cap = tier_cap_usd(tier, cap_override)
     projections = {arm: projected_arm_run_usd(arm, len(cases), model_id) for arm in ARM_IDS}
     digest = pico_config_hash(tier, ARM_IDS, cap, model_id, [c["name"] for c in cases])
     result: dict[str, Any] = {
@@ -1628,6 +1658,8 @@ def _pico_preflight(tier: str, cases: list[Any], model_id: str | None) -> tuple[
         "status": "BLOCKED",
         "model_id": model_id,
         "config_hash": digest,
+        "cap_usd": cap,
+        "cap_override_usd": cap_override,
         "cap_per_arm_run_usd": cap,
         "projections_usd": projections,
         "error": None,
@@ -1732,15 +1764,19 @@ def run_pico(
     go: bool = False,
     model_id: str | None = PICO_MODEL_ID,
     results_path: str | None = None,
+    cap_usd: float | None = None,
 ) -> dict[str, Any]:
     """Run one pico tier in-process. ``pico-m`` refuses without ``go``.
 
-    Guard first (§5/§8): any arm projected over the tier cap aborts the
-    whole tier run as BLOCKED before any agent is constructed. Arms run
-    sequentially, one case at a time, fresh ledger + executor per case.
-    A mid-run error stops the sweep (COMPLETE/PARTIAL/BLOCKED honestly;
-    never fabricated numbers). Results JSON is written only when the
-    caller provides ``results_path`` and at least one case-run completed.
+    Guard first (§5/§8): any arm projected over the effective cap
+    (tier default, or the ``cap_usd`` waiver override when given —
+    recorded in the result as ``cap_usd``/``cap_override_usd``) aborts
+    the whole tier run as BLOCKED before any agent is constructed.
+    Arms run sequentially, one case at a time, fresh ledger +
+    executor per case. A mid-run error stops the sweep
+    (COMPLETE/PARTIAL/BLOCKED honestly; never fabricated numbers).
+    Results JSON is written only when the caller provides
+    ``results_path`` and at least one case-run completed.
     """
     if tier == "pico-m" and not go:
         raise PicoMRunRefused(
@@ -1750,7 +1786,7 @@ def run_pico(
     if tier not in TIER_CAPS_USD:
         raise ValueError(f"unknown pico tier: {tier!r}")
     cases, expected, references = _load_pico_tier(tier)
-    result, over = _pico_preflight(tier, cases, model_id)
+    result, over = _pico_preflight(tier, cases, model_id, cap_override=cap_usd)
     if over:
         return result
 
@@ -1782,9 +1818,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("tier", nargs="?", default="pico-s")
     parser.add_argument("--go", action="store_true", help="explicit authorization (required for pico-m)")
     parser.add_argument("--model", default=PICO_MODEL_ID)
+    parser.add_argument(
+        "--cap-usd",
+        type=float,
+        default=None,
+        help="waiver override of the per-arm-run cap (recorded when used, PICO-022)",
+    )
     parser.add_argument("--results", default=None)
     args = parser.parse_args(argv)
-    outcome = run_pico(args.tier, go=args.go, model_id=args.model, results_path=args.results)
+    outcome = run_pico(
+        args.tier, go=args.go, model_id=args.model, results_path=args.results, cap_usd=args.cap_usd
+    )
     print(
         json.dumps(
             {
@@ -1792,6 +1836,8 @@ def main(argv: list[str] | None = None) -> int:
                 "status": outcome["status"],
                 "error": outcome["error"],
                 "config_hash": outcome["config_hash"],
+                "cap_usd": outcome.get("cap_usd"),
+                "cap_override_usd": outcome.get("cap_override_usd"),
                 "projections_usd": outcome["projections_usd"],
                 "completed_case_runs": outcome["completed_case_runs"],
             },

@@ -2,7 +2,7 @@
 
 > **Status: DRAFT spec for human freeze.** Human-approved substance via
 > coordinator (2026-12-15); acceptance ids below are **frozen-for-this-slice**
-> PICO-001…020. No `features/**` edit is proposed or permitted by this slice.
+> PICO-001…022. No `features/**` edit is proposed or permitted by this slice.
 > **Amendment (2026-12-15, pre-first-run):** §4 KPI scoring/reference override
 > (§4.1) + §6/§7/§8/§10 updates supersede earlier diff/score wording; the rest
 > of this plan stands. No live run had happened at amendment time (§8).
@@ -10,6 +10,17 @@
 > PICO-018 Wilson commit-rate intervals, PICO-019 two-line cost disclosure,
 > PICO-020 header/LOG pins + named failures; display aliases `pico (S)` /
 > `nano (M)` (§1). Human score design unchanged; no conflict.
+> **Amendment 3 (2026-12-16 loop-back, pre-first-run, zero spend):** global
+> Haiku id invalid on Bedrock (ValidationException, coordinator-verified);
+> pico default model is the buyer's regional id (premium branch applies,
+> FULL $0.1056 > $0.10 default cap → correctly BLOCKED). Human waiver:
+> `--cap-usd 0.11` for the first run only, recorded when used (§5, §8).
+> **Amendment 4 (2026-12-16, human decision):** pico-S tier cap becomes
+> **$0.15 permanent** (`PICO_S_CAP_PER_ARM_RUN_USD` 0.10→0.15, code comment
+> required); waiver framing retired — ASM-CAP is human-confirmed
+> $0.15/arm-run. `--cap-usd` override kept (records whenever used).
+> Historical BLOCKED-at-$0.10 LOG/§10 facts stay as append-only history;
+> this amendment supersedes going forward (§1, §5, §8).
 > Authority: ADR 0001 (oracle `compute_final_price` is sole price truth;
 > `commit_order` carries no prices), ADR 0005 (human acceptance before coding,
 > pinned gates are the only truth), Plan 51 (token model), Plan 53
@@ -35,14 +46,16 @@
   small/medium sweep tiers without implying public-benchmark comparability;
   results are never comparable to external suites (simulated catalog,
   simulated UFDC ledger, single model, n=1 per arm).
-- **Caps (named constants, ASM-CAP — see §9):**
-  `PICO_S_CAP_PER_ARM_RUN_USD = 0.10`, `PICO_M_CAP_PER_ARM_RUN_USD = 1.00`.
+- **Caps (named constants, ASM-CAP — human-confirmed 2026-12-16,
+  amendment 4):** `PICO_S_CAP_PER_ARM_RUN_USD = 0.15`,
+  `PICO_M_CAP_PER_ARM_RUN_USD = 1.00` (code comment at the constant must
+  cite this human decision + date).
   A *run* is one arm sweep over one tier's cases (S: 10 case-runs; M: 20).
-  Rationale: at Plan 51 HIGH anchors a full 3-arm S sweep projects ≈$0.21,
-  so a tier-total $0.10 cap is arithmetically unreachable for Haiku 4.5 at
-  any quality-preserving invocation count; per-arm-run is the only reading
-  under which the human <$0.10/<$1.00 caps bind. Tier totals are always
-  reported alongside (never hidden).
+  Rationale: at Plan 51 HIGH anchors a full 3-arm S sweep projects
+  ≈$0.28 at the regional default (§5), so a tier-total cap at this scale
+  is arithmetically unreachable for Haiku 4.5; per-arm-run is the human-
+  confirmed reading. Tier totals (≈$0.2838 regional S) are always
+  reported alongside (never gated, never hidden).
 - **Scope of this slice:** code + data + first `pico-s` run + README/LOG
   records (§6, §8). `pico-m` is data + oracle table only.
 
@@ -255,7 +268,7 @@ actual_total = compute_final_price(last commit, inv)   # incl. shipping
   §3.1 oracle arm-best totals (incl. shipping) with the asymmetry footnote
   (§6) — the two table families intentionally use different bases.
 
-## 5. Cost guard (PICO-008)
+## 5. Cost guard (PICO-008, PICO-021, PICO-022)
 
 Pure function, no network, no model: `projected_arm_run_usd(arm, n_cases,
 model_id)` in `benchmarks/pico.py`, enforced **before** any run; projection
@@ -268,14 +281,42 @@ run-and-see.
   one extra round-trip/case): `z-no-paid 0.0072`, `ab-agg-ship 0.0090`
   (interpolated: 2 paid tools), `full 0.0096`.
 - `premium`: `1.10` if `model_id` is a regional endpoint
-  (`us.`/`eu.`/`apac.` prefix, Plan 51 §2.3), else `1.0`. Pico runs use the
-  **global** Haiku 4.5 profile id (`anthropic.claude-haiku-4-5…`, factor
-  1.0) — see §8.
-- Worked S projections (×10, factor 1.0): Z $0.072 ✓, AB $0.090 ✓, FULL
-  $0.096 ✓ (all ≤ $0.10, FULL margin 4% — by design thin; test-pinned
-  boundaries: FULL×11 = $0.1056 aborts at S cap; ×0 = $0 passes; M FULL×20
-  = $0.192 ≤ $1.00). Tier total S ≈ $0.258 HIGH is reported, not gated
-  (ASM-CAP, §1/§9).
+  (`us.`/`eu.`/`apac.` prefix, Plan 51 §2.3), else `1.0`.
+- **Default model (amendment 3, PICO-021):**
+  `PICO_MODEL_ID = "us.anthropic.claude-haiku-4-5-20251001-v1:0"` — the
+  buyer's regional id (`agent.py` default), Converse-verified by
+  coordinator. The former global-profile default
+  (`anthropic.claude-haiku-4-5`) is **invalid on Bedrock**
+  (`ValidationException: invalid model`, coordinator-verified at zero
+  spend) and is superseded for pico; global-id arithmetic below is kept
+  only as the premium-branch historical example. Regional premium
+  therefore **applies** to the pico default.
+- Worked S projections at the pico default (regional ×1.10, n=10):
+  Z $0.0072×1.10×10 = **$0.0792** ✓, AB $0.0090×1.10×10 = **$0.0990** ✓,
+  FULL $0.0096×1.10×10 = **$0.1056** ✓ — **all pass at the $0.15 default
+  cap** (amendment 4). Historical: at the former $0.10 cap FULL $0.1056
+  blocked (correct then; superseded — the BLOCKED LOG entry stands as
+  append-only history). Historical global-id example (factor 1.0):
+  Z $0.072 / AB $0.090 / FULL $0.096 — superseded for the pico default,
+  not used anywhere.
+- **Boundary pins (formula + constants; coder pins these exactly):**
+  regional per-case Z $0.00792 / AB $0.0099 / FULL $0.01056. At default
+  $0.15: FULL n=14 $0.14784 pass / n=15 $0.1584 abort; AB n=15 $0.1485
+  pass / n=16 $0.1584 abort; Z n=18 $0.14256 pass / n=19 $0.15048 abort;
+  ×0 = $0 passes. Guard-block behavior at n=10 is exercised via explicit
+  lower override (e.g. `--cap-usd 0.10` < FULL $0.1056 → BLOCK, recorded),
+  not via the default.
+- **Cap override (amendment 3 mechanism, amendment 4 defaults):** optional
+  CLI `--cap-usd` threaded `tier_cap_usd` → guard → preflight. Default
+  when omitted = tier constant (`PICO_S_CAP_PER_ARM_RUN_USD = 0.15` /
+  `PICO_M_CAP_PER_ARM_RUN_USD = 1.00`, §1). Any override use is recorded
+  in results JSON + LOG metadata (effective cap, default cap, override
+  value), never silent. M cap logic unchanged. Test pins (PICO-021/022):
+  default regional projections pass at $0.15; block only via explicit
+  lower override; override recorded; omitted flag → default behavior
+  byte-identical. Tier total S at regional HIGH ≈ $0.2838 is reported,
+  not gated (ASM-CAP confirmed, §1/§9); M FULL×20 regional = $0.2112 ≤
+  $1.00 default.
 - **Actuals:** `RunResult` carries no token usage (Plan 51 §5.1); actuals are
   recorded as `projected` + `actual tokens: not metered in-process` +
   `actual USD: pending Bedrock console readback` (operator fills post-run).
@@ -323,7 +364,7 @@ D-metrics table (avg calls, avg paid calls, spend/paid turn, pass-rate,
 blocked). **Two-line cost disclosure (PICO-019)**, never summed (Plan 51
 §5.1 / Plan 83 §5.3): (a) x402 spend — ledger total + per-paid-turn,
 simulated test-USDC; (b) AWS/inference — projected per arm-run vs the
-$0.10 (S) cap, actuals not metered in-process / pending console readback.
+$0.15 (S) default cap (or recorded `--cap-usd` override), actuals not metered in-process / pending console readback.
 BRL formatting pt-BR: `R$ 1.234,56`; diffs signed `−R$ 3,34` (U+2212) /
 `+R$ …` / `R$ 0,00`; missing `—`; scores `0,00`–`100,00`. Per-arm
 `n_commits` footnote mandatory.
@@ -337,14 +378,16 @@ json rows already per-case). **LOG** (`benchmarks/LOG.md`, append-only,
 created in this slice): one entry per run attempt, pinning date, short
 commit, model profile id, and config hash (PICO-020); two-line cost
 disclosure (PICO-019) as separate lines, never summed; named failures =
-per-arm case ids with no commit (+ count) in the entry —
+per-arm case ids with no commit (+ count) in the entry; `--cap-usd`
+override recorded in LOG metadata + results when used
+(effective/default cap values, PICO-022) —
 
 ```
 ## YYYY-MM-DD — pico-s — <COMPLETE|PARTIAL|BLOCKED>
 - date: YYYY-MM-DD | commit: <short> | model: <profile id> | config: <12-hex sha256 of canonical {tier, arms, cap, model_id, case names}>
 - projected_usd: <per arm> | actual tokens: not metered in-process | actual_usd: <readback|pending>
 - x402_usdc (simulated test-USDC, separate from AWS): total <…> | per paid turn <…>
-- aws_inference_usd: projected <per arm vs $0.10 cap> | actual: not metered in-process / pending console readback
+- aws_inference_usd: projected <per arm vs effective cap (default $0.15 S / $1.00 M, or recorded --cap-usd override)> | actual: not metered in-process / pending console readback
 - headline: Z R$… (commit …, score …) | AB R$… (diff −R$…, commit …, score …) | FULL R$… (diff −R$…, commit …, score …) | denom>0: S 10/10, M 19/20 (excluded counted)
 - no_commit_failures: Z [<case ids>] (n) | AB [<case ids>] (n) | FULL [<case ids>] (n)
 - notes: <waivers, aborts, console readback>
@@ -361,7 +404,7 @@ per-arm case ids with no commit (+ count) in the entry —
 | PICO-005 | Commit-rate + commits-only average both reported, adjacent; empty arm → `—`, never 0.00; score still defined (0.00 all-no-commit) | Test: synthetic arms incl. a no-commit case; renderer string pins |
 | PICO-006 | Diff vs Z = arm avg (committed subset) − mean `z_reference_total` over that subset (not realized Z avg); Z diff cell literally `R$ 0,00`; pt-BR `−R$ 3,34` / `R$ 1.234,56`; empty subset → `—` | Test: `format_brl`/`format_diff` + diff-formula pins on synthetic arms |
 | PICO-007 | D metrics: avg calls / avg paid calls / spend-per-paid-turn exact on synthetic trajectories; paid turn = `spend>0`; Z spend/paid-turn `—` | Test: canned `RunResult`s |
-| PICO-008 | Cost guard pure function: S projections pass all arms; FULL×11 aborts S; regional ×1.10 branch; ×0 passes; no network | Test: arithmetic/boundary pins only |
+| PICO-008 | Cost guard pure function: S projections pass all arms at default $0.15 (regional); boundary pins FULL n=14 $0.14784 pass / n=15 $0.1584 abort, AB n=15/n=16, Z n=18/n=19; regional ×1.10 branch; ×0 passes; no network | Test: arithmetic/boundary pins only (§5 exact boundaries) |
 | PICO-009 | Executor: seller shapes; aggregator store+oracle-code filtered; exact best-code eligibility/tie-break; shipping oracle cost incl. mara threshold; unknown product → `[]` | Test: direct `execute()` unit tests, offline |
 | PICO-010 | M defined-not-run: `run_pico("pico-m")` refuses without explicit go flag (default `False`); S unaffected | Test: refusal raises/returns BLOCKED, zero agent constructions |
 | PICO-011 | Evaluator semantics preserved: no-commit → score 0/fail; wrong price → 0; FULL-best commit → pass (vs pico expected) | Test: `FinalPriceEvaluator` direct, pico fixtures |
@@ -372,8 +415,10 @@ per-arm case ids with no commit (+ count) in the entry —
 | PICO-016 | Bench score (§4.1): term formula + clamp [0,1]; no-commit → 0 inside mean; denom ≤ 0 excluded + counted (S 10/10 >0, M 19/20); perfect commits → 100.00; all-no-commit → 0.00; worse-than-reference floors 0, better-than-best caps 1.00 | Test: synthetic term/score pins incl. boundaries; QA recomputes denom counts from committed oracle tables |
 | PICO-017 | Reporting: per-arm score in README results table (adjacent to commit-rate) + LOG headline; asymmetry footnote (§4.1) present in product/results renderings; Z diff `R$ 0,00` | Test: renderer string pins; QA: README/LOG contain score + footnote verbatim |
 | PICO-018 | Wilson 95% on every commit-rate: rendered `k/n = % [lo%, hi%]` (z=1.96), pure `wilson_interval(k,n)`; README footnote pins n=10 ±26.3pp at p=.5, 10/10 → ≥72% only, no significance/precision claims; adjacency to score kept | Test: interval pins (0/10, 8/10=[49%,94%]-class, 10/10) + renderer cell format; QA: footnote verbatim in README |
-| PICO-019 | Two-line cost disclosure in LOG + README results: (a) x402 USDC ledger total + per-paid-turn (simulated test-USDC), (b) AWS/inference projected per arm-run vs $0.10 cap, actuals not-metered/pending console — separate lines, never summed | Test: renderer/LOG-template string pins (both lines, no summed total); QA: README shows both lines distinctly |
+| PICO-019 | Two-line cost disclosure in LOG + README results: (a) x402 USDC ledger total + per-paid-turn (simulated test-USDC), (b) AWS/inference projected per arm-run vs effective cap ($0.15 S default / recorded override), actuals not-metered/pending console — separate lines, never summed | Test: renderer/LOG-template string pins (both lines, no summed total); QA: README shows both lines distinctly |
 | PICO-020 | Header/LOG pins + named failures: tier header pin line verbatim (`pico (S) — smoke/regression micro-benchmark, not leaderboard evidence`; M `nano (M)` likewise) + divergent-case rule cited; LOG pins date/short commit/model profile id/config hash; per-arm no-commit case ids (+count) listed in LOG; per-case rows retained in results JSON, README summary-only | Test: header/template string pins; QA: LOG entry carries all pins + failure lists; results JSON rows per-case |
+| PICO-021 | Default regional model (`PICO_MODEL_ID="us.anthropic.claude-haiku-4-5-20251001-v1:0"`, ×1.10 premium): n=10 projections exact Z $0.0792 / AB $0.0990 / FULL $0.1056, **all pass at $0.15 default cap** (amendment 4); FULL blocks only via explicit lower override (e.g. `--cap-usd 0.10`) | Test: projection pins + lower-override block pin; global-id path superseded (historical premium example only) |
+| PICO-022 | `--cap-usd` override threaded tier_cap_usd→guard→preflight: recorded in results + LOG metadata (effective/default/override) whenever used; omitted → tier constants ($0.15 S permanent, human decision 2026-12-16 with code comment / $1.00 M) unchanged; M logic unchanged | Test: override-recording pin; default-unchanged pin; lower-override block pin |
 
 Touch list (coder slice, exhaustive): `benchmarks/pico.py` (new),
 `benchmarks/pico_cases.py` (new), `benchmarks/run.py` (kwargs only),
@@ -386,18 +431,28 @@ Nothing else — no `features/**`, `packages/**`, `apps/**`, `docs/README.md`.
 
 > **Amendment note:** no live run had been executed before the §4.1 KPI
 > amendment (verified 2026-12-15), so the single first `pico-s` run happens
-> directly under the new scoring — one run, same <$0.10/arm-run cap, no
+> directly under the new scoring — one run, same per-arm-run cap regime
+> (now $0.15 S default, amendment 4), no
 > double-run spend, no re-run of superseded scoring.
 
-1. **Preflight:** guard (§5) for all three arms at n=10, global model id
-   `anthropic.claude-haiku-4-5` (bare cross-region profile; factor 1.0) via
-   `run_case(model=…)` extension; sequential, no retries, fresh ledger per
-   case, in-process executor (§6). AWS needed **only** for Bedrock model
-   calls (operator-supplied credentials in env; tests never touch it).
-2. **Over-cap branch:** any arm projected > $0.10 → do not run it; write LOG
-   `BLOCKED` entry with projections; report. (If only the regional premium
-   branch busts FULL, first re-check model id form — do not silently raise
-   the cap.)
+1. **Preflight:** guard (§5) for all three arms at n=10, default model
+   `PICO_MODEL_ID = "us.anthropic.claude-haiku-4-5-20251001-v1:0"`
+   (regional, ×1.10 premium applies; the former global id
+   `anthropic.claude-haiku-4-5` is Bedrock-invalid — coordinator-verified,
+   zero spend, amendment 3) via `run_case(model=…)` extension; sequential,
+   no retries, fresh ledger per case, in-process executor (§6). AWS needed
+   **only** for Bedrock model calls (operator-supplied credentials in env;
+   tests never touch it).
+2. **Over-cap branch:** any arm projected > effective cap → do not run it;
+   write LOG `BLOCKED` entry with projections; report. At the $0.15
+   default (amendment 4) all S arms pass at n=10 (Z $0.0792 / AB $0.0990 /
+   FULL $0.1056); the former $0.10-default FULL block is append-only
+   history. Guard-block behavior is test-pinned via explicit lower
+   override (e.g. `--cap-usd 0.10` < FULL $0.1056 → BLOCK, recorded).
+   **Coordinator first run (no override needed):**
+   `python -m pico pico-s --results results_pico_s.json`
+   Tier-total regional projection ≈$0.2838 reported alongside, never
+   gated/hidden.
 3. **Model-unavailable/error branch:** credentials/Bedrock failure or a
    mid-run exception → stop, write LOG entry `BLOCKED`/`PARTIAL` naming the
    error and any completed arms, **never fabricate numbers**; results JSON
@@ -411,20 +466,22 @@ Nothing else — no `features/**`, `packages/**`, `apps/**`, `docs/README.md`.
    `actual_usd: pending console readback` until operator fills).
 5. **Report-back (trigger):** coder reports LOG headline + projections +
    actuals status to coordinator → human. That report is the trigger for
-   (a) ASM-CAP confirmation, (b) any `pico-m` go decision (explicit go flag;
+   the `pico-m` go decision (explicit go flag;
    suggested, non-binding eligibility: realized FULL diff < 0 and FULL
    commit-rate ≥ 0.8). No M run before that go, ever, in this slice.
 
 ## 9. Risks and open questions (PICO-015 gates the code; below gate the run)
 
-**Assumptions principal-approved for this slice** (flagged, reversible by
+**Assumptions (ASM-CAP human-confirmed 2026-12-16; ASM-EXEC principal-approved
+for this slice)** (flagged, reversible by
 named constant, human confirms at report-back — non-blocking for coding):
-**ASM-CAP** per-arm-run cap (§1); **ASM-EXEC** executor shipping = oracle
+**ASM-CAP** per-arm-run cap — human-confirmed 2026-12-16 at $0.15 S /
+$1.00 M (amendment 4; waiver framing retired) (§1); **ASM-EXEC** executor shipping = oracle
 constants, not seller sim constants (§6).
 
 | # | Risk / question | Posture |
 |---|---|---|
-| R1 | ASM-CAP reading wrong (tier-total intended) → S first run must shrink to Z-only calibration + report | Constants named; flip = constant + §8 scope change only |
+| R1 | ASM-CAP human-confirmed $0.15/arm-run 2026-12-16 (amendment 4) — risk closed as decision; residual: tier-total ≈$0.2838 reporting transparency (a per-arm pass must never be read as tier-total ≤ cap) | Tier total reported alongside every per-arm projection (never gated, never hidden); code comment cites the human decision |
 | R2 | Oracle/sim drift (shipping tables, mara 150 vs 199, sim-only coupons/products) — executor ≠ seller-faithful | §3.3 restrictions; disclosed in every table footnote; unification is a future slice |
 | R3 | Realized FULL/AB < oracle-best (0.05 cap sequencing, Plan 79 §4) — realized diffs may shrink or flip sign per case | Oracle table and realized results rendered separately, never conflated |
 | R4 | n=1/arm, temp-0 Bedrock nondeterminism, no repeats (cost) — no CIs, small-n noise | Report raw per-case rows available; no significance claims in README/LOG |
@@ -471,4 +528,22 @@ the global Haiku profile; absence → §8 BLOCKED branch, honest record.
   cells + footnote, two-line cost disclosure (never summed), header pin
   line + LOG pins (date/commit/model/hash) + named no-commit failures,
   results JSON per-case rows retained. Amendment-2 check:
+  `<downstream-owned>`.
+- Amendment 3 (loop-back patch PICO-021/022, human-approved): coordinator
+  facts — both preflight attempts **zero spend, BLOCKED**: (1) global id
+  `anthropic.claude-haiku-4-5` → Bedrock `ValidationException` (invalid
+  model); working id is regional
+  `us.anthropic.claude-haiku-4-5-20251001-v1:0` (ConverseStream OK);
+  (2) regional ×1.10 → FULL $0.1056 > $0.10 default cap → guard BLOCKED
+  (correct). Human waiver: first run `--cap-usd 0.11`, recorded when used;
+  defaults ($0.10 S / $1.00 M) unchanged. Amendment-3 check:
+  `<downstream-owned>`.
+- Amendment 4 (human decision 2026-12-16, PICO-008/021/022 as amended):
+  pico-S tier cap $0.10→**$0.15 permanent** tier constant
+  (`PICO_S_CAP_PER_ARM_RUN_USD = 0.15`, code comment citing this decision
+  required); `--cap-usd` override kept (default now $0.15 S / $1.00 M);
+  waiver framing retired — ASM-CAP human-confirmed. Historical
+  BLOCKED-at-$0.10 LOG/§10 facts stand append-only; going forward all
+  S arms pass at default (Z $0.0792 / AB $0.0990 / FULL $0.1056; tier
+  total ≈$0.2838 reported, never gated). Amendment-4 check:
   `<downstream-owned>`.
