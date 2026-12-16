@@ -10,9 +10,9 @@ Notas completas vivem em cada slide (`data-notes`, tecla `S`).
 
 ## 0:20–1:20 · Problema (1 min)
 
-- Quem decide: o comprador, a cada pedido — loja, cupom, frete.
+- Como é hoje: cupons procurados na web, encontrados só na sorte; frete só aparece no fim da compra.
 - KPI (trilha Compras): **custo médio final por pedido** = produto + desconto + frete.
-- Hoje: decide pelo preço de etiqueta. Nos 7 casos simulados: **R$ 188,27/pedido**.
+- Sem procurar cupom, paga a etiqueta. Nos 7 casos simulados: **R$ 188,27/pedido**.
 - Declarar: dados simulados (catálogo fictício, oráculo determinístico).
 
 ## 1:20–3:20 · Solução (2 min)
@@ -35,6 +35,11 @@ Reserve 90s para demo, 90s para números:
 - **Decisão que mais contribuiu:** cupom PRIMEIRA30 — **−R$ 18,20 (−9,6%)** num pedido, por 0,03 USDC de consulta. Secundária: pickup economiza R$ 5,15 de frete no caso standard→pickup e ainda evita pagar a consulta de frete.
 - **Gasto separado, como pede o enunciado:** liquidação real em testnet = **0,01 USDC** (tx `0xe6ff…a88e`, 1 settle); benchmarks offline = 0,00 USDC; custo de tokens do benchmark em AWS ≈ US$ 0,23/suite completa (não é USDC).
 - Se a demo falhar: plano B — vídeo/capturas em `assets/` (enunciate).
+
+## Bench (reserva · execução pendente)
+
+- Tabela placeholder (caso × com/sem ferramentas × Δ) — execução pendente, sem números ainda.
+- Não inventar resultados em perguntas; quando o bench rodar, preencher com a mesma receita do KPI (data.md).
 
 ## Gauntlet (reserva · antes de Mutação)
 

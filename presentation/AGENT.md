@@ -22,8 +22,8 @@ language); this file and `gauntlet.md` are English (repo rule).
   A slide is an index card, never a document page (wall-of-text slides
   fail the caps above by construction).
 - 7-minute timebox, fixed beats: problema 1′ → solução 2′ →
-  resultado 3′ → perguntas 1′. Reserve beats (como, mutação,
-  segurança) live in perguntas / appendix time and must not displace
+  resultado 3′ → perguntas 1′. Reserve beats (bench, como, mutação)
+  live in perguntas / appendix time and must not displace
   the demo or KPI beats.
 - Overflow remedy is always subtraction: cut words, or move the
   content into `data-notes` / `script.md` / appendix. Never squeeze

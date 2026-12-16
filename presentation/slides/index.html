@@ -18,34 +18,29 @@
 
     <!-- 0 · TITLE -->
     <section class="step station title-station" data-x="0" data-y="0" data-scale="1"
-             data-notes="Abertura (0:00–0:20). Cumprimento em uma frase: construí um agente que compra informações via x402 — pagando em USDC, com teto de gasto inviolável — e mostra, com números, quanto decide melhor que a estratégia ingênua.">
-      <p class="kicker">Agentic Payments na AWS · Base Sepolia</p>
-      <!-- hand breaks kept: text-wrap balance alone would split the <em> phrase across lines at 95px -->
-      <h1>O agente que<br><em>negocia antes</em><br>de pagar.</h1>
-      <p class="sub">Um comprador autônomo, um vendedor que cobra por consulta em USDC,
-      e uma liquidação real na blockchain — com teto de gasto verificado <strong>antes</strong> de qualquer assinatura.</p>
+             data-notes="Abertura (0:00–0:20). Cumprimento em uma frase: construí um agente que compra informações via x402 — pagando em USDC, com teto de gasto inviolável — e mostra, com números, quanto decide melhor que a estratégia ingênua. Citação atribuída conforme fornecido pelo apresentador (2026-12-15).">
+      <p class="kicker">agentic payments - AWS FDE</p>
+      <h1>A melhor oferta<br><em>toda vez</em></h1>
+      <p class="cover-quote">Ignis aurum probat, miseria fortes viros.</p>
+      <p class="cover-translation">O fogo testa o ouro; a adversidade, os fortes.</p>
+      <p class="cover-attribution">Sêneca (Filósofo Estoico Romano — Século I d.C.)<br>Fonte: De Providentia (Da Providência), Capítulo 5, parágrafo 9.</p>
       <p class="hint">Use <kbd>→</kbd>, <kbd>Espaço</kbd> ou roda do mouse para avançar · <kbd>O</kbd> visão geral · <kbd>S</kbd> notas do apresentador</p>
     </section>
 
     <!-- 1 · PROBLEMA (1 min) -->
     <section class="step station carrier-pill" data-x="1850" data-y="-260" data-rotate="-2" data-scale="1.15"
-             data-notes="Problema (0:20–1:20). Decisão: qual loja, qual cupom, qual frete — antes de pagar. KPI da trilha Compras: custo médio final por pedido (produto + desconto + frete). Estratégia ingênua = preço de etiqueta. Nos 7 casos simulados, decidir só pela etiqueta custa em média R$ 188,27/pedido sem aproveitar cupom/frete inteligente. Declarar: dados simulados (oráculo determinístico).">
+             data-notes="Problema (0:20–1:20). Como é hoje: cupons procurados na web na sorte, frete só descoberto no fim da compra. KPI da trilha Compras: custo médio final por pedido (produto + desconto + frete). Sem procurar cupom, paga a etiqueta: nos 7 casos simulados, R$ 188,27/pedido. Declarar: dados simulados (oráculo determinístico).">
       <p class="kicker"><span class="phase">1 min</span> O problema</p>
-      <!-- hand break kept: without it the headline collapses to one wide line or breaks mid-clause on unknown serif fallbacks -->
-      <h2>Preço de etiqueta<br>é uma <em>armadilha</em>.</h2>
-      <div class="cols">
+      <h2>Cupons e Frete:<br>um jogo de <em>azar</em></h2>
+      <div class="cols two">
         <div class="card">
-          <h3>Quem decide</h3>
-          <p>O comprador (humano ou agente) escolhe <strong>loja, cupom e frete</strong> a cada pedido — informação que custa dinheiro para obter.</p>
+          <h3>Como é hoje</h3>
+          <p>Humano ou agente tenta procurar cupons na web, encontra só na sorte. Frete, só no fim da compra.</p>
         </div>
         <div class="card accent">
           <h3>KPI da trilha · Compras</h3>
           <p class="big-number">R$</p>
           <p><strong>Custo médio final por pedido</strong><br>produto + desconto + frete</p>
-        </div>
-        <div class="card">
-          <h3>Como decide hoje</h3>
-          <p>Pelo <strong>preço de etiqueta</strong>. Sem cupom consultado, sem comparar o frete, a economia fica na mesa.</p>
         </div>
       </div>
       <p class="footnote">Baseline medida no oráculo: <strong>R$ 188,27</strong>/pedido (7 casos simulados, mesma cesta, sem cupons).</p>
@@ -55,7 +50,7 @@
     <section class="step station wide carrier-pill" data-x="3750" data-y="180" data-rotate="1.5" data-scale="1.1"
              data-notes="Solução (1:20–3:20). Decidir produto: tool call grátis product_catalog resolve o produto; Loja específica? (decisor violeta) — sim: Caminho Exato (store_applicable_coupons + shipping_quotes pagos); não: Melhores Ofertas (aggregator_coupons + shipping_quotes*, *só se couber no budget); fim: Apresentar melhor oferta. Ênfases: (1) o teto é verificado ANTES de assinar e o chat não pode aumentá-lo; (2) cada consulta paga só é cobrada via x402 402→assinatura→retry; (3) o facilitador CDP liquida em USDC na Base Sepolia. Traces verde/amarelo/vermelho já construídos e no ar (split view Plan 80: chips por ferramenta + gasto por turno). Exemplo: carrinho na LojaMara com cupom PRIMEIRA30.">
       <p class="kicker"><span class="phase">2 min</span> A solução</p>
-      <h2>Um agente que só paga quando <em>vale a pena</em>.</h2>
+      <h2>Ferramentas pagas que informam o agente</h2>
       <div class="solucao-diagram"><img src="../assets/solution-flow.png" alt="Diagrama: Decidir produto chama product_catalog (grátis); Loja específica? leva ao Caminho Exato (store_applicable_coupons, shipping_quotes) ou às Melhores Ofertas (aggregator_coupons, shipping_quotes); ambas convergem em Apresentar melhor oferta"></div>
       <p class="legend-swatches"><span class="sw-item"><span class="swatch swatch-green"></span>verde = grátis</span> <span class="sw-item"><span class="swatch swatch-amber"></span>âmbar = pago</span></p>
       <p class="footnote">* Nas melhores ofertas, shipping_quotes só roda se couber no budget.</p>
@@ -65,7 +60,7 @@
     <section class="step station wide carrier-proof" data-x="5650" data-y="-220" data-rotate="-1" data-scale="1.1"
              data-notes="Resultado (3:20–6:20) — o coração. (a) Demo na AWS: abrir o frontend publicado no S3, login convite-only ativo, um pedido real ponta a ponta; fallback só se a demo falhar (mostrar o fluxo host). (b) KPI com vs sem ferramentas pagas: mesmos 7 casos simulados — sem ferramentas (só etiqueta) R$ 188,27 vs com ferramentas pagas R$ 185,67; a decisão que mais contribuiu foi PRIMEIRA30 (−R$ 18,20 num pedido, −9,6%) e pickup economizando frete (−R$ 5,15 no caso standard→pickup). (c) Gasto em USDC de teste separado: 1 liquidação real de 0,01 USDC (tx e6ff…a88e); benchmarks offline = 0,00. Declarar dados simulados.">
       <p class="kicker"><span class="phase">3 min</span> Resultado — ao vivo na AWS</p>
-      <h2>O agente paga menos. <em>E prova em cadeia.</em></h2>
+      <h2>A informação gera economia, <em>comprovada</em>.</h2>
       <div class="cols kpi">
         <div class="card">
           <h3>Custo final/pedido</h3>
@@ -88,8 +83,20 @@
       <p class="footnote">Dados simulados (oráculo determinístico, 264/13). Liquidação real em testnet.</p>
     </section>
 
-    <!-- 4 · COMO / GAUNTLET -->
-    <section class="step station wide gauntlet-station" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
+    <!-- 4 · BENCH (reserva) -->
+    <section class="step station wide" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
+             data-notes="Bench (reserva) — execução PENDENTE: não há resultados ainda; não inventar números em perguntas. Quando rodar, preencher a tabela com médias por caso (mesma receita do KPI em data.md).">
+      <p class="kicker">Bench</p>
+      <h2>Bench: resultados <em>pendentes</em></h2>
+      <table class="roi-table">
+        <tr><th>Caso</th><th class="num">Com ferramentas</th><th class="num">Sem ferramentas</th><th class="num">Δ</th></tr>
+        <tr><td>—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+      </table>
+      <p class="small">Execução pendente — a tabela será preenchida quando o bench rodar.</p>
+    </section>
+
+    <!-- 5 · COMO / GAUNTLET -->
+    <section class="step station wide gauntlet-station" data-x="9450" data-y="-240" data-rotate="-2" data-scale="1.15"
              data-notes="Como (reserva · perguntas de confiança, antes de Mutação) — não desloca demo nem KPI. Caminhar pelo grafo, esquerda→direita: Specifier (spec + deltas Gherkin) → Human freeze (humano congela o aceite) → Coder (TDD + testes focados; não roda os próprios juízes) → Cleaner (duplicação + CRAP + dead code; dono do CRAP: complexity.sh via radon cc × coverage, CRAP = cc²·(1−cov)³+cc, teto <10 (ADR 0005), só splits que preservam comportamento — coder tem crap* negado) → Architect (direção de dependências, report-only) → Hardender (mutmut: dono do gate de mutação via mutation.sh; survivors morrem por pins só-de-testes, fix de produção volta ao Coder; PASS = survived=0 E unchecked=0 — cleaner pode espiar contadores, nunca roda) → QA clean-context (último papel; não roda CRAP nem mutmut: verifica o aceite congelado via interfaces públicas, recebe só diff + saída crua dos gates) → (PASS) Human sign-off. Bounce-backs tracejados voltam ao Coder (CRAP≥10/clones, survivors, bounce do QA), máx. 2 voltas por causa e depois escala ao humano. gauntlet_main roda o agregado check.sh nos freeze points (os dois números lado a lado; posse continua Cleaner/Hardender). Merge (coordinator) fecha o loop, só com gates verdes. Corredor polonês: autor ≠ revisor em cada estação. Honesto (D4): a separação vale por contexto limpo + dono exclusivo de cada gate a jusante.">
       <p class="kicker">Como · o gauntlet</p>
       <h2>Gauntlet, o <em>Corredor Polonês</em></h2>
@@ -115,8 +122,8 @@
       </div>
     </section>
 
-    <!-- 5 · MUTAÇÃO I / OPERADORES -->
-    <section class="step station wide carrier-code" data-x="9450" data-y="-240" data-rotate="-2" data-scale="1.15"
+    <!-- 6 · MUTAÇÃO I / OPERADORES -->
+    <section class="step station wide carrier-code" data-x="9950" data-y="260" data-rotate="1" data-scale="1.1"
              data-notes="Mutação I (reserva · perguntas de confiança) — não desloca demo nem KPI. A função _signature_from_der recusa fail-loud: range de r/s, low-s, e só emite assinatura se a recuperação cair exatamente no payer. Os pontos verdes são onde o mutmut pode mexer — comparações, constantes e operadores; mutar qualquer um muda a recusa. Nessa função sobreviveram 25 mutantes, inclusive o _29 (== vira != na comparação do payer). Detalhe: docs/plans/74-mutation-metrics.md §3.2. Frases faladas: presentation/script.md §Mutação (slide 1).">
       <p class="kicker">Como · mutação (1/2)</p>
       <h2>Operadores, expressões, constantes</h2>
@@ -138,8 +145,8 @@
       <p class="small">verde = mutável</p>
     </section>
 
-    <!-- 6 · MUTAÇÃO II / SOBREVIVENTE -->
-    <section class="step station wide carrier-code" data-x="9950" data-y="260" data-rotate="1" data-scale="1.1"
+    <!-- 7 · MUTAÇÃO II / SOBREVIVENTE -->
+    <section class="step station wide carrier-code" data-x="10400" data-y="760" data-rotate="-1" data-scale="1.1"
              data-notes="Mutação II (reserva · perguntas de confiança) — não desloca demo nem KPI. O mutante _29 troca == por !=: com payer=0xAAA… e recovered=0xBBB…, a condição mutada aceita a chave errada. O teste antigo passava porque não assertava a recusa — lacuna de coleta e lacuna de asserção (Plan 74 §3.2). O hardender endureceu o teste (tests/test_buyer_hardening.py:645-652): mensagem exata do payer (_PAYER_MISMATCH_MSG) e nenhuma assinatura emitida; escopo 59/59, mutante morto, gate 0/0. Honesto: o facilitador do seller reverifica o ecrecover e rejeita — fundos intactos; o que quebra é o contrato de integridade. Frases faladas: presentation/script.md §Mutação (slide 2).">
       <p class="kicker">Como · mutação (2/2)</p>
       <h2>Quais testes escrever?</h2>
@@ -161,19 +168,6 @@ if recovered … <span class="mp-bad">!=</span> payer.lower():</code></pre>
     assert kms.calls == 1</code></pre>
       </div>
       <p class="legend-chips"><span class="g-chip">✓ mutante morto</span> <span class="g-chip">764 → 3.944 kills</span> <span class="g-chip">survived=0 · unchecked=0</span></p>
-    </section>
-
-    <!-- 7 · SEGURANÇA -->
-    <section class="step station carrier-checks" data-x="10400" data-y="760" data-rotate="-1" data-scale="1.1"
-             data-notes="Segurança (apoio às perguntas). Pontos: Cognito invite-only (cadastro público desabilitado — login na UI já implementado e publicado (convite-only) — não prometer cadastro público); buyer sem token = 401 e nenhuma tarefa criada; teto insuficiente bloqueia ANTES da assinatura (repetir 0,05→0,03); nenhuma chave no frontend; hook gitleaks em todo push; seller público para clientes x402 sem login Cognito, como manda o enunciado.">
-      <p class="kicker">Confiança</p>
-      <h2>Fail-closed <em>por desenho</em>.</h2>
-      <ul class="checks">
-        <li><strong>401 sem token</strong> — nenhuma tarefa criada, nenhuma compra iniciada.</li>
-        <li><strong>Teto inviolável</strong> — com teto de 0,03 e 0,03 já gastos, a consulta de 0,02 é bloqueada <em>antes</em> da assinatura, mesmo se o chat pedir para gastar.</li>
-        <li><strong>Zero segredos no navegador</strong> — chaves só em runtime/Secrets Manager; push bloqueado se vazar (gitleaks).</li>
-        <li><strong>Sem pagamento válido, sem recurso</strong> — verificação precede entrega, sempre.</li>
-      </ul>
     </section>
 
     <!-- 8 · ROI-1 / CÓDIGO -->

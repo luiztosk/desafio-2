@@ -125,6 +125,10 @@ h2 {
 }
 .sub { font-size: 25px; line-height: 1.45; max-width: 62ch; color: var(--text-2); margin-top: 24px; text-wrap: balance; }
 .sub strong, p strong { color: var(--cmp-deck-strong-text); }
+/* cover quote block (title station): Latin serif italic, translation, attribution */
+.cover-quote { font-family: var(--serif); font-style: italic; font-size: 39px; line-height: 1.35; color: var(--text); margin-top: 36px; max-width: 26ch; }
+.cover-translation { font-size: 25px; line-height: 1.45; color: var(--text-2); margin-top: 18px; max-width: 62ch; }
+.cover-attribution { font-size: 16px; line-height: 1.5; color: var(--muted); margin-top: 20px; }
 .small { font-size: 16px; color: var(--muted); line-height: 1.5; }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .footnote {
