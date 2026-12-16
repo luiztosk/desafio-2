@@ -1045,3 +1045,23 @@ Coordinator post-Z-fix rerun (main checkout, default path, config
 - **Future runs:** report Z-oracle column alongside Z-reference
   (definition locked by this note; prior §11 captured figures remain
   as-recorded history with their bases stated).
+
+### nano (M) budgets partial run (2026-12-16)
+
+- **Status PARTIAL 100/240 case-runs**, config `3a7f8d921d04`; SSO
+  credentials expired mid-run (`EventLoopException: refreshed
+  credentials still expired`). Budgets 0.10/0.20 BLOCKED (`NOT_RUN`,
+  arms null) pending human SSO re-login; resume = rerun
+  `pico-m --go --budgets 0.03,0.05,0.10,0.20` (coordinator-owned).
+- **Budget 0.03 COMPLETE:** Z 16/20 avg 2213.22 score 0.0 | AB 20/20
+  avg 2048.83 score 29.89 captured 14.8% | FULL 20/20 avg 2064.26
+  score 13.26 captured 10.1% (basis `cap-independent-upper-bound`).
+- **Budget 0.05 PARTIAL:** Z 14/20 avg 2029.50 score 0.0 | AB 20/20
+  avg 2025.79 score 29.04 captured 21.8% | FULL aborted 3/20 avg
+  2521.11 score 33.17 captured 22.3% — 3-case subset, DO NOT COMPARE
+  across arms/budgets.
+- **Spend:** x402-sim totals from json metrics (0.03: AB $0.46 /
+  FULL $0.55; 0.05: AB $0.76 / FULL $0.08-partial), separate from AWS
+  (tokens unmetered, ~100 Haiku turns).
+- Headline remains per-case commit-penalized scores; captured fields
+  recorded with subset caveats.
