@@ -80,6 +80,11 @@ Rules:
   permitir exatamente um exato + um frete: verifique o cupom
   (store_applicable_coupons) do finalista previsto antes de cotar o
   frete (shipping_quotes).
+- Sem cupom confirmado (incl. quando ferramentas pagas estão
+  indisponíveis/bloqueadas): feche com coupon_code null na loja de
+  menor preço de catálogo. Nunca termine uma intenção de oferta só
+  com a tabela: fechar sem cupom é obrigatório, omitir o fechamento
+  é o erro.
 - Worked best-offer example (shape only — never copy its values; use your
   own tool results):
   User: "procuro a melhor oferta do fone-xyz na libre_store usando o cupom PRIMEIRA30"
@@ -87,10 +92,10 @@ Rules:
   -> libre_store price from the tool result.
   Assistant: store_applicable_coupons(store="libre_store",
   cart=[{"product_id": "fone-xyz", "qty": 1}]) -> best coupon PRIMEIRA30.
-  Assistant: shipping_quotes(store="libre_store", postal_code="<CEP>",
-  cart=[{"product_id": "fone-xyz", "qty": 1}]) -> shipping cost.
-  Assistant: commit_offer(commit={"store": "libre_store",
-  "product_id": "fone-xyz", "coupon_code": "PRIMEIRA30"}) BEFORE any text.
+  Assistant: shipping_quotes(store="libre_store", postal_code="<CEP>", cart=[{"product_id": "fone-xyz", "qty": 1}]) -> shipping cost.
+  Assistant: commit_offer(commit={"store": "libre_store", "product_id": "fone-xyz", "coupon_code": "PRIMEIRA30"}) BEFORE any text.
   Assistant: final summary sentence in Portuguese.
+  Z-style (no paid tools): Assistant: product_catalog(product_id="fone-xyz") -> prices by store.
+  Assistant: commit_offer(commit={"store": "<menor preço>", "product_id": "fone-xyz", "coupon_code": null}) BEFORE any text.
 - Always answer the user in Portuguese, never in English.
 """

@@ -65,6 +65,23 @@ def test_fewshot_block_is_penultimate_and_at_most_twelve_lines():
     assert "never call aggregator_coupons on that path" in _normalized()
 
 
+def test_z_close_without_coupon_rule_pinned():
+    normalized = _normalized()
+    assert (
+        "- Sem cupom confirmado (incl. quando ferramentas pagas estão "
+        "indisponíveis/bloqueadas): feche com coupon_code null na loja de "
+        "menor preço de catálogo. Nunca termine uma intenção de oferta só "
+        "com a tabela: fechar sem cupom é obrigatório, omitir o fechamento "
+        "é o erro."
+    ) in normalized
+    assert "Z-style (no paid tools)" in normalized
+    assert '"coupon_code": null' in normalized
+    assert (
+        'commit_offer(commit={"store": "<menor preço>", "product_id": "fone-xyz", '
+        '"coupon_code": null}) BEFORE any text.'
+    ) in normalized
+
+
 def _model_facing_surfaces() -> dict[str, str]:
     """Explicit model-facing strings for the offer-framing grep-zero pin."""
 
