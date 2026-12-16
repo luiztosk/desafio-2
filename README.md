@@ -528,7 +528,7 @@ cap — the guard passed; execution never started. Actual tokens: not
 metered in-process; actual USD: pending console readback (no calls
 made). Unblock: operator reruns the same command from `benchmarks/`
 with Bedrock credentials for the global Haiku profile. Full record:
-[benchmarks/LOG.md](benchmarks/LOG.md). `pico-m` NOT run.
+[benchmarks/LOG.md](benchmarks/LOG.md). `pico-m` results below.
 
 n=10: ±26.3pp at p=.5; 10/10 licenses ≥72% only; no significance/precision claims.
 

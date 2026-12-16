@@ -773,7 +773,10 @@ def test_pico012_readme_contains_renderer_product_tables():
     assert pico.render_product_table(PICO_ORACLE_TABLE_S, "pico-s") in readme
     assert pico.render_product_table(PICO_ORACLE_TABLE_M, "pico-m") in readme
     assert "benchmarks/LOG.md" in readme
-    assert "pico-m" in readme and "not run yet" in readme
+    assert "### pico-m results" in readme
+    assert "Z-oracle-filled" in readme
+    assert "oracle_best" in readme
+    assert "not run yet" not in readme
 
 
 def test_pico012_log_entry_shape():
