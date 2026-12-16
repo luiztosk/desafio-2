@@ -11,6 +11,8 @@
 # Fixture: ELETRO10 libre_store electronics 10 percent minimum 100.00, prod_2003hw286 hardware leg at libre_store 806.89 BRL (ACC-043).
 # Coupons: PRIMEIRA30 libre_store 10 percent first-purchase-only minimum 100;
 # DESCONTO20 mara_stores 15 percent minimum 200.
+# amended-by-human-freeze 2026-12-16 (Plan 77 §23) — tool renamed
+# closing tool renamed to commit_offer (mechanical only, semantics unchanged).
 
 Feature: Commit without prices, oracle pricing and deterministic evaluation
   As an evaluator
@@ -142,9 +144,9 @@ Feature: Commit without prices, oracle pricing and deterministic evaluation
 
   @ACC-049
   Scenario: The evaluator fails explicitly when the agent never commits
-    Given a trajectory with no commit_order call
+    Given a trajectory with no commit_offer call
     When the deterministic evaluator runs
-    Then it fails stating the agent never called commit_order
+    Then it fails stating the agent never called commit_offer
 
   @ACC-050
   Scenario: The evaluator fails on a price mismatch above tolerance

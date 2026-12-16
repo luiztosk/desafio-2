@@ -103,7 +103,7 @@ from buyer_api.stores import (
 from buyer_api.tools import (
     PaidTools,
     clear_product_lock,
-    commit_order,
+    commit_offer,
     get_checkout_context,
 )
 from buyer_api.traces import InMemoryTraceStore
@@ -950,7 +950,7 @@ def test_reserve_blocked_remaining_reflects_partial_cap():
 
 @pytest.mark.parametrize(
     "tool",
-    ["commit_order", "get_checkout_context", "clear_product_lock", "no_such_tool"],
+    ["commit_offer", "get_checkout_context", "clear_product_lock", "no_such_tool"],
 )
 def test_reserve_free_and_unknown_never_touch_ledger(tool):
     ledger = CountingLedger(0.05)
@@ -987,7 +987,7 @@ def test_settle_for_delegates_exact_kwargs():
     assert ledger.settle_calls == [
         {"task_id": TASK_ID, "tool_use_id": "tu-k", "success": True, "was_cancelled": True}
     ]
-    core.settle_for("commit_order", TASK_ID, "tu-k", success=True, was_cancelled=False)
+    core.settle_for("commit_offer", TASK_ID, "tu-k", success=True, was_cancelled=False)
     assert len(ledger.settle_calls) == 1  # free tool: no delegation
 
 
@@ -1382,9 +1382,9 @@ def test_executor_unknown_tool_never_reaches_seller():
     stub = StubTransport([])
     stack = _executor_with(stub)
     result = stack.executor.execute(
-        "commit_order", TASK_ID, "tu-u", shipping_request(shipping_input())
+        "commit_offer", TASK_ID, "tu-u", shipping_request(shipping_input())
     )
-    assert result == {"error": "unknown_tool", "tool": "commit_order"}
+    assert result == {"error": "unknown_tool", "tool": "commit_offer"}
     assert stub.calls == [] and stack.kms.calls == 0 and stack.recorder.count == 0
     assert stack.ledger.reserve_calls == 0 and stack.ledger.settle_calls == 0
 
@@ -1720,13 +1720,13 @@ def test_get_checkout_context_profile_defaults_empty():
     assert result["shipping_method"] is None
 
 
-def test_commit_order_with_and_without_coupon():
+def test_commit_offer_with_and_without_coupon():
     from shared_python.schemas import OrderCommit
 
     state = RecordingState()
     ctx = _tool_context(state=state)
-    message = commit_order(ctx, OrderCommit(store="libre_store", product_id="fone-xyz"))
-    assert message == "Committed order: fone-xyz from libre_store"
+    message = commit_offer(ctx, OrderCommit(store="libre_store", product_id="fone-xyz"))
+    assert message == "Best offer registered: fone-xyz from libre_store"
     assert state.set_calls == [
         ("product_id", "fone-xyz"), ("locked_store", "libre_store"), ("coupon_code", None),
         ("draft_product_id", None), ("draft_store", None), ("draft_product_name", None),
@@ -1735,11 +1735,11 @@ def test_commit_order_with_and_without_coupon():
         {"draft_product_id": "old-id", "draft_store": "old_store",
          "draft_product_name": "Old Name"}
     )
-    message2 = commit_order(
+    message2 = commit_offer(
         _tool_context(state=state2),
         OrderCommit(store="libre_store", product_id="fone-xyz", coupon_code="PRIMEIRA30"),
     )
-    assert message2 == "Committed order: fone-xyz from libre_store with coupon PRIMEIRA30"
+    assert message2 == "Best offer registered: fone-xyz from libre_store with coupon PRIMEIRA30"
     assert state2.set_calls == [
         ("product_id", "fone-xyz"), ("locked_store", "libre_store"),
         ("coupon_code", "PRIMEIRA30"),
@@ -1846,7 +1846,7 @@ def test_build_agent_wiring_via_fake_agent(monkeypatch):
     assert kwargs["model"].get_config()["temperature"] == 0
     assert kwargs["system_prompt"] == SYSTEM_PROMPT
     assert _tool_names(kwargs["tools"][:3]) == [
-        "get_checkout_context", "commit_order", "clear_product_lock",
+        "get_checkout_context", "commit_offer", "clear_product_lock",
     ]
     assert kwargs["tools"][3] is sentinel_profile_tool
     assert kwargs["tools"][4] is fake_shipping
@@ -1895,7 +1895,7 @@ def test_build_agent_model_state_and_paid_defaults(monkeypatch):
     )
     kwargs = FakeAgent.instances[-1].kwargs
     assert _tool_names(kwargs["tools"][:3]) == [
-        "get_checkout_context", "commit_order", "clear_product_lock",
+        "get_checkout_context", "commit_offer", "clear_product_lock",
     ]
     assert kwargs["tools"][3] is aggregator_coupons
     assert kwargs["tools"][4] is store_applicable_coupons
@@ -1907,7 +1907,7 @@ def test_build_agent_model_state_and_paid_defaults(monkeypatch):
     agent_module.build_agent(ledger, profile="public_only", paid_tools=None)
     kwargs = FakeAgent.instances[-1].kwargs
     assert _tool_names(kwargs["tools"]) == [
-        "get_checkout_context", "commit_order", "clear_product_lock",
+        "get_checkout_context", "commit_offer", "clear_product_lock",
     ]
 
 
@@ -1921,7 +1921,7 @@ def test_package_lazy_exports_identity_and_unknown():
     from buyer_api import tools as buyer_tools
 
     assert buyer_api.TOOL_PRICES_USDC is TOOL_PRICES_USDC
-    assert buyer_api.commit_order is buyer_tools.commit_order
+    assert buyer_api.commit_offer is buyer_tools.commit_offer
     assert buyer_api.get_checkout_context is buyer_tools.get_checkout_context
     assert buyer_api.clear_product_lock is buyer_tools.clear_product_lock
     assert buyer_api.BudgetGuard is buyer_hooks.BudgetGuard
@@ -2935,11 +2935,11 @@ def test_chatmirror_settings_snapshot_defaults_and_copy_isolation():
     assert unset.per_turn_spending_usdc == 0.05
     stored_disabled = [
         "shipping_quotes",
-        "commit_order",
+        "commit_offer",
         "shipping_quotes",
         "bogus_tool",
         7,
-        ["commit_order"],
+        ["commit_offer"],
         "aggregator_coupons",
     ]
     stored = AccountSettings(
@@ -2956,7 +2956,7 @@ def test_chatmirror_settings_snapshot_defaults_and_copy_isolation():
         shipping_method="standard",
         customer_profile={"first_purchase": ["libre_store"]},
         per_turn_spending_usdc=5.0,
-        disabled_tools=["commit_order", "aggregator_coupons", "shipping_quotes"],
+        disabled_tools=["commit_offer", "aggregator_coupons", "shipping_quotes"],
     )
     assert isinstance(snapshot.per_turn_spending_usdc, float)
     assert snapshot is not stored
@@ -2986,7 +2986,7 @@ def test_chatmirror_merged_settings_first_save_defaults_and_present_fields():
         shipping_method="express",
         customer_profile={"tier": "gold"},
         per_turn_spending_usdc=0.05,
-        disabled_tools=["shipping_quotes", "commit_order", "shipping_quotes", "bogus_tool"],
+        disabled_tools=["shipping_quotes", "commit_offer", "shipping_quotes", "bogus_tool"],
     )
     merged = _merged_settings(None, payload)
     assert merged == AccountSettings(
@@ -2994,7 +2994,7 @@ def test_chatmirror_merged_settings_first_save_defaults_and_present_fields():
         shipping_method="express",
         customer_profile={"tier": "gold"},
         per_turn_spending_usdc=0.05,
-        disabled_tools=["commit_order", "shipping_quotes"],
+        disabled_tools=["commit_offer", "shipping_quotes"],
     )
     only_spending = _merged_settings(
         None, SettingsRequest(per_turn_spending_usdc=0.03)
@@ -3013,7 +3013,7 @@ def test_chatmirror_merged_settings_absent_keeps_and_falsy_present_replaces():
         shipping_method="standard",
         customer_profile={"first_purchase": ["libre_store"]},
         per_turn_spending_usdc=0.05,
-        disabled_tools=["commit_order", "shipping_quotes"],
+        disabled_tools=["commit_offer", "shipping_quotes"],
     )
     kept = _merged_settings(stored, SettingsRequest())
     assert kept == stored
@@ -3055,7 +3055,7 @@ def test_chatmirror_settings_payload_exact_shape_and_profile_copy():
         shipping_method="standard",
         customer_profile={"first_purchase": ["libre_store"]},
         per_turn_spending_usdc=5,
-        disabled_tools=["shipping_quotes", "commit_order", "commit_order", "bogus_tool"],
+        disabled_tools=["shipping_quotes", "commit_offer", "commit_offer", "bogus_tool"],
     )
     payload = _settings_payload(settings)
     assert payload == {
@@ -3063,7 +3063,7 @@ def test_chatmirror_settings_payload_exact_shape_and_profile_copy():
         "shipping_method": "standard",
         "customer_profile": {"first_purchase": ["libre_store"]},
         "per_turn_spending_usdc": 5.0,
-        "disabled_tools": ["commit_order", "shipping_quotes"],
+        "disabled_tools": ["commit_offer", "shipping_quotes"],
     }
     assert set(payload) == {
         "postal_code",
@@ -3078,8 +3078,8 @@ def test_chatmirror_settings_payload_exact_shape_and_profile_copy():
     assert settings.customer_profile == {"first_purchase": ["libre_store"]}
     assert settings.disabled_tools == [
         "shipping_quotes",
-        "commit_order",
-        "commit_order",
+        "commit_offer",
+        "commit_offer",
         "bogus_tool",
     ]
     empty = _settings_payload(AccountSettings())
@@ -3097,10 +3097,10 @@ def test_chatmirror_settings_payload_exact_shape_and_profile_copy():
     [
         (None, []),
         ([], []),
-        (["commit_order"], ["commit_order"]),
+        (["commit_offer"], ["commit_offer"]),
         (
-            ["shipping_quotes", "commit_order", "shipping_quotes", "bogus_tool", 7, ["x"]],
-            ["commit_order", "shipping_quotes"],
+            ["shipping_quotes", "commit_offer", "shipping_quotes", "bogus_tool", 7, ["x"]],
+            ["commit_offer", "shipping_quotes"],
         ),
         (
             ["shipping_quotes", "store_applicable_coupons", "aggregator_coupons"],
@@ -3117,9 +3117,9 @@ def test_chatmirror_catalog_ordered_disabled_exact(values, expected):
     [
         (None, []),
         ([], []),
-        (["commit_order", "shipping_quotes"], []),
+        (["commit_offer", "shipping_quotes"], []),
         (["bogus_tool"], ["bogus_tool"]),
-        (["commit_order", "bogus_tool", 7], ["bogus_tool", "7"]),
+        (["commit_offer", "bogus_tool", 7], ["bogus_tool", "7"]),
         ([7, None, ["x"]], ["7", "None", "['x']"]),
     ],
 )
@@ -4157,12 +4157,12 @@ def test_strandsmirror_disabled_tools_kwarg_from_snapshot_exact_and_copied():
     runner = StrandsTurnRunner(agent_factory=factory)
     request = _strandsmirror_request(
         settings_snapshot=AccountSettings(
-            disabled_tools=["commit_order", "shipping_quotes"]
+            disabled_tools=["commit_offer", "shipping_quotes"]
         )
     )
     runner.run(request)
     kwargs = factory.calls[0]
-    assert kwargs["disabled_tools"] == ["commit_order", "shipping_quotes"]
+    assert kwargs["disabled_tools"] == ["commit_offer", "shipping_quotes"]
     assert set(kwargs) == {
         "ledger",
         "profile",
@@ -4172,7 +4172,7 @@ def test_strandsmirror_disabled_tools_kwarg_from_snapshot_exact_and_copied():
     }
     kwargs["disabled_tools"].append("aggregator_coupons")
     assert request.settings_snapshot.disabled_tools == [
-        "commit_order",
+        "commit_offer",
         "shipping_quotes",
     ]
 
@@ -4511,7 +4511,7 @@ def test_strandsmirror_supplement_010_lock_persists_same_session_and_overwrites(
         entry_states.append(copy.deepcopy(dict(request.agent_state)))
         call_count["n"] += 1
         if call_count["n"] == 1:
-            message = commit_order(
+            message = commit_offer(
                 _strandsmirror_tool_context(request),
                 OrderCommit(
                     store="libre_store",
@@ -4520,10 +4520,10 @@ def test_strandsmirror_supplement_010_lock_persists_same_session_and_overwrites(
                 ),
             )
             assert message == (
-                "Committed order: fone-xyz from libre_store with coupon PRIMEIRA30"
+                "Best offer registered: fone-xyz from libre_store with coupon PRIMEIRA30"
             )
         else:
-            commit_order(
+            commit_offer(
                 _strandsmirror_tool_context(request),
                 OrderCommit(
                     store="mara_stores", product_id="fone-abc", coupon_code=None
@@ -4593,7 +4593,7 @@ def test_strandsmirror_supplement_011_clear_lock_keeps_history_and_settings():
         entry_states.append(copy.deepcopy(dict(request.agent_state)))
         call_count["n"] += 1
         if call_count["n"] == 1:
-            commit_order(
+            commit_offer(
                 _strandsmirror_tool_context(request),
                 OrderCommit(
                     store="libre_store",
@@ -4698,7 +4698,7 @@ def test_build_agent_profile_resolution_hit_order_and_extras_dropped(monkeypatch
     assert len(FakeAgent.instances) == 1
     tools = FakeAgent.instances[-1].kwargs["tools"]
     assert _tool_names(tools[:3]) == [
-        "get_checkout_context", "commit_order", "clear_product_lock",
+        "get_checkout_context", "commit_offer", "clear_product_lock",
     ]
     assert tools[3] is shipping_quotes
     assert tools[4] is aggregator_coupons
@@ -4731,7 +4731,7 @@ def test_build_agent_profile_resolution_duplicate_first_wins(monkeypatch):
     assert len(FakeAgent.instances) == 1
     tools = FakeAgent.instances[-1].kwargs["tools"]
     assert _tool_names(tools[:3]) == [
-        "get_checkout_context", "commit_order", "clear_product_lock",
+        "get_checkout_context", "commit_offer", "clear_product_lock",
     ]
     assert tools[-1] is first_shipping
     assert second_shipping not in tools
@@ -4848,7 +4848,7 @@ def test_build_agent_profile_resolution_unnamed_entries_skipped(monkeypatch):
     )
     assert len(FakeAgent.instances) == 1
     assert _tool_names(FakeAgent.instances[-1].kwargs["tools"]) == [
-        "get_checkout_context", "commit_order", "clear_product_lock",
+        "get_checkout_context", "commit_offer", "clear_product_lock",
     ]
 
 
@@ -4895,7 +4895,7 @@ def test_build_agent_profile_resolution_non_string_passthrough_position(
     assert len(FakeAgent.instances) == 1
     tools = FakeAgent.instances[-1].kwargs["tools"]
     assert _tool_names(tools[:3]) == [
-        "get_checkout_context", "commit_order", "clear_product_lock",
+        "get_checkout_context", "commit_offer", "clear_product_lock",
     ]
     assert tools[3] is sentinel_a
     assert tools[4] is shipping_quotes
@@ -7127,14 +7127,14 @@ def _loop1_tool_context():
     )
 
 
-def test_loop1_commit_order_dict_coerced_exact_state():
+def test_loop1_commit_offer_dict_coerced_exact_state():
     state = RecordingState()
-    message = commit_order(
+    message = commit_offer(
         _tool_context(state=state),
         {"store": "mara_stores", "product_id": "fone-abc", "coupon_code": "DESCONTO20"},
     )
     assert (
-        message == "Committed order: fone-abc from mara_stores with coupon DESCONTO20"
+        message == "Best offer registered: fone-abc from mara_stores with coupon DESCONTO20"
     )
     assert state.set_calls == [
         ("product_id", "fone-abc"),
@@ -7145,11 +7145,11 @@ def test_loop1_commit_order_dict_coerced_exact_state():
         ("draft_product_name", None),
     ]
     state2 = RecordingState()
-    message2 = commit_order(
+    message2 = commit_offer(
         _tool_context(state=state2),
         {"store": "china_store", "product_id": "fone-xyz"},
     )
-    assert message2 == "Committed order: fone-xyz from china_store"
+    assert message2 == "Best offer registered: fone-xyz from china_store"
     assert state2.set_calls == [
         ("product_id", "fone-xyz"),
         ("locked_store", "china_store"),
@@ -7205,7 +7205,7 @@ def test_loop1_free_model_tools_context_true_no_tool_context_leak():
     tools = free_model_tools()
     assert [t.tool_spec["name"] for t in tools] == [
         "get_checkout_context",
-        "commit_order",
+        "commit_offer",
         "clear_product_lock",
     ]
     for tool in tools:
@@ -7750,8 +7750,8 @@ def test_settingsload_resolver_unknown_backend_pinned_value_error():
             ),
         ),
         (
-            {"disabled_tools": ["commit_order", 7, None, "shipping_quotes"]},
-            AccountSettings(disabled_tools=["commit_order", "shipping_quotes"]),
+            {"disabled_tools": ["commit_offer", 7, None, "shipping_quotes"]},
+            AccountSettings(disabled_tools=["commit_offer", "shipping_quotes"]),
         ),
     ],
 )
@@ -7808,10 +7808,10 @@ def test_settingsload_cap_from_item_values(item, expected):
     [
         ({}, []),
         ({"disabled_tools": None}, []),
-        ({"disabled_tools": "commit_order"}, []),
+        ({"disabled_tools": "commit_offer"}, []),
         (
-            {"disabled_tools": ["commit_order", 7, None, "shipping_quotes"]},
-            ["commit_order", "shipping_quotes"],
+            {"disabled_tools": ["commit_offer", 7, None, "shipping_quotes"]},
+            ["commit_offer", "shipping_quotes"],
         ),
     ],
 )
@@ -7855,7 +7855,7 @@ def test_settingsload_dynamo_save_exact_item_shape():
             "tags": ["libre_store"],
         },
         per_turn_spending_usdc=0.07,
-        disabled_tools=["commit_order"],
+        disabled_tools=["commit_offer"],
     )
     store = _SettingsLoadDynamoStore(table)
     assert store.save("user-a", settings) is settings
@@ -7873,7 +7873,7 @@ def test_settingsload_dynamo_save_exact_item_shape():
                     "tags": ["libre_store"],
                 },
                 "per_turn_spending_usdc": Decimal("0.07"),
-                "disabled_tools": ["commit_order"],
+                "disabled_tools": ["commit_offer"],
             }
         }
     ]

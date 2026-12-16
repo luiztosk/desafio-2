@@ -21,7 +21,7 @@ from buyer_api.hooks import TOOL_PRICES_USDC, BudgetGuardCore
 from buyer_api.paid import SellerTimeoutError
 from buyer_api.tools import PaidTools
 
-FREE_NAMES = ["get_checkout_context", "commit_order", "clear_product_lock"]
+FREE_NAMES = ["get_checkout_context", "commit_offer", "clear_product_lock"]
 PAID_NAMES = ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"]
 BODY = {
     "product_id": "fone-xyz",

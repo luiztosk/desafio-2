@@ -126,7 +126,7 @@ def _bounded_params(tool_name: str, tool_input: Any) -> dict:
     """Allowlisted params for one call, serialized within the bound."""
     if not isinstance(tool_input, dict):
         return {}
-    if tool_name == "commit_order":
+    if tool_name == "commit_offer":
         commit = _commit_value(tool_input)
         if commit is _MISSING:
             return {}

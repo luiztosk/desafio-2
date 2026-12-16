@@ -8,6 +8,8 @@
 # one chat turn. The backend copies the account's configured per-turn
 # spending (config panel setting) into the new task's ledger record before
 # the turn runs; reservations never carry across tasks (see ACC-058…060).
+# amended-by-human-freeze 2026-12-16 (Plan 77 §23) — tool renamed
+# closing tool renamed to commit_offer (mechanical only, semantics unchanged).
 
 Feature: Deterministic per-turn spend cap
   As the backend
@@ -58,7 +60,7 @@ Feature: Deterministic per-turn spend cap
     Given the task cap is 0.00 USDC
     When any paid tool is attempted
     Then it is blocked before execution
-    And free tools such as commit_order remain available
+    And free tools such as commit_offer remain available
 
   @ACC-021
   Scenario: A blocked call returns a structured budget result the agent can adapt to
@@ -77,7 +79,7 @@ Feature: Deterministic per-turn spend cap
   @ACC-023
   Scenario: Free tools are never reserved against the cap
     Given the task cap is 0.00 USDC
-    When commit_order, get_checkout_context and clear_product_lock are invoked
+    When commit_offer, get_checkout_context and clear_product_lock are invoked
     Then no reservation is created for any of them
     And the remaining balance stays 0.00 USDC
 

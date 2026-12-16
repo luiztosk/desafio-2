@@ -42,7 +42,7 @@ from shared_python.schemas import CaseMetadata
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 PAID = ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"]
-FREE = ["get_checkout_context", "commit_order", "clear_product_lock", "product_catalog"]
+FREE = ["get_checkout_context", "commit_offer", "clear_product_lock", "product_catalog"]
 
 
 # --------------------------------------------------------------------------
@@ -144,8 +144,8 @@ def _perfect_first_two_results(cases):
     full0 = PICO_EXPECTED_COMMITS_S[cases[0]["name"]]
     full1 = PICO_EXPECTED_COMMITS_S[cases[1]["name"]]
     return [
-        _result_for(cases[0], full0, [{"name": "commit_order", "input": full0}], 0.0),
-        _result_for(cases[1], full1, [{"name": "commit_order", "input": full1}], 0.0),
+        _result_for(cases[0], full0, [{"name": "commit_offer", "input": full0}], 0.0),
+        _result_for(cases[1], full1, [{"name": "commit_offer", "input": full1}], 0.0),
     ]
 
 
@@ -375,7 +375,7 @@ def _pico005_metrics():
     expected = _expected_s()
     full0 = PICO_EXPECTED_COMMITS_S[cases[0]["name"]]
     res_commit = _result_for(
-        cases[0], full0, [{"name": "commit_order", "input": full0}], 0.0
+        cases[0], full0, [{"name": "commit_offer", "input": full0}], 0.0
     )
     res_none = _result_for(cases[1], None, [], 0.0)
     metrics = pico.arm_metrics(
@@ -485,7 +485,7 @@ def test_pico007_d_metrics_exact():
             {"name": "product_catalog", "input": {}},
             {"name": "aggregator_coupons", "input": {}},
             {"name": "shipping_quotes", "input": {}},
-            {"name": "commit_order", "input": full0},
+            {"name": "commit_offer", "input": full0},
         ],
         0.03,
     )
@@ -494,7 +494,7 @@ def test_pico007_d_metrics_exact():
         full1,
         [
             {"name": "aggregator_coupons", "input": {}, "cancelled": True},
-            {"name": "commit_order", "input": full1},
+            {"name": "commit_offer", "input": full1},
         ],
         0.0,
     )
@@ -510,7 +510,7 @@ def test_pico007_d_metrics_exact():
 def test_pico007_zero_spend_paid_turn_renders_dash():
     case = PICO_S_CASES[0]
     full0 = PICO_EXPECTED_COMMITS_S[case["name"]]
-    r = _result_for(case, full0, [{"name": "commit_order", "input": full0}], 0.0)
+    r = _result_for(case, full0, [{"name": "commit_offer", "input": full0}], 0.0)
     m = pico.arm_metrics([case], [r], _expected_s())
     assert m["spend_per_paid_turn_usdc"] is None
     report = pico.render_pico_report("pico-s", PICO_ORACLE_TABLE_S, {pico.ARM_Z: m})
@@ -733,7 +733,7 @@ def _evaluate(case, trajectory, expected_dict):
 def test_pico011_full_best_commit_passes():
     case = PICO_S_CASES[0]
     full = PICO_EXPECTED_COMMITS_S[case["name"]]
-    out = _evaluate(case, [{"name": "commit_order", "input": full}], full)
+    out = _evaluate(case, [{"name": "commit_offer", "input": full}], full)
     assert out.test_pass is True
     assert out.score == 1.0
 
@@ -750,7 +750,7 @@ def test_pico011_no_commit_and_wrong_price_fail():
         "product_id": entry["product_id"],
         "coupon_code": None,
     }
-    wrong = _evaluate(case, [{"name": "commit_order", "input": z_commit}], full)
+    wrong = _evaluate(case, [{"name": "commit_offer", "input": z_commit}], full)
     assert wrong.test_pass is False
     assert wrong.score == 0.0
 
@@ -865,7 +865,7 @@ def test_pico016_clamp_below_reference_and_above_best_real_cases():
     }
     worse = pico.arm_metrics(
         [case],
-        [_result_for(case, z_commit, [{"name": "commit_order", "input": z_commit}], 0.0)],
+        [_result_for(case, z_commit, [{"name": "commit_offer", "input": z_commit}], 0.0)],
         expected,
         refs,
     )
@@ -876,7 +876,7 @@ def test_pico016_clamp_below_reference_and_above_best_real_cases():
     synth_refs = {case["name"]: (actual + 30.0, actual + 10.0)}
     better = pico.arm_metrics(
         [case],
-        [_result_for(case, full, [{"name": "commit_order", "input": full}], 0.0)],
+        [_result_for(case, full, [{"name": "commit_offer", "input": full}], 0.0)],
         expected,
         synth_refs,
     )
@@ -1121,7 +1121,7 @@ def test_pico020_arm_metrics_named_no_commit_failures():
     cases = PICO_S_CASES[:2]
     full0 = PICO_EXPECTED_COMMITS_S[cases[0]["name"]]
     results = [
-        _result_for(cases[0], full0, [{"name": "commit_order", "input": full0}], 0.0),
+        _result_for(cases[0], full0, [{"name": "commit_offer", "input": full0}], 0.0),
         _result_for(cases[1], None, [], 0.0),
     ]
     m = pico.arm_metrics(cases, results, expected, refs)
@@ -1221,7 +1221,7 @@ def test_mh_arm_disabled_sets_exact_and_tool_tuples():
     )
     assert pico.FREE_TOOL_NAMES == (
         "get_checkout_context",
-        "commit_order",
+        "commit_offer",
         "clear_product_lock",
         "product_catalog",
     )
@@ -1707,7 +1707,7 @@ def test_mh_diff_uses_committed_subset_reference_mean_only():
     expected = _expected_s()
     cases = PICO_S_CASES[:2]
     full0 = PICO_EXPECTED_COMMITS_S[cases[0]["name"]]
-    results = [_result_for(cases[0], full0, [{"name": "commit_order", "input": full0}], 0.0),
+    results = [_result_for(cases[0], full0, [{"name": "commit_offer", "input": full0}], 0.0),
                _result_for(cases[1], None, [], 0.0)]
     by_arm = pico.compute_pico_metrics(cases, {pico.ARM_AB: results}, expected, refs)
     e0 = _entry(PICO_ORACLE_TABLE_S, cases[0]["name"])
@@ -1733,7 +1733,7 @@ def test_mh_diff_z_best_freight_is_positive():
     pos = pico.compute_pico_metrics(
         [std_case],
         {pico.ARM_FULL: [_result_for(std_case, z_commit,
-                                     [{"name": "commit_order", "input": z_commit}], 0.0)]},
+                                     [{"name": "commit_offer", "input": z_commit}], 0.0)]},
         expected, refs,
     )
     assert pos[pico.ARM_FULL]["diff_vs_z_brl"] == pytest.approx(
@@ -1798,7 +1798,7 @@ def test_mh_arm_metrics_empty_cases_and_trajectory_truthiness():
         {"name": "aggregator_coupons", "cancelled": 1},       # truthy -> blocked
         {"name": "shipping_quotes", "cancelled": 0},          # falsy -> success
         {"name": "store_applicable_coupons"},                 # missing -> success
-        {"name": "commit_order", "cancelled": True},          # free tool ignored
+        {"name": "commit_offer", "cancelled": True},          # free tool ignored
     ]
     assert pico._trajectory_counts(traj) == (4, 2, 1)
 
@@ -2326,7 +2326,7 @@ def test_run_case_real_strands_agent_state_snapshot(monkeypatch, stub_trajectory
     agent = _RealStateAgent(tools=[], callback_handler=None)
     case = PICO_S_CASES[0]
     expected = PICO_EXPECTED_COMMITS_S[case["name"]]
-    stub_trajectory["trajectory"] = [{"name": "commit_order", "input": expected}]
+    stub_trajectory["trajectory"] = [{"name": "commit_offer", "input": expected}]
     monkeypatch.setattr(bench_run, "build_agent", lambda *args, **kwargs: agent)
 
     result = bench_run.run_case(case, "all", InMemoryLedger())
@@ -2418,7 +2418,7 @@ def _scripted_buy_model(case_name):
     batches = [
         tool_events("product_catalog", "tu-1", {"product_id": pid}),
         tool_events("aggregator_coupons", "tu-2", {"product_id": pid}),
-        tool_events("commit_order", "tu-3", {"commit": dict(expected)}),
+        tool_events("commit_offer", "tu-3", {"commit": dict(expected)}),
         text_events("done"),
     ]
     return _ScriptedBuyModel(batches), expected
@@ -2444,7 +2444,7 @@ def test_pico023_real_agent_fake_model_extractor_empty_synthesis(stub_trajectory
     assert result.commits[0].product_id == expected["product_id"]
     assert result.commits[0].coupon_code == expected["coupon_code"]
     names = {e.get("name") for e in result.trajectory}
-    assert {"product_catalog", "aggregator_coupons", "commit_order"} <= names
+    assert {"product_catalog", "aggregator_coupons", "commit_offer"} <= names
 
 
 def test_pico023_spend_and_arm_metrics_read_extracted_sources(stub_trajectory):

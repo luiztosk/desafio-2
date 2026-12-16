@@ -1,7 +1,7 @@
 """Agent-facing tools for the buyer agent.
 
-- get_checkout_context: read-only access to user-owned config (postal code, shipping).
-- commit_order: commits the agent's final decision (store, product_id, coupon).
+- get_checkout_context: read-only access to user context (postal code CEP, shipping method, customer profile).
+- commit_offer: records the best offer found (store, product_id, coupon); recording is not a purchase.
 - clear_product_lock: clears the product lock so the user can compare again.
 - PaidTools: the three paid tools (Plan 23 §2.3/§2.5), delegating to an
   injected ``PaidCallExecutor`` — tool bodies never construct KMS/HTTP
@@ -35,7 +35,7 @@ def _is_invalid(value: Any) -> bool:
 
 
 def get_checkout_context(tool_context: Any) -> dict[str, Any]:
-    """Return the user's delivery context from invocation_state. Read-only.
+    """Return the user's context from invocation_state: postal code (CEP), shipping method, and customer profile. Read-only.
 
     The agent reads postal_code, shipping_method, and customer_profile here; it never
     writes them. Postal code and shipping live in DynamoDB and are injected fresh per
@@ -66,16 +66,20 @@ def _clear_draft(state: Any) -> None:
 
 # The strands loop may pass ``commit`` as a plain dict, so dict input is
 # normalized to OrderCommit below; direct OrderCommit callers unaffected.
-def commit_order(tool_context: Any, commit: OrderCommit) -> str:
-    """Call this when the user wants to buy and you are about to present the
-    winning offer — BEFORE your final text answer, not after it. Call it
-    exactly once, with values copied from your most recent tool results for
-    this product/store (never from the example below). Example:
+def commit_offer(tool_context: Any, commit: OrderCommit) -> str:
+    """Call this when you are about to present the winning (best) offer —
+    closing the offer-finding task, BEFORE your final text answer, not after
+    it. Closing the offer is NOT a purchase: no payment to the store; it only
+    records the best offer found. Buying is a later stage, not this agent's
+    job. Call it exactly once, with values copied from your most recent tool
+    results for this product/store (never from the example below). Example:
     commit={"store": "libre_store", "product_id": "fone-xyz",
     "coupon_code": "PRIMEIRA30"}. If your results confirm no applicable
     coupon, use coupon_code: null. Never include prices or shipping. Do not
     call it for price-only questions, greetings, clarification, or when you
-    have no composed offer; after it returns, write your final answer text.
+    have no composed offer; after it returns, present the best offer
+    declaratively in your final answer text and NEVER ask any confirmation
+    question after closing.
     """
     if isinstance(commit, dict):
         commit = OrderCommit(**commit)
@@ -84,7 +88,7 @@ def commit_order(tool_context: Any, commit: OrderCommit) -> str:
     state.set("locked_store", commit.store)
     state.set("coupon_code", commit.coupon_code)
     _clear_draft(state)
-    return f"Committed order: {commit.product_id} from {commit.store}" + (
+    return f"Best offer registered: {commit.product_id} from {commit.store}" + (
         f" with coupon {commit.coupon_code}" if commit.coupon_code else ""
     )
 
@@ -445,7 +449,7 @@ class PaidTools:
                     "remaining_usdc": None,
                     "price_usdc": 0.0,
                     "shipping_reserve_usdc": 0.0,
-                    "guidance": "shipping_method is pickup: freight is R$ 0; do not call shipping_quotes; commit with shipping 0.",
+                    "guidance": "shipping_method is pickup: freight is R$ 0; do not call shipping_quotes; register the best offer with shipping 0.",
                 }
             result = paid.shipping_quotes(
                 tool_context.invocation_state["task_id"],
@@ -510,6 +514,6 @@ def free_model_tools() -> list:
 
     return [
         tool(context=True)(get_checkout_context),
-        tool(context=True)(commit_order),
+        tool(context=True)(commit_offer),
         tool(context=True)(clear_product_lock),
     ]

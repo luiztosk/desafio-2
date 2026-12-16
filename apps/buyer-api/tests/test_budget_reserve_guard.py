@@ -28,7 +28,7 @@ SHIPPING = "shipping_quotes"
 GUIDANCE = (
     "do_not_retry_store_applicable_coupons; compose the best offer from "
     "aggregator_coupons and shipping_quotes results already obtained and "
-    "call commit_order once with the winning store, product_id and coupon_code"
+    "call commit_offer once with the winning store, product_id and coupon_code"
 )
 
 
@@ -163,7 +163,7 @@ def test_bg04_shipping_leaving_below_reserve_is_allowed():
 
 def test_bg04_free_tool_stays_noop_under_guard():
     core, ledger = _core_with_cap(0.04)
-    result = core.reserve_for("commit_order", TASK_ID, "tu-free")
+    result = core.reserve_for("commit_offer", TASK_ID, "tu-free")
     assert result == {"reserved": True, "price": None, "remaining": None}
     assert ledger.remaining(TASK_ID) == pytest.approx(0.04)
 
@@ -300,13 +300,13 @@ def test_prompt_budget_reserve_guidance_pins():
         "blocked budget_reserve",
         "do not retry it",
         "compose the best offer from the aggregator_coupons and shipping_quotes results",
-        "call commit_order once with that winning store, product_id and coupon_code",
-        "never end a buy-intent turn with a ranking and no commit",
+        "call commit_offer once with that winning store, product_id and coupon_code",
+        "never end an offer-seeking turn with a ranking and no commit",
         "honest partial ranking labeled partial",
         "never call aggregator_coupons on that path",
-        "Final step on buy intent: after composing the best offer (including shipping when quoted, or the best partial offer when a paid tool was blocked), call commit_order exactly once with the winning store, product_id and coupon_code (or null) BEFORE your final answer text",
+        "Final step on offer-seeking turns: after composing the best offer (including shipping when quoted, or the best partial offer when a paid tool was blocked), call commit_offer exactly once with the winning store, product_id and coupon_code (or null) BEFORE your final answer text",
         "Blocked-but-composed still commits; label the presentation partial",
-        "Commit nothing on non-buy turns, or when the cap is truly exhausted with no composed option (label any ranking partial)",
+        "Commit nothing on non-offer-seeking turns, or when the cap is truly exhausted with no composed option (label any ranking partial)",
     ]:
         assert needle in text, needle
 

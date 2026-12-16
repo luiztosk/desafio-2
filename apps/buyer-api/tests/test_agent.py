@@ -47,7 +47,7 @@ def _run_libre_fork_delivery(cap: float):
 def _assert_commit_once_last(result, *, store: str, product_id: str):
     assert len(result.commits) == 1
     commit = result.commits[0]
-    assert result.tool_names[-1] == "commit_order"
+    assert result.tool_names[-1] == "commit_offer"
     assert set(commit.model_dump()) <= {"store", "product_id", "coupon_code"}
     assert commit.store == store
     assert commit.product_id == product_id
@@ -99,7 +99,7 @@ def test_acc001_generic_delivery_spend_006():
         "aggregator_coupons",
         "shipping_quotes",
         "store_applicable_coupons",
-        "commit_order",
+        "commit_offer",
     ]
     commit = _assert_commit_once_last(
         result, store="libre_store", product_id="fone-xyz"
@@ -171,7 +171,7 @@ def test_acc004_fork_pickup_mara_spend_003():
     assert result.tool_names == [
         "resolve_product",
         "store_applicable_coupons",
-        "commit_order",
+        "commit_offer",
     ]
     commit = _assert_commit_once_last(
         result, store="mara_stores", product_id="fone-xyz"
@@ -236,7 +236,7 @@ def test_acc007_ambiguous_ends_turn_without_commit():
     )
     assert result.clarification == "ambiguous"
     assert result.commits == []
-    assert "commit_order" not in result.tool_names
+    assert "commit_offer" not in result.tool_names
     assert stack.transport.requests == []
     assert stack.kms.calls == 0
     # Follow-up turn with an exact product may commit (same driver/state).
@@ -289,7 +289,7 @@ def shipping_quotes():
     return {}
 
 
-FREE_NAMES = ["get_checkout_context", "commit_order", "clear_product_lock"]
+FREE_NAMES = ["get_checkout_context", "commit_offer", "clear_product_lock"]
 
 
 def _names_of(tools):
@@ -345,7 +345,7 @@ def test_build_agent_construction(monkeypatch):
     assert isinstance(kwargs["hooks"][0], LazyBudgetGuard)
     assert _names_of(kwargs["tools"]) == [
         "get_checkout_context",
-        "commit_order",
+        "commit_offer",
         "clear_product_lock",
         "aggregator_coupons",
     ]
@@ -640,7 +640,7 @@ def test_build_agent_real_strands_construction_all_and_public_only(monkeypatch):
     assert bound_agent.model is bound_model
     assert set(bound_agent.tool_registry.registry) == {
         "get_checkout_context",
-        "commit_order",
+        "commit_offer",
         "clear_product_lock",
         "product_catalog",
         "aggregator_coupons",

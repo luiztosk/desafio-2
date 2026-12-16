@@ -2,7 +2,7 @@
 
 Pins ACC-048 (final price matches the oracle; last commit wins;
 agent-reported prices are never trusted), ACC-049 (a trajectory without
-commit_order fails), ACC-050 (a price mismatch reports the oracle
+commit_offer fails), ACC-050 (a price mismatch reports the oracle
 expected/got prices) and ACC-051 legs 1-5 (frozen cases, expected
 commits and tool profiles — leg 5 pins the exact paid-tool names of
 every profile; resolution to callables is the composition root's job).
@@ -34,7 +34,7 @@ class _Case:
 
 
 def commit(commit_payload):
-    return {"name": "commit_order", "input": commit_payload}
+    return {"name": "commit_offer", "input": commit_payload}
 
 
 def evaluate_case(trajectory, expected_output=CHINA):
@@ -90,13 +90,13 @@ def test_acc048_agent_reported_price_is_ignored():
     )
 
 
-# --- ACC-049: No commit_order call fails ---
+# --- ACC-049: No commit_offer call fails ---
 
 
 def test_acc049_empty_trajectory_fails_without_commit():
     outs = evaluate_case([])
     assert_single_outcome(
-        outs, score=0.0, test_pass=False, reason="Agent never called commit_order."
+        outs, score=0.0, test_pass=False, reason="Agent never called commit_offer."
     )
 
 
@@ -107,14 +107,14 @@ def test_acc049_non_commit_steps_only_fail_without_commit():
     ]
     outs = evaluate_case(trajectory)
     assert_single_outcome(
-        outs, score=0.0, test_pass=False, reason="Agent never called commit_order."
+        outs, score=0.0, test_pass=False, reason="Agent never called commit_offer."
     )
 
 
 def test_acc049_none_trajectory_fails_without_commit():
     outs = evaluate_case(None)
     assert_single_outcome(
-        outs, score=0.0, test_pass=False, reason="Agent never called commit_order."
+        outs, score=0.0, test_pass=False, reason="Agent never called commit_offer."
     )
 
 

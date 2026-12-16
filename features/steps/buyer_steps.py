@@ -26,7 +26,7 @@ sequencing, spend accounting, blocked-call adaptation, fuzzy-resolution
 outcomes (unique -> product_id thereafter; ambiguous/none -> clarification,
 no commit), and commit exactly-once/last with the OrderCommit-only
 payload — never model choice. Free-tool state legs (009/010/011/014) bind
-``get_checkout_context`` / ``commit_order`` / ``clear_product_lock`` over a
+``get_checkout_context`` / ``commit_offer`` / ``clear_product_lock`` over a
 fake tool context (invocation dict + dict-backed agent state).
 
 Background steps for 005 are already bound by ``seller_steps`` (seller
@@ -71,7 +71,7 @@ from buyer_api.stores import (
 from buyer_api.tools import (
     PaidTools,
     clear_product_lock,
-    commit_order,
+    commit_offer,
     get_checkout_context,
 )
 from buyer_api.turn_runner import TurnOutcome, UnsettledReservation
@@ -735,10 +735,10 @@ def chat_invocation_starts(buyer_ctx):
     buyer_ctx.quota_reason = buyer_ctx.core.check_quota(buyer_ctx.quota_invocation)
 
 
-@when("commit_order, get_checkout_context and clear_product_lock are invoked")
+@when("commit_offer, get_checkout_context and clear_product_lock are invoked")
 def free_trio_invoked(buyer_ctx):
     buyer_ctx.results = []
-    for tool in ("commit_order", "get_checkout_context", "clear_product_lock"):
+    for tool in ("commit_offer", "get_checkout_context", "clear_product_lock"):
         buyer_ctx.results.append(
             buyer_ctx.core.reserve_for(tool, TASK_ID, f"tu-free-{tool}")
         )
@@ -814,9 +814,9 @@ def blocked_before_execution(buyer_ctx):
     assert buyer_ctx.kms.calls == 0
 
 
-@then("free tools such as commit_order remain available")
+@then("free tools such as commit_offer remain available")
 def free_tools_available(buyer_ctx):
-    free = buyer_ctx.core.reserve_for("commit_order", TASK_ID, "tu-020-free")
+    free = buyer_ctx.core.reserve_for("commit_offer", TASK_ID, "tu-020-free")
     assert free["price"] is None
     assert buyer_ctx.ledger.remaining(TASK_ID) == pytest.approx(0.0)
 
@@ -910,7 +910,7 @@ def _turn(buyer_ctx):
 
 def _assert_commit_once_last(buyer_ctx, result, *, store, product_id):
     assert len(result.commits) == 1, f"expected exactly one commit, got {result.commits}"
-    assert result.tool_names[-1] == "commit_order"
+    assert result.tool_names[-1] == "commit_offer"
     commit = result.commits[0]
     assert commit.store == store
     assert commit.product_id == product_id
@@ -1144,7 +1144,7 @@ def confirms_chosen_store_applicable(buyer_ctx):
     assert "store_applicable_coupons" in _turn(buyer_ctx).tool_names
 
 
-@then("the agent calls commit_order exactly once as its last tool call")
+@then("the agent calls commit_offer exactly once as its last tool call")
 def commit_once_last_form(buyer_ctx):
     result = _turn(buyer_ctx)
     _assert_commit_once_last(buyer_ctx, result, store=LIBRE_STORE, product_id="fone-xyz")
@@ -1276,7 +1276,7 @@ def blocked_before_signature_or_payment(buyer_ctx):
     )
 
 
-@then("the agent adapts and still calls commit_order exactly once with the data it has")
+@then("the agent adapts and still calls commit_offer exactly once with the data it has")
 def adapts_and_still_commits_once(buyer_ctx):
     _assert_commit_once_last(
         buyer_ctx, _turn(buyer_ctx), store=LIBRE_STORE, product_id="fone-xyz"
@@ -1286,11 +1286,11 @@ def adapts_and_still_commits_once(buyer_ctx):
 # --- 007 thens ---------------------------------------------------------------
 
 
-@then("the agent does not call commit_order")
-def does_not_call_commit_order(buyer_ctx):
+@then("the agent does not call commit_offer")
+def does_not_call_commit_offer(buyer_ctx):
     result = _turn(buyer_ctx)
     assert result.commits == []
-    assert "commit_order" not in result.tool_names
+    assert "commit_offer" not in result.tool_names
 
 
 @then("the agent asks for clarification and the response ends this task")
@@ -1357,7 +1357,7 @@ def session_no_product_lock(buyer_ctx):
     parse("the agent commits {product_id} from {store} with coupon {coupon_code}")
 )
 def agent_commits_with_coupon(buyer_ctx, product_id, store, coupon_code):
-    commit_order(
+    commit_offer(
         _free_context(buyer_ctx),
         OrderCommit(store=store, product_id=product_id, coupon_code=coupon_code),
     )
@@ -1381,7 +1381,7 @@ def lock_present_next_turn(buyer_ctx):
 
 @when("the agent commits another product")
 def agent_commits_another_product(buyer_ctx):
-    commit_order(
+    commit_offer(
         _free_context(buyer_ctx),
         OrderCommit(store=MARA_STORES, product_id="fone-abc", coupon_code=None),
     )
@@ -1402,7 +1402,7 @@ def lock_values_overwritten(buyer_ctx):
 def locked_product_with_history(buyer_ctx):
     buyer_ctx.free_state = driver_mod.FakeAgentState({"history": ["turn-1-sentinel"]})
     buyer_ctx.free_invocation = _base_invocation()
-    commit_order(
+    commit_offer(
         _free_context(buyer_ctx),
         OrderCommit(store=LIBRE_STORE, product_id="fone-xyz", coupon_code="X"),
     )
@@ -1530,7 +1530,7 @@ class ChatCountingSessionStore(InMemorySessionStore):
 class _DictAgentState:
     """``agent.state`` adapter delegating set/get to a real dict by identity.
 
-    ``commit_order``/``clear_product_lock`` call ``state.set(...)``; this
+    ``commit_offer``/``clear_product_lock`` call ``state.set(...)``; this
     adapter binds those real tools to ``TurnRequest.agent_state`` (the
     session record's own dict) instead of poking the dict directly, so
     tool-driven lock writes persist exactly as the production runner's
@@ -2042,7 +2042,7 @@ def chat_other_account_settings_never_apply(buyer_ctx):
 # runner doubles are honest dictated doubles against the real
 # TurnRequest/ledger/tools (Plan 24 §2.4 gate seam): behaviors call the
 # real BudgetGuardCore on request.ledger and, for ACC-012, the real
-# commit_order tool bound to request.agent_state. No LLM claim is made.
+# commit_offer tool bound to request.agent_state. No LLM claim is made.
 
 _LOCK_KEYS = {"product_id", "locked_store", "coupon_code"}
 _INVOCATION_KEYS = {
@@ -2181,8 +2181,8 @@ def chat_012_session_with_history_and_lock(buyer_ctx):
     def commit_behavior(request, index):
         if index != 0:
             return None
-        # Real commit_order tool bound to request.agent_state (not a dict poke).
-        commit_order(
+        # Real commit_offer tool bound to request.agent_state (not a dict poke).
+        commit_offer(
             _tool_context_for_agent_state(request.agent_state, request.invocation_state),
             committed,
         )

@@ -42,7 +42,7 @@ from buyer_api.tools import (
     _search_validation_error,
 )
 
-FREE = ["get_checkout_context", "commit_order", "clear_product_lock"]
+FREE = ["get_checkout_context", "commit_offer", "clear_product_lock"]
 PAID = ["aggregator_coupons", "store_applicable_coupons", "shipping_quotes"]
 BODY = {
     "product_id": "fone-xyz",

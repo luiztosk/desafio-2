@@ -298,7 +298,7 @@ def test_prompt_commit_firewall_forbids_prices():
     text = _prompt_text()
     assert "Never include shipping or prices." in text
     assert (
-        "The order system recomputes the final price from the commit; "
+        "The final price is recomputed from the commit recording the best offer; "
         "agent-reported prices are never trusted." in text
     )
 
@@ -338,7 +338,7 @@ def test_prompt_aggregator_coupon_unverified_never_committed():
         "coupon only when the exact endpoint confirmed it)" in text
     )
     assert SYSTEM_PROMPT.index("Cupom do agregador") < SYSTEM_PROMPT.index(
-        "Worked buy-intent example"
+        "Worked best-offer example"
     )
 
 
@@ -352,4 +352,4 @@ def test_prompt_exact_before_shipping_when_one_exact_one_shipping():
     assert "(shipping_quotes)." in text
     assert SYSTEM_PROMPT.index(
         "ANTES de shipping nos finalistas"
-    ) < SYSTEM_PROMPT.index("Worked buy-intent example")
+    ) < SYSTEM_PROMPT.index("Worked best-offer example")

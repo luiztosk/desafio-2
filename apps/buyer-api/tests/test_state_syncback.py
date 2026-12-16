@@ -210,7 +210,7 @@ def test_ss01_draft_lock_syncs_back_and_trio_untouched():
 @pytest.mark.parametrize("coupon_code", ["PRIMEIRA30", None])
 def test_ss02_commit_syncs_back_and_populates_commits(coupon_code):
     model = _ScriptedModel(
-        "commit_order",
+        "commit_offer",
         {
             "commit": {
                 "store": "libre_store",
@@ -416,7 +416,7 @@ def test_ss05_every_tools_writer_key_in_constant():
     source = Path(tools_module.__file__).read_text(encoding="utf-8")
     tree = ast.parse(source)
     expected = {
-        "commit_order": {"product_id", "locked_store", "coupon_code"},
+        "commit_offer": {"product_id", "locked_store", "coupon_code"},
         "clear_product_lock": {"product_id", "locked_store", "coupon_code"},
         "_clear_draft": set(_DRAFT_KEYS),
         "_maybe_lock_draft": set(_DRAFT_KEYS),

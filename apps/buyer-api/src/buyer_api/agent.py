@@ -1,7 +1,7 @@
 """Agent factory for the buyer agent.
 
 Builds a Strands Agent with:
-  - commit_order, get_checkout_context, clear_product_lock tools
+  - commit_offer, get_checkout_context, clear_product_lock tools
   - BudgetGuard hook (spend cap enforcement)
   - agent.state initialized with product_id/locked_store/coupon_code
 

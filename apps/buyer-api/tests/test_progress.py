@@ -54,14 +54,14 @@ EXPECTED_COPY = {
         "blocked": "Não foi possível consultar as opções de entrega.",
     },
     "get_checkout_context": {
-        "start": "Consultando seu contexto de compra...",
-        "done": "Contexto de compra consultado.",
-        "blocked": "Não foi possível consultar seu contexto de compra.",
+        "start": "Consultando seu CEP e perfil...",
+        "done": "CEP e perfil consultados.",
+        "blocked": "Não foi possível consultar seu CEP e perfil.",
     },
-    "commit_order": {
-        "start": "Confirmando sua escolha...",
-        "done": "Escolha confirmada.",
-        "blocked": "Não foi possível confirmar sua escolha.",
+    "commit_offer": {
+        "start": "Confirmando a melhor oferta...",
+        "done": "Melhor oferta confirmada.",
+        "blocked": "Não foi possível confirmar a melhor oferta.",
     },
     "clear_product_lock": {
         "start": "Limpando a seleção atual...",
@@ -353,7 +353,7 @@ def test_seq_increments_and_fresh_core_resets():
     core = ProgressCore(sink, now_fn=lambda: FIXED)
     core.before_tool_call("shipping_quotes", "t-1", "u-1")
     core.after_tool_call("shipping_quotes", "t-1", "u-1", exception=None, duration=0.5)
-    core.before_tool_call("commit_order", "t-1", "u-1", cancelled=True)
+    core.before_tool_call("commit_offer", "t-1", "u-1", cancelled=True)
     assert [call[1]["seq"] for call in sink.calls] == [1, 2, 3]
     fresh = ProgressCore(sink, now_fn=lambda: FIXED)
     fresh.before_tool_call("shipping_quotes", "t-2", "u-2")
@@ -363,7 +363,7 @@ def test_seq_increments_and_fresh_core_resets():
 
 def test_core_default_now_fn_iso_utc_and_seq_type():
     sink = RecordingEmitter()
-    ProgressCore(sink).before_tool_call("commit_order", "t", "u")
+    ProgressCore(sink).before_tool_call("commit_offer", "t", "u")
     frame = sink.calls[0][1]
     assert type(frame["seq"]) is int and frame["seq"] == 1
     parsed = datetime.fromisoformat(frame["ts"])
@@ -381,9 +381,9 @@ def test_core_now_fn_failure_consumes_no_seq():
 
     sink = RecordingEmitter()
     core = ProgressCore(sink, now_fn=flaky)
-    core.before_tool_call("commit_order", "t", "u")
+    core.before_tool_call("commit_offer", "t", "u")
     assert sink.calls == []
-    core.before_tool_call("commit_order", "t", "u")
+    core.before_tool_call("commit_offer", "t", "u")
     assert sink.calls[0][1]["seq"] == 1
 
 

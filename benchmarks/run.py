@@ -140,7 +140,7 @@ def _agent_state_snapshot(agent: Any) -> dict[str, Any]:
 def _trajectory_from_collector(collector: Any) -> list[dict[str, Any]]:
     """Legacy trajectory shape synthesized from collector entries (§4.2).
 
-    ``commit_order`` params unwrap ``{"commit": {...}}`` to the flat
+    ``commit_offer`` params unwrap ``{"commit": {...}}`` to the flat
     legacy input dict so extractor-shaped consumers (evaluator,
     commit extraction) read both sources identically.
     """
@@ -173,10 +173,10 @@ def _commit_from_snapshot(snapshot: dict[str, Any]) -> OrderCommit | None:
 
 
 def _commits_from_trajectory(trajectory: list[dict[str, Any]]) -> list[OrderCommit]:
-    """Secondary commit source (§4.2): trajectory ``commit_order`` entries."""
+    """Secondary commit source (§4.2): trajectory ``commit_offer`` entries."""
     commits = []
     for entry in trajectory:
-        if entry.get("name") != "commit_order":
+        if entry.get("name") != "commit_offer":
             continue
         inp = entry.get("input") or {}
         nested = inp.get("commit") if isinstance(inp, dict) else None
@@ -233,7 +233,7 @@ def run_case(
     semantics preserved when the extractor yields); when it yields
     nothing, trajectory is synthesized from the ToolTrajectoryCollector
     passed to build_agent. Commits are trio-primary: the agent-state
-    snapshot commit wins whenever present; trajectory ``commit_order``
+    snapshot commit wins whenever present; trajectory ``commit_offer``
     entries are the secondary source used only when the snapshot yields
     no commit (last commit wins within a source).
     """

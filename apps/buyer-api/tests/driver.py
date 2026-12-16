@@ -35,7 +35,7 @@ from buyer_api.paid import (
     ApplicableCouponsInput,
     ShippingQuoteInput,
 )
-from buyer_api.tools import commit_order, get_checkout_context
+from buyer_api.tools import commit_offer, get_checkout_context
 from shared_python.schemas import OrderCommit
 from sim_data.catalog import CATALOG
 
@@ -218,10 +218,10 @@ class ScriptedTurnDriver:
                     product_id=resolved_id,
                     coupon_code=args.get("coupon_code", last_best_coupon),
                 )
-                message = commit_order(self._context(), commit)
+                message = commit_offer(self._context(), commit)
                 result.commits.append(commit)
                 result.results[tool_name] = message
-                result.trajectory.append({"tool": "commit_order", "summary": message})
+                result.trajectory.append({"tool": "commit_offer", "summary": message})
                 continue
 
             paid_result = self._run_paid(tool_name, args, resolved_id)

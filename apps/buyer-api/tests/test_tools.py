@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from driver import FakeAgentState
 
-from buyer_api.tools import clear_product_lock, commit_order, get_checkout_context
+from buyer_api.tools import clear_product_lock, commit_offer, get_checkout_context
 from shared_python.schemas import OrderCommit
 
 
@@ -51,7 +51,7 @@ def test_acc009_missing_postal_exact_error_state_untouched():
 def test_acc010_commit_locks_and_overwrites_across_turns():
     state = FakeAgentState()
     ctx = _context(_invocation(), state)
-    commit_order(
+    commit_offer(
         ctx,
         OrderCommit(
             store="libre_store", product_id="fone-xyz", coupon_code="PRIMEIRA30"
@@ -61,7 +61,7 @@ def test_acc010_commit_locks_and_overwrites_across_turns():
     assert state.get("product_id") == "fone-xyz"
     assert state.get("coupon_code") == "PRIMEIRA30"
     # Second turn over the same state object overwrites the lock.
-    commit_order(
+    commit_offer(
         ctx, OrderCommit(store="mara_stores", product_id="fone-abc", coupon_code=None)
     )
     assert state.get("locked_store") == "mara_stores"
@@ -77,7 +77,7 @@ def test_acc011_clear_keeps_history_and_config():
     invocation = _invocation()
     invocation_before = copy.deepcopy(invocation)
     ctx = _context(invocation, state)
-    commit_order(
+    commit_offer(
         ctx, OrderCommit(store="libre_store", product_id="fone-xyz", coupon_code="X")
     )
     clear_product_lock(ctx)

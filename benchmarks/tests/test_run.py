@@ -38,7 +38,7 @@ RUN_RESULT_FIELDS = {
     "spend_usdc",
     "blocked_calls",
 }
-FREE_TOOL_NAMES = ["get_checkout_context", "commit_order", "clear_product_lock"]
+FREE_TOOL_NAMES = ["get_checkout_context", "commit_offer", "clear_product_lock"]
 
 
 def _agent_tool_names(tools):
@@ -116,7 +116,7 @@ def stub_trajectory(monkeypatch):
 
 def _commit_entry(case_name):
     return {
-        "name": "commit_order",
+        "name": "commit_offer",
         "input": EXPECTED_COMMITS[case_name].model_dump(),
     }
 
@@ -711,7 +711,7 @@ def test_aggregate_skips_empty_commits_for_prices_but_counts_result():
                 "case": "libre-first-purchase-coupon",
                 "test_pass": False,
                 "score": 0.0,
-                "reason": "Agent never called commit_order.",
+                "reason": "Agent never called commit_offer.",
                 "outcome": "partial",
             },
             {
@@ -744,7 +744,7 @@ def test_aggregate_excludes_expected_price_for_absent_case(monkeypatch):
             synthetic,
             commits=[fallback],
             trajectory=[
-                {"name": "commit_order", "input": fallback.model_dump()}
+                {"name": "commit_offer", "input": fallback.model_dump()}
             ],
             spend_usdc=0.01,
             blocked_calls=[
@@ -1329,7 +1329,7 @@ def _outcome_probe(*, spend_usdc, trajectory, blocked_calls):
 
 
 _SHIP_BLOCKED = {"name": "shipping_quotes", "input": {}, "cancelled": True}
-_COMMIT_ONLY = {"name": "commit_order", "input": {}}
+_COMMIT_ONLY = {"name": "commit_offer", "input": {}}
 
 
 @pytest.mark.parametrize(

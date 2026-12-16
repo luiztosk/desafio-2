@@ -689,7 +689,7 @@ def test_i_build_agent_identity_with_dynamo_ledger(monkeypatch):
     assert kwargs["hooks"][0].ledger is ledger
     assert [t.tool_spec["name"] for t in kwargs["tools"][:3]] == [
         "get_checkout_context",
-        "commit_order",
+        "commit_offer",
         "clear_product_lock",
     ]
     assert kwargs["tools"][3] is fake_paid_tool

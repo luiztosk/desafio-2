@@ -5,6 +5,8 @@
 # insufficient cap, sufficient free data scenarios).
 # Published paid prices: aggregator 0.01, store applicable coupons 0.03,
 # shipping quotes 0.02 (USDC). Generic full path total: 0.06.
+# amended-by-human-freeze 2026-12-16 (Plan 77 §23) — tool renamed
+# closing tool renamed to commit_offer (mechanical only, semantics unchanged).
 
 Feature: Checkout flow from form to commit
   As a shopper
@@ -23,7 +25,7 @@ Feature: Checkout flow from form to commit
     And the agent calls the aggregator coupons tool
     And the agent calls the shipping quotes tool for the best offers
     And the agent confirms the chosen store with the applicable coupons tool
-    And the agent calls commit_order exactly once as its last tool call
+    And the agent calls commit_offer exactly once as its last tool call
     And the commit contains only the store, the product_id and the coupon_code or null
 
   @ACC-002
@@ -66,12 +68,12 @@ Feature: Checkout flow from form to commit
     Given the task cap is exhausted by earlier paid calls
     When the agent attempts one more paid tool call
     Then the paid call is blocked before any signature or payment
-    And the agent adapts and still calls commit_order exactly once with the data it has
+    And the agent adapts and still calls commit_offer exactly once with the data it has
 
   @ACC-007
   Scenario: Agent does not commit before confirming the exact model
     Given the shopper asks for a product without an exact model
     When the agent handles the request
-    Then the agent does not call commit_order
+    Then the agent does not call commit_offer
     And the agent asks for clarification and the response ends this task
     And any commit can only happen in a later task after the shopper replies
