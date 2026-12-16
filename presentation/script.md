@@ -32,13 +32,14 @@ Reserve 90s para demo, 90s para números:
 
 - **Demo ao vivo (AWS):** abrir o frontend publicado; um pedido de compra ponta a ponta; mostrar a resposta com cupom/frete. Login convite-only já ativo no frontend publicado: usar a credencial de convite; se a página de login falhar, demonstrar o fluxo host como plano B.
 - **KPI, mesmos casos:** baseline etiqueta **R$ 188,27** → agente (com ferramentas pagas) **R$ 185,67** (n=7, média/pedido).
-- **Decisão que mais contribuiu:** cupom PRIMEIRA30 — **−R$ 18,20 (−9,6%)** num pedido, por 0,03 USDC de consulta. Secundária: pickup economiza R$ 5,15 de frete no caso standard→pickup e ainda evita pagar a consulta de frete.
+- **Decisão que mais contribuiu:** Galaxy S25 na 1ª compra: sem ferramentas R$ 3.329,85 → com ferramentas FULL R$ 2.744,53, −R$ 585,32 (TECH25 na china_store + frete); e o PRIMEIRA30 segue −R$ 18,20 no caso fone. Secundária: pickup economiza R$ 5,15 de frete no caso standard→pickup e ainda evita pagar a consulta de frete.
 - **Gasto separado, como pede o enunciado:** liquidação real em testnet = **0,01 USDC** (tx `0xe6ff…a88e`, 1 settle); benchmarks offline = 0,00 USDC; custo de tokens do benchmark em AWS ≈ US$ 0,23/suite completa (não é USDC).
 - Se a demo falhar: plano B — vídeo/capturas em `assets/` (enunciate).
 
 ## Bench (reserva · execução pendente)
 
 - Tabela placeholder (caso × com/sem ferramentas × Δ) — execução pendente, sem números ainda.
+- Nano-M (oráculo): médias Z R$ 2.097,50 · A+B R$ 1.846,20 · FULL R$ 1.767,96 — oráculo determinístico calculado; corrida do agente pendente — não apresentar como resultado do agente.
 - Não inventar resultados em perguntas; quando o bench rodar, preencher com a mesma receita do KPI (data.md).
 
 ## Gauntlet (reserva · antes de Mutação)

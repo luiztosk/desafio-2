@@ -32,7 +32,7 @@ supersedes the 2026-12-13 figures):
   Recount 2026-12-15: per-case agent / no-coupon pairs above; means
   185.67 / 188.27 (n=7), Δ −2.60 (−1.4%); PRIMEIRA30 case 172.06 vs 190.26
   (−18.20, −9.6%).
-- Data: **simulated catalog** (264 seeded products / 13 coupons in
+- Data: **simulated catalog** (240 seeded products / 13 coupons in
   `sim_data` after catalog v2; the oracle pricing snapshot itself holds
   104 products / 10 coupons), labeled on-slide.
 
