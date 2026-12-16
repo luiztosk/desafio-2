@@ -25,12 +25,13 @@ export class CognitoStack extends Stack {
       // {####} the Cognito-generated temporary password. No app URL
       // is hardcoded (the deployed origin is an operator fact).
       userInvitation: {
-        emailSubject: 'Seu convite para o desafio-2',
+        emailSubject: 'agentic desafio-2 Luiz Henrique (login da demo)',
         emailBody:
-          'Olá, {username}!<br/>' +
-          'Um administrador criou esta conta para você no desafio-2.<br/>' +
-          'Senha temporária: {####}<br/>' +
-          'Você precisará definir uma nova senha no primeiro acesso.',
+          'Olá!<br/><br/>' +
+          'Um administrador criou sua conta para a demo do <b>agentic desafio-2</b>.<br/>' +
+          '<b>Usuário:</b> {username}<br/>' +
+          '<b>Senha temporária:</b> {####}<br/><br/>' +
+          'No primeiro acesso, você precisará definir uma nova senha.',
       },
     });
     this.adminsGroup = new UserPoolGroup(this, 'AdminsGroup', {
