@@ -716,3 +716,26 @@ Coordinator post-Z-fix rerun (main checkout, default path, config
   rule (1/10→9/10; residual Astra 20000-std asked instead of closing in
   the smoke subset before the full run, Z 2/3 committed there);
   AB/FULL commit rates are 10/10 and 8/10.
+
+### Z-oracle definition correction (2026-12-16, human-ruled)
+
+- **Definition:** Z-oracle = min-LIST-price store decision (Z toolset
+  information basis), priced at the TRUE total incl. oracle shipping for
+  the case CEP/method. Distinct from the `z_reference` list-only mean
+  and from the earlier wrong-basis min(list+ship) 2158.39 — superseded;
+  keep history.
+- **Coordinator-computed S values (store, total):** pickup S25 3329.85
+  mara; Watch-first 2924.68 mara; Astra-20000 1631.52 china
+  (1613.62+17.90); Multilaser-20000 1326.02 mara; HermanMiller 3668.65
+  libre (3660.40+8.25); DXRacer 1390.35 mara; Ryzen7 2135.38 libre
+  (2127.13+8.25); Husky 919.48 libre (911.23+8.25 — ONLY case
+  min-list ≠ min-total; mara list 911.38 free-ship); MSOffice 936.22
+  libre (927.97+8.25); S25-first 3329.85 mara. **MEAN Z-oracle =
+  2159.20** (vs list-only reference mean 2154.11; vs superseded
+  wrong-basis 2158.39).
+- **Captured-saving vs corrected Z-oracle (post-Z-fix run):** AB −3.8%,
+  FULL −29.9% — subset caveat at 80% commit stands (FULL 8/10);
+  per-case commit-penalized scores remain headline.
+- **Future runs:** report Z-oracle column alongside Z-reference
+  (definition locked by this note; prior §11 captured figures remain
+  as-recorded history with their bases stated).
