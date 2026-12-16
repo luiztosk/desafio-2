@@ -644,6 +644,9 @@ reserve-blocked, so the cap dies before any commit — the 0/10 and 1/10
 commit rates measure exploration cost against the cap, not
 price-discovery failure. The single commit is the pickup case (no
 shipping call to fund), consistent with that diagnosis.
+> Superseded-in-part: see “Post-reframe delta (2026-12-16)” below — the
+> commit-starvation diagnosis above is retained as history but is now
+> partial/superseded for AB/FULL after the `commit_offer` reframing.
 
 **Next-iteration levers — PROPOSALS ONLY (no code/spec change in this
 slice):** (a) lower the case price band so exploration fits the cap;
@@ -651,3 +654,32 @@ slice):** (a) lower the case price band so exploration fits the cap;
 on the first sufficient quote instead of an exhaustive store sweep).
 Any of these requires human freeze review before implementation; this
 run stands as recorded.
+
+### Post-reframe delta (2026-12-16)
+
+Coordinator post-reframe run (main checkout, default cap path, config
+`236df6817227`, post-`commit_offer` reframe #185):
+
+| Metric | Z (`z-no-paid`) | AB (`ab-agg-ship`) | FULL |
+|---|---|---|---|
+| Commits (k/10) | 1/10 | 10/10 | 9/10 |
+| Avg committed total (committed subset) | R$ 3329.85 | R$ 2093.78 | R$ 2054.00 |
+| Diff vs Z reference | — (reference by definition) | −R$ 60.33 | −R$ 184.97 |
+| Bench score (§4.1, 0–100) | 0.0 | 28.53 | 60.07 |
+| `avg_tool_calls` | 8.9 | 7.8 | 10.3 |
+| Avg paid calls | 0 | 2.8 | 1.9 |
+| Spend per paid turn (USDC) | — (no paid turns) | $0.046 | $0.039 |
+| Sim-spend total (x402-sim USDC) | $0 | $0.46 | $0.39 |
+
+- **Diagnosis revision:** commit starvation is largely resolved by the
+  `commit_offer` reframing — FULL 1/10→9/10 and AB 0/10→10/10 versus the
+  pre-reframe run above. The prior cap-exploration diagnosis is therefore
+  partial/superseded for AB/FULL. Residual: Z still commits only 1/10
+  with 8.9 calls and $0 paid spend — no paid tools to anchor the
+  offer/close path; FULL still misses 1/10.
+- **Captured-saving now meaningful (Plan 84 ratio-of-means, oracle means
+  Z 2154.11 / optimum 1811.18):** AB **17.6%**, FULL **29.2%** captured at
+  near-full commit, per the Plan 84 rule that the ratio is only meaningful
+  when commit is (near-)complete. Z remains n/a (single-commit subset,
+  same subset-bias artifact as the pre-reframe caveat above).
+Mutation-leg debt (2026-12-16, human waiver): prompt fix ships on pin tests only; prompt-string mutants not killed this slice.
