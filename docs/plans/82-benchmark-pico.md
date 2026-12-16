@@ -683,3 +683,36 @@ Coordinator post-reframe run (main checkout, default cap path, config
   when commit is (near-)complete. Z remains n/a (single-commit subset,
   same subset-bias artifact as the pre-reframe caveat above).
 Mutation-leg debt (2026-12-16, human waiver): prompt fix ships on pin tests only; prompt-string mutants not killed this slice.
+
+### Post-Z-fix delta (2026-12-16)
+
+Coordinator post-Z-fix rerun (main checkout, default path, config
+`236df6817227`, after Z-close prompt fix #189 deployed):
+
+| Metric | Z (`z-no-paid`) | AB (`ab-agg-ship`) | FULL |
+|---|---|---|---|
+| Commits (k/10) | 9/10 | 10/10 | 8/10 |
+| Avg committed total (committed subset) | R$ 2217.83 | R$ 2172.58 | R$ 2263.23 |
+| Diff vs Z reference (`diff_vs_z`) | — (reference by definition) | +18.47 | −141.71 |
+| Bench score (§4.1, 0–100) | 0.0 | 15.55 | 36.31 |
+| `avg_tool_calls` | 9.2 | 7.8 | 9.9 |
+| Avg paid calls | 0 | 2.8 | 1.8 |
+| Spend per paid turn (USDC) | — (no paid turns) | $0.05 | $0.04 |
+| Sim-spend total (x402-sim USDC) | $0 | $0.45 | $0.36 |
+
+- **`diff_vs_z` semantics note:** runner paired-subset semantics — AB
+  +18.47 despite a lower raw avg than Z (2172.58 vs 2217.83) because the
+  committed subsets differ (AB 10/10 vs Z 9/10); `diff_vs_z` is against
+  the `z_reference` mean over the arm's committed subset per §4.1, not
+  against Z's realized committed-subset average.
+- **Captured-saving caveat update:** ratio-of-means AB −4.1% is again a
+  subset artifact, versus the per-case commit-penalized headline scores
+  AB 15.55 / FULL 36.31 (Z 0.0). Z-oracle mean 2158.39 incl-shipping
+  (coordinator-computed) is a distinct basis from the earlier 2154.11
+  list-price `z_reference` mean; both means stand as stated on their own
+  bases and are not reconciled here. Ratio-of-means is only meaningful
+  at/near-full commit **and** with comparable subsets.
+- **Diagnosis delta:** Z starvation is largely resolved by the prompt
+  rule (1/10→9/10; residual Astra 20000-std asked instead of closing in
+  the smoke subset before the full run, Z 2/3 committed there);
+  AB/FULL commit rates are 10/10 and 8/10.
