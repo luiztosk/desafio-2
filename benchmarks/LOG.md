@@ -14,6 +14,7 @@ Entry template:
 - projected_usd: <per arm> | actual tokens: not metered in-process | actual_usd: <readback|pending>
 - x402_usdc (simulated test-USDC, separate from AWS): total <…> | per paid turn <…>
 - aws_inference_usd: projected <per arm vs effective cap (default $0.15 S / $1.00 M, or recorded --cap-usd override)> | actual: not metered in-process / pending console readback
+- budgets_usdc: <comma list, deduped §2 order; mandatory on multi-budget entries, omitted on legacy single-view entries rendered without budgets> | captured_saving_oracle_basis: cap-independent-upper-bound
 - headline: Z R$… (commit …, score …) | AB R$… (diff −R$…, commit …, score …) | FULL R$… (diff −R$…, commit …, score …) | denom>0: S 10/10, M 19/20 (excluded counted)
 - no_commit_failures: Z [<case ids>] (n) | AB [<case ids>] (n) | FULL [<case ids>] (n)
 - notes: <waivers, aborts, console readback>
@@ -90,3 +91,6 @@ Notes
 - MEAN Z-oracle 2159.20 vs list-only reference mean 2154.11; earlier wrong-basis min(list+ship) 2158.39 superseded (this note; prior entries remain as-recorded history).
 - Captured-saving vs corrected Z-oracle (post-Z-fix run): AB −3.8%, FULL −29.9% — subset caveat at 80% commit stands; per-case commit-penalized scores remain headline (AB 15.55/FULL 36.31 from previous entry).
 - Future runs: report Z-oracle column alongside Z-reference.
+
+## 2026-12-16 — pico budget-rows restoration (note, not a run)
+- scope: budget rows restored (Plan 82 §§2/4/5/6/7/8/10, PICO-024…027); committed cases unchanged (task_cap_usdc=0.05); no live run this slice; coordinator post-merge runs `pico-m --go --budgets 0.03,0.05,0.10,0.20`.

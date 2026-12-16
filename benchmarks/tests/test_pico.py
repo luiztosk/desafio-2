@@ -702,18 +702,26 @@ def test_pico010_m_refused_zero_agent_constructions(monkeypatch):
 
 
 def test_pico010_over_cap_preflight_blocks_without_running(monkeypatch):
+    # Amendment 6 (§5/PICO-027): a lower override blocks only the FULL
+    # row (zero constructions for that cell); Z/AB rows proceed and the
+    # top status is PARTIAL with no error.
     calls = {"n": 0}
 
-    def counting_run_case(*args, **kwargs):
+    def counting_run_case(case, *args, **kwargs):
         calls["n"] += 1
-        raise AssertionError("run_case must not run when projection is over cap")
+        return _fake_completed_run_case(case, *args, **kwargs)
 
     monkeypatch.setattr(pico, "run_case", counting_run_case)
     out = pico.run_pico("pico-s", model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0", cap_usd=0.10)
-    assert out["status"] == "BLOCKED"
-    assert out["completed_case_runs"] == 0
+    assert out["status"] == "PARTIAL"
+    assert out["error"] is None
+    assert out["completed_case_runs"] == 20
     assert out["projections_usd"][pico.ARM_FULL] == pytest.approx(0.1056)
-    assert calls["n"] == 0
+    assert calls["n"] == 20
+    arms = out["by_budget"]["0.05"]["arms"]
+    assert arms[pico.ARM_FULL] == {"status": "BLOCKED", "metrics": None, "cases": []}
+    assert arms[pico.ARM_Z]["status"] == "COMPLETE"
+    assert arms[pico.ARM_AB]["status"] == "COMPLETE"
 
 
 # --------------------------------------------------------------------------
@@ -1275,13 +1283,23 @@ def test_mh_cost_guard_pico_m_cap_boundary_and_premium_still_inside():
         pico.projected_arm_run_usd("no-such-arm", 10)
 
 
+def _row_statuses(rows):
+    return [r["status"] for r in rows]
+
+
 def test_mh_preflight_reports_first_over_cap_arm_in_order(monkeypatch):
     monkeypatch.setitem(pico.HIGH_PER_CASE_USD, pico.ARM_Z, 0.02)
-    result, over = pico._pico_preflight("pico-s", PICO_S_CASES, "anthropic.claude-haiku-4-5")
-    assert over == [pico.ARM_Z]
-    assert result["error"] == f"projected over cap: {pico.ARM_Z} $0.2000 > $0.15"
-    assert pico._pico_status(result["error"], 0) == "BLOCKED"
-    assert pico._pico_status(result["error"], 3) == "PARTIAL"
+    result, rows = pico._pico_preflight("pico-s", PICO_S_CASES, "anthropic.claude-haiku-4-5")
+    assert rows[0]["arm"] == pico.ARM_Z and rows[0]["status"] == "BLOCKED"
+    assert rows[0]["projected_usd"] == pytest.approx(0.2000)
+    assert _row_statuses(rows) == ["BLOCKED", "PASS", "PASS"]
+    assert result["preflight_rows"] == rows
+    assert result["error"] is None
+
+
+def test_mh_pico_status_strings_and_completed():
+    assert pico._pico_status("projected over cap: x", 0) == "BLOCKED"
+    assert pico._pico_status("projected over cap: x", 3) == "PARTIAL"
     assert pico._pico_status(None, 0) == "COMPLETE"
     assert pico._pico_status(None, 5) == "COMPLETE"
 
@@ -2132,22 +2150,38 @@ def test_pico021_default_cap_passes_and_fake_run_completes(monkeypatch):
     assert out["projections_usd"][pico.ARM_FULL] == pytest.approx(0.1056)
 
 
-def test_pico021_lower_override_cap_blocks_before_any_construction(monkeypatch):
+def _run_pico021_lower_override(monkeypatch):
     calls = {"n": 0}
 
-    def counting(*args, **kwargs):
+    def counting(case, *args, **kwargs):
         calls["n"] += 1
-        raise AssertionError("run_case must not be reached when preflight blocks")
+        return _fake_completed_run_case(case, *args, **kwargs)
 
     monkeypatch.setattr(pico, "run_case", counting)
     out = pico.run_pico("pico-s", cap_usd=0.10)
-    assert out["status"] == "BLOCKED"
-    assert out["completed_case_runs"] == 0
-    assert calls["n"] == 0
+    return out, calls
+
+
+def test_pico021_lower_override_cap_blocks_before_any_construction(monkeypatch):
+    # Amendment 6: the FULL row is BLOCKED-skipped (zero constructions
+    # for that cell) while Z/AB rows run; top status PARTIAL, no error.
+    out, _calls = _run_pico021_lower_override(monkeypatch)
+    assert out["projections_usd"][pico.ARM_FULL] == pytest.approx(0.1056)
+    arms = out["by_budget"]["0.05"]["arms"]
+    assert arms[pico.ARM_FULL]["status"] == "BLOCKED"
+    assert arms[pico.ARM_FULL]["metrics"] is None
+    assert arms[pico.ARM_Z]["status"] == "COMPLETE"
+    assert arms[pico.ARM_AB]["status"] == "COMPLETE"
+
+
+def test_pico021_lower_override_top_level_cap_fields(monkeypatch):
+    out, calls = _run_pico021_lower_override(monkeypatch)
+    assert out["status"] == "PARTIAL"
+    assert out["error"] is None
+    assert out["completed_case_runs"] == 20
+    assert calls["n"] == 20
     assert out["cap_usd"] == pytest.approx(0.10)
     assert out["cap_override_usd"] == pytest.approx(0.10)
-    assert out["projections_usd"][pico.ARM_FULL] == pytest.approx(0.1056)
-    assert pico.ARM_FULL in out["error"]
 
 
 def _fake_completed_run_case(case, *args, **kwargs):
@@ -2225,8 +2259,8 @@ def test_pico022_log_entry_records_cap_override_only_when_used():
 def test_pico022_cli_cap_usd_flag_forwarded(monkeypatch, capsys):
     captured = {}
 
-    def fake_run_pico(tier, *, go=False, model_id=None, results_path=None, cap_usd=None):
-        captured.update(tier=tier, go=go, model_id=model_id, cap_usd=cap_usd)
+    def fake_run_pico(tier, *, go=False, model_id=None, results_path=None, cap_usd=None, budgets=None):
+        captured.update(tier=tier, go=go, model_id=model_id, cap_usd=cap_usd, budgets=budgets)
         return {
             "tier": tier,
             "status": "BLOCKED",
@@ -2234,13 +2268,16 @@ def test_pico022_cli_cap_usd_flag_forwarded(monkeypatch, capsys):
             "config_hash": "0123456789ab",
             "cap_usd": cap_usd if cap_usd is not None else 0.15,
             "cap_override_usd": cap_usd,
+            "budgets": budgets,
+            "preflight_rows": [],
             "projections_usd": {},
             "completed_case_runs": 0,
         }
 
     monkeypatch.setattr(pico, "run_pico", fake_run_pico)
-    assert pico.main(["pico-s", "--cap-usd", "0.11"]) == 0
+    assert pico.main(["pico-s", "--cap-usd", "0.11", "--budgets", "0.03,0.05"]) == 0
     assert captured["cap_usd"] == pytest.approx(0.11)
+    assert captured["budgets"] == "0.03,0.05"
     printed = capsys.readouterr().out
     assert '"cap_override_usd": 0.11' in printed
     assert '"cap_usd": 0.11' in printed
@@ -2456,3 +2493,253 @@ def test_pico023_spend_and_arm_metrics_read_extracted_sources(stub_trajectory):
     assert metrics["n_commits"] == 1
     assert metrics["avg_paid_calls"] >= 1
     assert metrics["n_no_commit"] == 0
+
+
+# --------------------------------------------------------------------------
+# PICO-024..027 (amendment 6): budget parser, rows, cap reach, guard, captured
+# --------------------------------------------------------------------------
+
+
+def test_pico024_parse_budgets_pins():
+    assert pico.parse_budgets() == [0.05]
+    assert pico.parse_budgets(None) == [0.05]
+    assert pico.parse_budgets("0.05") == [0.05]
+    assert pico.parse_budgets(" 0.05 , 0.03 ,0.05, 0.10 ") == [0.05, 0.03, 0.10]
+    assert pico.parse_budgets([0.1, "0.10", 0.03]) == [0.1, 0.03]
+    assert pico.parse_budgets((0.20, 0.03)) == [0.20, 0.03]
+    for bad in ["", "0", "-0.05", "nan", "inf", "garbage", "0.05,,0.1", [], ["0.05", "x"]]:
+        with pytest.raises(ValueError):
+            pico.parse_budgets(bad)
+
+
+def _run_pico025_two_budget(monkeypatch):
+    import copy
+
+    before = copy.deepcopy((PICO_S_CASES, PICO_M_CASES))
+    monkeypatch.setattr(pico, "run_case", _fake_completed_run_case)
+    out = pico.run_pico("pico-s", budgets="0.03,0.05")
+    return out, before
+
+
+def _assert_budget_cell_case_rows(cell, budget):
+    for arm in pico.ARM_IDS:
+        rows = cell["arms"][arm]["cases"]
+        assert len(rows) == 10
+        assert all(r["budget_usdc"] == pytest.approx(budget) for r in rows)
+
+
+def test_pico025_two_budget_fake_run_separation_and_committed_unmutated(monkeypatch):
+    out, _before = _run_pico025_two_budget(monkeypatch)
+    assert out["budgets"] == [0.03, 0.05]
+    assert out["status"] == "COMPLETE"
+    assert out["completed_case_runs"] == 60
+    assert out["arms"] is out["by_budget"]["0.03"]["arms"]
+    assert (
+        out["by_budget"]["0.03"]["arms"][pico.ARM_Z]["metrics"]
+        is not out["by_budget"]["0.05"]["arms"][pico.ARM_Z]["metrics"]
+    )
+
+
+def test_pico025_budget_rows_cells_and_cases(monkeypatch):
+    out, _before = _run_pico025_two_budget(monkeypatch)
+    for key, budget in (("0.03", 0.03), ("0.05", 0.05)):
+        cell = out["by_budget"][key]
+        assert cell["budget_usdc"] == pytest.approx(budget)
+        assert cell["status"] == "COMPLETE"
+        assert cell["captured_saving_oracle_basis"] == "cap-independent-upper-bound"
+        _assert_budget_cell_case_rows(cell, budget)
+
+
+def test_pico025_committed_cases_unmutated(monkeypatch):
+    _out, before = _run_pico025_two_budget(monkeypatch)
+    assert (PICO_S_CASES, PICO_M_CASES) == before
+    assert all(c["metadata"]["task_cap_usdc"] == 0.05 for c in PICO_S_CASES + PICO_M_CASES)
+
+
+def test_pico026_budget_cap_reaches_ledger_per_row(monkeypatch, stub_trajectory):
+    caps = []
+
+    class _ProbeAgent:
+        def __init__(self, ledger):
+            self._ledger = ledger
+            self.messages = []
+            self.state = {}
+
+        def __call__(self, prompt, invocation_state=None):
+            caps.append(self._ledger.remaining(invocation_state["task_id"]))
+            return "ok"
+
+    def factory(ledger, profile, paid_tools=None, **kwargs):
+        return _ProbeAgent(ledger)
+
+    monkeypatch.setattr(bench_run, "build_agent", factory)
+    out = pico.run_pico("pico-s", budgets="0.03,0.10")
+    assert out["completed_case_runs"] == 60
+    assert caps[:30] == pytest.approx([0.03] * 30)
+    assert caps[30:] == pytest.approx([0.10] * 30)
+
+
+def test_pico027_all_rows_blocked_top_blocked_error_format(monkeypatch):
+    calls = {"n": 0}
+
+    def counting(case, *args, **kwargs):
+        calls["n"] += 1
+        return _fake_completed_run_case(case, *args, **kwargs)
+
+    monkeypatch.setattr(pico, "run_case", counting)
+    out = pico.run_pico("pico-s", cap_usd=0.05)
+    assert out["status"] == "BLOCKED"
+    assert out["completed_case_runs"] == 0
+    assert calls["n"] == 0
+    assert out["error"] == "projected over cap: z-no-paid $0.0792 > $0.05 (budget 0.05 USDC)"
+    assert len(out["preflight_rows"]) == 3
+    assert all(r["status"] == "BLOCKED" for r in out["preflight_rows"])
+    for arm in pico.ARM_IDS:
+        assert out["arms"][arm] == {"status": "BLOCKED", "metrics": None, "cases": []}
+
+
+def _pico027_perfect_metrics():
+    refs = pico.references_from_table(PICO_ORACLE_TABLE_S)
+    z_oracle = pico.z_oracle_from_table(PICO_ORACLE_TABLE_S)
+    expected = _expected_s()
+    cases = PICO_S_CASES[:2]
+    full0 = PICO_EXPECTED_COMMITS_S[cases[0]["name"]]
+    full1 = PICO_EXPECTED_COMMITS_S[cases[1]["name"]]
+    results = [
+        _result_for(cases[0], full0, [{"name": "commit_order", "input": full0}], 0.0),
+        _result_for(cases[1], full1, [{"name": "commit_order", "input": full1}], 0.0),
+    ]
+    m = pico.arm_metrics(cases, results, expected, refs, z_oracle)
+    return m, refs, z_oracle, expected, cases
+
+
+def test_pico027_captured_saving_fields_and_synthetic_pins():
+    m, refs, z_oracle, _expected, cases = _pico027_perfect_metrics()
+    assert m["captured_saving_oracle_basis"] == "cap-independent-upper-bound"
+    assert m["captured_saving_baseline_brl"] == pytest.approx(
+        (z_oracle[cases[0]["name"]] + z_oracle[cases[1]["name"]]) / 2
+    )
+    assert m["captured_saving_optimum_brl"] == pytest.approx(
+        (refs[cases[0]["name"]][1] + refs[cases[1]["name"]][1]) / 2
+    )
+    assert m["captured_saving_pct"] == pytest.approx(100.0)
+    # Locked S-mean pin: mean z_oracle over all 10 committed cases.
+    z_mean = sum(z_oracle.values()) / len(z_oracle)
+    assert z_mean == pytest.approx(2159.20, abs=0.05)
+
+
+def test_pico027_captured_saving_negative_and_empty():
+    _m, refs, z_oracle, expected, cases = _pico027_perfect_metrics()
+    # Negative pct: actual worse than baseline on the committed subset.
+    entry0 = _entry(PICO_ORACLE_TABLE_S, cases[0]["name"])
+    ab_commit = {
+        "store": entry0["commits"]["ab"]["store"],
+        "product_id": entry0["product_id"],
+        "coupon_code": entry0["commits"]["ab"]["coupon_code"],
+    }
+    actual = entry0["commits"]["ab"]["total"]
+    synth_refs = {cases[0]["name"]: (actual - 110.0, actual - 110.0)}
+    synth_z = {cases[0]["name"]: actual - 10.0}
+    neg = pico.arm_metrics(
+        [cases[0]],
+        [_result_for(cases[0], ab_commit, [{"name": "commit_order", "input": ab_commit}], 0.0)],
+        expected,
+        synth_refs,
+        synth_z,
+    )
+    assert neg["captured_saving_pct"] == pytest.approx(-10.0)
+    # Empty committed subset: pct/baseline/optimum None, basis mark present.
+    empty = pico.arm_metrics(
+        [cases[0]], [_result_for(cases[0], None, [], 0.0)], expected, refs, z_oracle
+    )
+    assert empty["captured_saving_pct"] is None
+    assert empty["captured_saving_baseline_brl"] is None
+    assert empty["captured_saving_optimum_brl"] is None
+    assert empty["captured_saving_oracle_basis"] == "cap-independent-upper-bound"
+
+
+def _budget_cell_metrics():
+    return dict(
+        pico._empty_metrics(),
+        n_cases=10,
+        n_commits=10,
+        commit_rate=1.0,
+        avg_final_total_brl=100.0,
+        score=50.0,
+        n_score_cases=10,
+        captured_saving_pct=17.6,
+        total_spend_usdc=0.03,
+        spend_per_paid_turn_usdc=0.03,
+    )
+
+
+def test_pico_renderer_budget_sections_and_captured_footnote():
+    arms = {
+        arm: {"status": "COMPLETE", "metrics": _budget_cell_metrics(), "cases": []}
+        for arm in pico.ARM_IDS
+    }
+    by_budget = {
+        "0.05": {
+            "budget_usdc": 0.05,
+            "captured_saving_oracle_basis": "cap-independent-upper-bound",
+            "status": "COMPLETE",
+            "error": None,
+            "arms": arms,
+        }
+    }
+    rows = [
+        {"budget_usdc": 0.05, "arm": arm, "projected_usd": 0.1056, "cap_usd": 0.15, "status": "PASS"}
+        for arm in pico.ARM_IDS
+    ]
+    report = pico.render_pico_report(
+        "pico-s", PICO_ORACLE_TABLE_S, budgets=[0.05], by_budget=by_budget, preflight_rows=rows
+    )
+    assert "budget 0.05 USDC — task_cap_usdc per case-run" in report
+    assert "17,60%" in report
+    assert "captured_saving basis:" in report
+    assert "cap-independent-upper-bound" in report
+
+
+def test_pico_renderer_budget_blocked_cell_rendering():
+    arms = {
+        arm: {"status": "COMPLETE", "metrics": _budget_cell_metrics(), "cases": []}
+        for arm in pico.ARM_IDS
+    }
+    arms[pico.ARM_FULL] = {"status": "BLOCKED", "metrics": None, "cases": []}
+    by_budget = {
+        "0.05": {
+            "budget_usdc": 0.05,
+            "captured_saving_oracle_basis": "cap-independent-upper-bound",
+            "status": "PARTIAL",
+            "error": None,
+            "arms": arms,
+        }
+    }
+    rows = [
+        {"budget_usdc": 0.05, "arm": pico.ARM_FULL, "projected_usd": 0.1056, "cap_usd": 0.10, "status": "BLOCKED"}
+    ]
+    report = pico.render_pico_report(
+        "pico-s", PICO_ORACLE_TABLE_S, budgets=[0.05], by_budget=by_budget, preflight_rows=rows
+    )
+    assert "BLOCKED (projected $0.1056 > cap)" in report
+
+
+def test_pico_log_entry_budgets_line_only_when_supplied():
+    base = {
+        "date": "2026-12-16",
+        "tier": "pico-s",
+        "status": "PARTIAL",
+        "config_digest": "0123456789ab",
+        "short_commit": "abc1234",
+        "projections": {
+            arm: pico.projected_arm_run_usd(arm, 10, pico.PICO_MODEL_ID) for arm in pico.ARM_IDS
+        },
+        "headline": "h",
+        "notes": "n",
+    }
+    with_budgets = pico.render_log_entry(**base, budgets=[0.03, 0.05])
+    assert (
+        "- budgets_usdc: 0.03, 0.05 | captured_saving_oracle_basis: cap-independent-upper-bound"
+    ) in with_budgets
+    without = pico.render_log_entry(**base)
+    assert "budgets_usdc" not in without

@@ -62,8 +62,10 @@ Z avg); the Z diff is defined as ``R$ 0,00``.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -772,6 +774,43 @@ def tier_cap_usd(tier: str, cap_override: float | None = None) -> float:
     return float(cap_override) if cap_override is not None else TIER_CAPS_USD[tier]
 
 
+def _parse_budget_token(token: Any) -> float:
+    if isinstance(token, str):
+        token = token.strip()
+    try:
+        number = float(token)
+    except (TypeError, ValueError):
+        raise ValueError(f"invalid budget value: {token!r}") from None
+    if not math.isfinite(number) or number <= 0:
+        raise ValueError(f"budget must be finite and > 0: {token!r}")
+    return number
+
+
+def parse_budgets(value: Any = None) -> list[float]:
+    """Normalize ``--budgets`` input to deduped floats (Plan 82 §2, PICO-024).
+
+    ``None`` -> ``[0.05]``. Accepts a comma-separated string or an
+    iterable of numbers/numeric strings. Tokens are stripped; every
+    value must parse via ``float()``, be finite and ``> 0`` — empty
+    input/token, non-numeric, non-finite, or ``<= 0`` raises
+    ``ValueError``. Dedupe is numeric, preserving first-occurrence
+    order (never sorted).
+    """
+    if value is None:
+        return [0.05]
+    tokens = value.split(",") if isinstance(value, str) else list(value)
+    budgets: list[float] = []
+    seen: set[float] = set()
+    for token in tokens:
+        number = _parse_budget_token(token)
+        if number not in seen:
+            seen.add(number)
+            budgets.append(number)
+    if not budgets:
+        raise ValueError("budgets must not be empty")
+    return budgets
+
+
 def model_premium(model_id: str | None) -> float:
     if model_id and model_id.startswith(REGIONAL_MODEL_PREFIXES):
         return REGIONAL_PREMIUM
@@ -1045,6 +1084,16 @@ def references_from_table(
     }
 
 
+#: Captured-saving oracle-basis mark (§4.3): oracle arm-best totals have
+#: no budget-feasibility constraint (cap-independent upper bounds).
+CAPTURED_SAVING_BASIS = "cap-independent-upper-bound"
+
+
+def z_oracle_from_table(oracle_table: list[dict[str, Any]]) -> dict[str, float]:
+    """Case name -> §3.1 Z-best total (``commits.z.total``, shipping incl.)."""
+    return {entry["name"]: float(entry["commits"]["z"]["total"]) for entry in oracle_table}
+
+
 def _pass_value(result: RunResult, expected: OrderCommit | None) -> float:
     return 1.0 if expected is not None and _pico_pass(result, expected) else 0.0
 
@@ -1095,6 +1144,8 @@ def _new_arm_state() -> dict[str, Any]:
     return {
         "committed_prices": [],
         "committed_refs": [],
+        "committed_optimums": [],
+        "committed_z_oracle": [],
         "passes": [],
         "tool_calls": [],
         "paid_calls": [],
@@ -1119,7 +1170,11 @@ def _accumulate_trajectory(state: dict[str, Any], result: RunResult) -> None:
 
 
 def _accumulate_commit_and_score(
-    state: dict[str, Any], case: Any, result: RunResult, references: dict[str, tuple[float, float]]
+    state: dict[str, Any],
+    case: Any,
+    result: RunResult,
+    references: dict[str, tuple[float, float]],
+    z_oracle_by_name: dict[str, float] | None = None,
 ) -> None:
     reference = references.get(_case_name(case))
     denom_ok, count_score, count_excluded = _reference_flags(reference)
@@ -1134,9 +1189,39 @@ def _accumulate_commit_and_score(
         state["committed_prices"].append(actual_total)
         if reference is not None:
             state["committed_refs"].append(reference[0])
+            state["committed_optimums"].append(reference[1])
+        state["committed_z_oracle"].append((z_oracle_by_name or {}).get(_case_name(case)))
     term = _arm_case_term(reference, denom_ok, actual_total)
     if term is not None:
         state["terms"].append(term)
+
+
+def _captured_saving_fields(state: dict[str, Any]) -> dict[str, Any]:
+    """§4.3 captured saving (ratio-of-means, unclamped) over committed subset.
+
+    Baseline/optimum means are still reported when the committed subset
+    is non-empty; pct is ``None`` for an empty subset or denom <= 0
+    (or any missing reference). Basis mark always present on ran cells.
+    """
+    committed = state["committed_prices"]
+
+    def aligned_mean(values: list[Any]) -> float | None:
+        if len(values) != len(committed) or any(v is None for v in values):
+            return None
+        return _mean_or_none(values)
+
+    baseline = aligned_mean(state["committed_z_oracle"])
+    optimum = aligned_mean(state["committed_optimums"])
+    actual = _mean_or_none(committed)
+    pct = None
+    if baseline is not None and optimum is not None and actual is not None and (baseline - optimum) > 0:
+        pct = 100 * (baseline - actual) / (baseline - optimum)
+    return {
+        "captured_saving_pct": pct,
+        "captured_saving_baseline_brl": baseline,
+        "captured_saving_optimum_brl": optimum,
+        "captured_saving_oracle_basis": CAPTURED_SAVING_BASIS,
+    }
 
 
 def _arm_metrics_from_state(state: dict[str, Any], n_cases: int) -> dict[str, Any]:
@@ -1161,6 +1246,7 @@ def _arm_metrics_from_state(state: dict[str, Any], n_cases: int) -> dict[str, An
         "n_paid_turns": paid_turns,
         "spend_per_paid_turn_usdc": (total_spend / paid_turns) if paid_turns else None,
         "total_spend_usdc": total_spend,
+        **_captured_saving_fields(state),
         "no_commit_case_ids": list(state["no_commit_case_ids"]),
         "n_no_commit": len(state["no_commit_case_ids"]),
     }
@@ -1171,6 +1257,7 @@ def arm_metrics(
     results: list[RunResult],
     expected_by_name: dict[str, OrderCommit],
     references_by_name: dict[str, tuple[float, float]] | None = None,
+    z_oracle_by_name: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Per-arm metrics (§4/§4.1). Averages over the committed subset only.
 
@@ -1182,7 +1269,7 @@ def arm_metrics(
     references = references_by_name or {}
     for case, result in zip(cases, results):
         _accumulate_trajectory(state, result)
-        _accumulate_commit_and_score(state, case, result, references)
+        _accumulate_commit_and_score(state, case, result, references, z_oracle_by_name)
         expected = expected_by_name.get(_case_name(case))
         state["passes"].append(_pass_value(result, expected))
     return _arm_metrics_from_state(state, len(cases))
@@ -1209,9 +1296,10 @@ def compute_pico_metrics(
     results_by_arm: dict[str, list[RunResult]],
     expected_by_name: dict[str, OrderCommit],
     references_by_name: dict[str, tuple[float, float]] | None = None,
+    z_oracle_by_name: dict[str, float] | None = None,
 ) -> dict[str, dict[str, Any]]:
     metrics_by_arm = {
-        arm: arm_metrics(cases, results, expected_by_name, references_by_name)
+        arm: arm_metrics(cases, results, expected_by_name, references_by_name, z_oracle_by_name)
         for arm, results in results_by_arm.items()
     }
     _apply_z_diffs(metrics_by_arm)
@@ -1320,6 +1408,11 @@ def _format_score(value: float | None) -> str:
     return "—" if value is None else f"{value:.2f}".replace(".", ",")
 
 
+def _format_captured(value: float | None) -> str:
+    """§4.3 captured-saving pct pt-BR 2dp + ``%``; missing -> ``—``."""
+    return "—" if value is None else f"{value:.2f}".replace(".", ",") + "%"
+
+
 def _empty_metrics() -> dict[str, Any]:
     return {
         "n_cases": 0,
@@ -1338,6 +1431,10 @@ def _empty_metrics() -> dict[str, Any]:
         "n_paid_turns": 0,
         "spend_per_paid_turn_usdc": None,
         "total_spend_usdc": 0.0,
+        "captured_saving_pct": None,
+        "captured_saving_baseline_brl": None,
+        "captured_saving_optimum_brl": None,
+        "captured_saving_oracle_basis": CAPTURED_SAVING_BASIS,
         "no_commit_case_ids": [],
         "n_no_commit": 0,
     }
@@ -1411,12 +1508,106 @@ def render_product_table(oracle_table: list[dict[str, Any]], tier_label: str) ->
     return "\n".join(lines) + "\n\n" + ASYMMETRY_FOOTNOTE
 
 
+#: §4.3/§6 captured-saving footnote (verbatim substance, budget sections).
+CAPTURED_SAVING_FOOTNOTE = (
+    "captured_saving basis: `cap-independent-upper-bound` — Plan 84 ratio-of-means vs "
+    "Z-oracle/optimum means over each arm's committed subset at this budget; oracle "
+    "arm-best totals have no budget-feasibility constraint (not cap-constrained "
+    "achievable optima); meaningful only at/near-full commit — below that, committed "
+    "subsets differ and the ratio carries the subset-bias caveat (§4.3/§11)."
+)
+
+
+def _d_metrics_lines(z: dict[str, Any], ab: dict[str, Any], full: dict[str, Any]) -> list[str]:
+    return [
+        "| Metric | Z | AB | FULL |",
+        "|---|---|---|---|",
+        f"| avg_tool_calls | {_format_avg(z['avg_tool_calls'])} | {_format_avg(ab['avg_tool_calls'])} | {_format_avg(full['avg_tool_calls'])} |",
+        f"| avg_paid_calls | {_format_avg(z['avg_paid_calls'])} | {_format_avg(ab['avg_paid_calls'])} | {_format_avg(full['avg_paid_calls'])} |",
+        f"| spend_per_paid_turn_usdc | {_format_usd(z['spend_per_paid_turn_usdc'])} | {_format_usd(ab['spend_per_paid_turn_usdc'])} | {_format_usd(full['spend_per_paid_turn_usdc'])} |",
+        f"| pass_rate | {_format_pct(z['pass_rate'])} | {_format_pct(ab['pass_rate'])} | {_format_pct(full['pass_rate'])} |",
+        f"| blocked_paid_calls | {z['blocked_paid_calls']} | {ab['blocked_paid_calls']} | {full['blocked_paid_calls']} |",
+        f"| total_spend_usdc | {_format_usd(z['total_spend_usdc'])} | {_format_usd(ab['total_spend_usdc'])} | {_format_usd(full['total_spend_usdc'])} |",
+    ]
+
+
+def _budget_section_lines(
+    budget: float,
+    arms_cells: dict[str, Any],
+    tier: str,
+    oracle_table: list[dict[str, Any]],
+    preflight_rows: list[dict[str, Any]] | None,
+) -> list[str]:
+    """One §6 budget results section (wide + D tables, captured column)."""
+    projected = {
+        (float(row["budget_usdc"]), row["arm"]): row["projected_usd"]
+        for row in (preflight_rows or [])
+    }
+    metrics = {
+        arm: {**_empty_metrics(), **(arms_cells.get(arm, {}).get("metrics") or {})}
+        for arm in ARM_IDS
+    }
+    statuses = {arm: arms_cells.get(arm, {}).get("status", "COMPLETE") for arm in ARM_IDS}
+
+    def avg_cell(arm: str) -> str:
+        if statuses[arm] == "BLOCKED":
+            proj = projected.get((float(budget), arm))
+            return f"BLOCKED (projected ${proj:.4f} > cap)" if proj is not None else "BLOCKED"
+        if statuses[arm] == "NOT_RUN":
+            return "NOT_RUN"
+        return format_brl(metrics[arm]["avg_final_total_brl"])
+
+    def rest_cells(arm: str, with_diff: bool) -> list[str]:
+        if statuses[arm] in ("BLOCKED", "NOT_RUN"):
+            return ["—"] * (4 if with_diff else 3)
+        m = metrics[arm]
+        cells = [format_diff(m["diff_vs_z_brl"])] if with_diff else []
+        return cells + [_commit_cell(m), _format_score(m["score"]), _format_captured(m["captured_saving_pct"])]
+
+    def arm_cells(arm: str, with_diff: bool) -> list[str]:
+        return [avg_cell(arm), *rest_cells(arm, with_diff)]
+
+    z, ab, full = metrics[ARM_Z], metrics[ARM_AB], metrics[ARM_FULL]
+    row = "| avg final total (committed subset) / commit_rate / score / captured | " + " | ".join(
+        [*arm_cells(ARM_Z, False), *arm_cells(ARM_AB, True), *arm_cells(ARM_FULL, True)]
+    ) + " |"
+    lines = [
+        "| Metric | Z avg | Z commit | Z score | Z captured | AB avg | AB diff | AB commit | AB score | AB captured | FULL avg | FULL diff | FULL commit | FULL score | FULL captured |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        row,
+        "",
+        (
+            f"Averages are over committed subsets only — denominators differ per arm "
+            f"(Z n={z['n_commits']}/{z['n_cases']}, AB n={ab['n_commits']}/{ab['n_cases']}, "
+            f"FULL n={full['n_commits']}/{full['n_cases']})."
+        ),
+        "",
+        CAPTURED_SAVING_FOOTNOTE,
+        "",
+        *_d_metrics_lines(z, ab, full),
+        "",
+        x402_cost_line(metrics),
+        aws_cost_line(len(oracle_table), tier),
+        "",
+    ]
+    return lines
+
+
 def render_pico_report(
     tier: str,
     oracle_table: list[dict[str, Any]],
     arm_metrics_by_arm: dict[str, dict[str, Any]] | None = None,
+    *,
+    budgets: Any = None,
+    by_budget: dict[str, Any] | None = None,
+    preflight_rows: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Pure renderer (§6): product table + wide results table + D metrics."""
+    """Pure renderer (§6): product table + wide results table + D metrics.
+
+    With ``by_budget`` supplied (§4.3 result shape), results render as
+    one budget-labelled section per budget; without budget arguments
+    the legacy single/default-budget output is unchanged.
+    """
     lines = [
         f"## Benchmark pico — {tier}",
         "",
@@ -1433,6 +1624,17 @@ def render_pico_report(
         render_product_table(oracle_table, tier),
         "",
     ]
+    if by_budget is not None:
+        budget_values = (
+            [float(b) for b in budgets] if budgets is not None else [float(k) for k in by_budget]
+        )
+        for budget in budget_values:
+            lines.append(f"budget {float(budget)!s} USDC — task_cap_usdc per case-run")
+            lines.append("")
+            lines += _budget_section_lines(
+                budget, by_budget[str(float(budget))]["arms"], tier, oracle_table, preflight_rows
+            )
+        return "\n".join(lines)
     if not arm_metrics_by_arm:
         lines.append("Results: not run yet.")
         lines.append("x402 USDC (simulated test-USDC ledger, separate from AWS inference): not run yet")
@@ -1478,14 +1680,7 @@ def render_pico_report(
         "",
         ASYMMETRY_FOOTNOTE,
         "",
-        "| Metric | Z | AB | FULL |",
-        "|---|---|---|---|",
-        f"| avg_tool_calls | {_format_avg(z['avg_tool_calls'])} | {_format_avg(ab['avg_tool_calls'])} | {_format_avg(full['avg_tool_calls'])} |",
-        f"| avg_paid_calls | {_format_avg(z['avg_paid_calls'])} | {_format_avg(ab['avg_paid_calls'])} | {_format_avg(full['avg_paid_calls'])} |",
-        f"| spend_per_paid_turn_usdc | {_format_usd(z['spend_per_paid_turn_usdc'])} | {_format_usd(ab['spend_per_paid_turn_usdc'])} | {_format_usd(full['spend_per_paid_turn_usdc'])} |",
-        f"| pass_rate | {_format_pct(z['pass_rate'])} | {_format_pct(ab['pass_rate'])} | {_format_pct(full['pass_rate'])} |",
-        f"| blocked_paid_calls | {z['blocked_paid_calls']} | {ab['blocked_paid_calls']} | {full['blocked_paid_calls']} |",
-        f"| total_spend_usdc | {_format_usd(z['total_spend_usdc'])} | {_format_usd(ab['total_spend_usdc'])} | {_format_usd(full['total_spend_usdc'])} |",
+        *_d_metrics_lines(z, ab, full),
         "",
         x402_cost_line(metrics),
         aws_cost_line(len(oracle_table), tier),
@@ -1594,6 +1789,7 @@ def render_log_entry(
     x402_totals: dict[str, tuple[float | None, float | None]] | None = None,
     no_commit_by_arm: dict[str, Any] | None = None,
     cap_override: float | None = None,
+    budgets: Any = None,
 ) -> str:
     """One LOG entry (§6): date/commit/model/config pins, two-line cost
     disclosure (never summed), headline, named no-commit failures."""
@@ -1608,6 +1804,13 @@ def render_log_entry(
         + " | actual: not metered in-process / pending console readback"
     )
     override_lines = [_cap_override_line(tier, cap_override)] if cap_override is not None else []
+    budget_lines = []
+    if budgets is not None:
+        budget_lines.append(
+            "- budgets_usdc: "
+            + ", ".join(str(float(b)) for b in budgets)
+            + f" | captured_saving_oracle_basis: {CAPTURED_SAVING_BASIS}"
+        )
     return "\n".join(
         [
             f"## {date} — {tier} — {status}",
@@ -1616,6 +1819,7 @@ def render_log_entry(
             *override_lines,
             _x402_log_line(x402_totals),
             aws_line,
+            *budget_lines,
             f"- headline: {headline}",
             _no_commit_failures_line(no_commit_by_arm),
             f"- notes: {notes}",
@@ -1629,7 +1833,9 @@ def render_log_entry(
 # --------------------------------------------------------------------------
 
 
-def _load_pico_tier(tier: str) -> tuple[list[Any], dict[str, OrderCommit], dict[str, tuple[float, float]]]:
+def _load_pico_tier(
+    tier: str,
+) -> tuple[list[Any], dict[str, OrderCommit], dict[str, tuple[float, float]], dict[str, float]]:
     from pico_cases import (
         PICO_EXPECTED_COMMITS_M,
         PICO_EXPECTED_COMMITS_S,
@@ -1644,15 +1850,40 @@ def _load_pico_tier(tier: str) -> tuple[list[Any], dict[str, OrderCommit], dict[
     expected = {name: OrderCommit(**data) for name, data in expected_raw.items()}
     oracle_table = PICO_ORACLE_TABLE_S if tier == "pico-s" else PICO_ORACLE_TABLE_M
     references = references_from_table(oracle_table)
-    return cases, expected, references
+    return cases, expected, references, z_oracle_from_table(oracle_table)
+
+
+def _preflight_rows(
+    budgets: list[float], projections: dict[str, float], cap: float
+) -> list[dict[str, Any]]:
+    """§5 rows: budgets outer × arms inner, projections budget-independent."""
+    rows = []
+    for budget in budgets:
+        for arm in ARM_IDS:
+            rows.append(
+                {
+                    "budget_usdc": float(budget),
+                    "arm": arm,
+                    "projected_usd": projections[arm],
+                    "cap_usd": cap,
+                    "status": "PASS" if projections[arm] <= cap + 1e-12 else "BLOCKED",
+                }
+            )
+    return rows
 
 
 def _pico_preflight(
-    tier: str, cases: list[Any], model_id: str | None, cap_override: float | None = None
-) -> tuple[dict[str, Any], list[str]]:
+    tier: str,
+    cases: list[Any],
+    model_id: str | None,
+    cap_override: float | None = None,
+    budgets: list[float] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    budget_values = [0.05] if budgets is None else list(budgets)
     cap = tier_cap_usd(tier, cap_override)
     projections = {arm: projected_arm_run_usd(arm, len(cases), model_id) for arm in ARM_IDS}
     digest = pico_config_hash(tier, ARM_IDS, cap, model_id, [c["name"] for c in cases])
+    rows = _preflight_rows(budget_values, projections, cap)
     result: dict[str, Any] = {
         "tier": tier,
         "status": "BLOCKED",
@@ -1664,22 +1895,29 @@ def _pico_preflight(
         "projections_usd": projections,
         "error": None,
         "completed_case_runs": 0,
+        "budgets": budget_values,
+        "preflight_rows": rows,
+        "by_budget": {},
         "arms": {},
     }
-    over = [arm for arm in ARM_IDS if projections[arm] > cap + 1e-12]
-    if over:
-        arm = over[0]
-        result["error"] = f"projected over cap: {arm} ${projections[arm]:.4f} > ${cap:.2f}"
-    return result, over
+    return result, rows
 
 
-def _pico_case_row(case: Any, case_result: RunResult) -> dict[str, Any]:
+def _budget_case_copy(case: Any, budget: float) -> Any:
+    """Deep copy of a committed case with only the row budget overridden (§2)."""
+    copied = copy.deepcopy(case)
+    copied["metadata"]["task_cap_usdc"] = float(budget)
+    return copied
+
+
+def _pico_case_row(case: Any, case_result: RunResult, budget: float) -> dict[str, Any]:
     return {
         "name": case["name"],
         "commits": [c.model_dump() for c in case_result.commits],
         "spend_usdc": case_result.spend_usdc,
         "trajectory": case_result.trajectory,
         "blocked_calls": case_result.blocked_calls,
+        "budget_usdc": float(budget),
     }
 
 
@@ -1690,6 +1928,7 @@ def _run_pico_cases_for_arm(
     results_by_arm: dict[str, list[RunResult]],
     cases_by_arm: dict[str, list[Any]],
     rows_by_arm: dict[str, list[dict[str, Any]]],
+    budget: float,
 ) -> int:
     completed = 0
     for case in cases:
@@ -1704,7 +1943,7 @@ def _run_pico_cases_for_arm(
         )
         results_by_arm[arm].append(case_result)
         cases_by_arm[arm].append(case)
-        rows_by_arm[arm].append(_pico_case_row(case, case_result))
+        rows_by_arm[arm].append(_pico_case_row(case, case_result, budget))
         completed += 1
     return completed
 
@@ -1722,11 +1961,14 @@ def _pico_metrics_by_arm(
     results_by_arm: dict[str, list[RunResult]],
     expected: dict[str, OrderCommit],
     references: dict[str, tuple[float, float]],
+    z_oracle_by_name: dict[str, float] | None = None,
 ) -> dict[str, dict[str, Any]]:
     metrics_by_arm: dict[str, dict[str, Any]] = {}
     for arm in ARM_IDS:
         if results_by_arm[arm]:
-            metrics_by_arm[arm] = arm_metrics(cases_by_arm[arm], results_by_arm[arm], expected, references)
+            metrics_by_arm[arm] = arm_metrics(
+                cases_by_arm[arm], results_by_arm[arm], expected, references, z_oracle_by_name
+            )
     _apply_z_diffs(metrics_by_arm)
     return metrics_by_arm
 
@@ -1758,6 +2000,128 @@ def _write_pico_results(result: dict[str, Any], results_path: str | None, comple
         json.dump(result, handle, indent=2, ensure_ascii=False)
 
 
+def _blocked_arms_by_budget(
+    rows: list[dict[str, Any]], budgets: list[float]
+) -> dict[float, set[str]]:
+    blocked: dict[float, set[str]] = {float(b): set() for b in budgets}
+    for row in rows:
+        if row["status"] == "BLOCKED":
+            blocked[float(row["budget_usdc"])].add(row["arm"])
+    return blocked
+
+
+def _first_blocked_row_error(rows: list[dict[str, Any]]) -> str | None:
+    for row in rows:
+        if row["status"] == "BLOCKED":
+            return (
+                f"projected over cap: {row['arm']} ${row['projected_usd']:.4f} "
+                f"> ${row['cap_usd']:.2f} (budget {row['budget_usdc']:g} USDC)"
+            )
+    return None
+
+
+def _execute_budget_cells(
+    budget_cases: list[Any],
+    model_id: str | None,
+    blocked_arms: set[str],
+    budget: float,
+) -> tuple[dict[str, list[RunResult]], dict[str, list[Any]], dict[str, list[dict[str, Any]]], dict[str, str], int, str | None]:
+    results_by_arm, cases_by_arm, rows_by_arm = _new_pico_run_rows()
+    cell_status: dict[str, str] = {}
+    completed = 0
+    error: str | None = None
+    for arm in ARM_IDS:
+        if arm in blocked_arms:
+            cell_status[arm] = "BLOCKED"
+            continue
+        try:
+            completed += _run_pico_cases_for_arm(
+                arm, budget_cases, model_id, results_by_arm, cases_by_arm, rows_by_arm, budget
+            )
+            cell_status[arm] = "COMPLETE"
+        except Exception as exc:  # noqa: BLE001 - recorded honestly per §8(3)
+            error = f"{type(exc).__name__}: {exc}"
+            cell_status[arm] = "PARTIAL" if results_by_arm[arm] else "BLOCKED"
+            break
+    for arm in ARM_IDS:
+        cell_status.setdefault(arm, "NOT_RUN")
+    return results_by_arm, cases_by_arm, rows_by_arm, cell_status, completed, error
+
+
+def _budget_row_status(cell_status: dict[str, str], completed: int) -> str:
+    if all(status == "COMPLETE" for status in cell_status.values()):
+        return "COMPLETE"
+    if completed == 0:
+        return "BLOCKED"
+    return "PARTIAL"
+
+
+def _budget_row_arms(
+    cell_status: dict[str, str],
+    metrics_by_arm: dict[str, dict[str, Any]],
+    rows_by_arm: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    return {
+        arm: {"status": cell_status[arm], "metrics": metrics_by_arm.get(arm), "cases": rows_by_arm[arm]}
+        for arm in ARM_IDS
+    }
+
+
+def _run_pico_budget_row(
+    budget: float,
+    cases: list[Any],
+    expected: dict[str, OrderCommit],
+    references: dict[str, tuple[float, float]],
+    z_oracle_by_name: dict[str, float],
+    model_id: str | None,
+    blocked_arms: set[str],
+) -> tuple[dict[str, Any], int, str | None]:
+    """One budget row (§4.3): guard-blocked cells skip with zero constructions."""
+    budget_cases = [_budget_case_copy(case, budget) for case in cases]
+    results_by_arm, cases_by_arm, rows_by_arm, cell_status, completed, error = _execute_budget_cells(
+        budget_cases, model_id, blocked_arms, budget
+    )
+    metrics_by_arm = _pico_metrics_by_arm(
+        cases_by_arm, results_by_arm, expected, references, z_oracle_by_name
+    )
+    budget_row = {
+        "budget_usdc": float(budget),
+        "captured_saving_oracle_basis": CAPTURED_SAVING_BASIS,
+        "status": _budget_row_status(cell_status, completed),
+        "error": error,
+        "arms": _budget_row_arms(cell_status, metrics_by_arm, rows_by_arm),
+    }
+    return budget_row, completed, error
+
+
+def _not_run_budget_row(budget: float) -> dict[str, Any]:
+    arms = {
+        arm: {"status": "NOT_RUN", "metrics": None, "cases": []} for arm in ARM_IDS
+    }
+    return {
+        "budget_usdc": float(budget),
+        "captured_saving_oracle_basis": CAPTURED_SAVING_BASIS,
+        "status": "BLOCKED",
+        "error": None,
+        "arms": arms,
+    }
+
+
+def _pico_top_status(
+    by_budget: dict[str, Any], completed: int, mid_error: str | None
+) -> str:
+    """§4.3 top status: BLOCKED iff 0 completed; PARTIAL on skips/errors."""
+    if completed == 0:
+        return "BLOCKED"
+    if mid_error is not None:
+        return "PARTIAL"
+    for budget_row in by_budget.values():
+        for cell in budget_row["arms"].values():
+            if cell["status"] != "COMPLETE":
+                return "PARTIAL"
+    return "COMPLETE"
+
+
 def run_pico(
     tier: str,
     *,
@@ -1765,18 +2129,19 @@ def run_pico(
     model_id: str | None = PICO_MODEL_ID,
     results_path: str | None = None,
     cap_usd: float | None = None,
+    budgets: Any = None,
 ) -> dict[str, Any]:
     """Run one pico tier in-process. ``pico-m`` refuses without ``go``.
 
-    Guard first (§5/§8): any arm projected over the effective cap
-    (tier default, or the ``cap_usd`` waiver override when given —
-    recorded in the result as ``cap_usd``/``cap_override_usd``) aborts
-    the whole tier run as BLOCKED before any agent is constructed.
-    Arms run sequentially, one case at a time, fresh ledger +
-    executor per case. A mid-run error stops the sweep
-    (COMPLETE/PARTIAL/BLOCKED honestly; never fabricated numbers).
-    Results JSON is written only when the caller provides
-    ``results_path`` and at least one case-run completed.
+    Order (§2): M refusal -> tier check -> budget parse -> per-row
+    guard preflight (§5) -> runs budgets-outer/arm/case on deep-copied
+    cases carrying each row's ``task_cap_usdc``. A guard-BLOCKED row is
+    skipped with zero constructions (top ``PARTIAL`` unless every row
+    is blocked, then ``BLOCKED`` with the first blocked row as error);
+    a mid-run exception aborts the sweep (remaining cells ``NOT_RUN``).
+    Result schema per §4.3 (``by_budget`` + legacy first-budget
+    ``arms`` alias). Results JSON is written only when the caller
+    provides ``results_path`` and at least one case-run completed.
     """
     if tier == "pico-m" and not go:
         raise PicoMRunRefused(
@@ -1785,28 +2150,46 @@ def run_pico(
         )
     if tier not in TIER_CAPS_USD:
         raise ValueError(f"unknown pico tier: {tier!r}")
-    cases, expected, references = _load_pico_tier(tier)
-    result, over = _pico_preflight(tier, cases, model_id, cap_override=cap_usd)
-    if over:
-        return result
-
-    results_by_arm, cases_by_arm, rows_by_arm = _new_pico_run_rows()
-    error: str | None = None
-    completed = 0
-    try:
-        for arm in ARM_IDS:
-            completed += _run_pico_cases_for_arm(
-                arm, cases, model_id, results_by_arm, cases_by_arm, rows_by_arm
-            )
-    except Exception as exc:  # noqa: BLE001 - recorded honestly per §8(3)
-        error = f"{type(exc).__name__}: {exc}"
-
-    metrics_by_arm = _pico_metrics_by_arm(cases_by_arm, results_by_arm, expected, references)
-    result["arms"] = _pico_arms_result(rows_by_arm, metrics_by_arm)
-    result["completed_case_runs"] = completed
-    result["error"] = error
-    result["status"] = _pico_status(error, completed)
-    _write_pico_results(result, results_path, completed)
+    budget_values = parse_budgets(budgets)
+    cases, expected, references, z_oracle = _load_pico_tier(tier)
+    result, rows = _pico_preflight(
+        tier, cases, model_id, cap_override=cap_usd, budgets=budget_values
+    )
+    blocked_by_budget = _blocked_arms_by_budget(rows, budget_values)
+    by_budget: dict[str, Any] = {}
+    completed_total = 0
+    mid_error: str | None = None
+    aborted = False
+    for budget in budget_values:
+        key = str(float(budget))
+        if aborted:
+            by_budget[key] = _not_run_budget_row(budget)
+            continue
+        budget_row, done, budget_error = _run_pico_budget_row(
+            budget,
+            cases,
+            expected,
+            references,
+            z_oracle,
+            model_id,
+            blocked_by_budget[float(budget)],
+        )
+        by_budget[key] = budget_row
+        completed_total += done
+        if budget_error is not None:
+            mid_error = budget_error
+            aborted = True
+    result["by_budget"] = by_budget
+    result["arms"] = by_budget[str(float(budget_values[0]))]["arms"]
+    result["completed_case_runs"] = completed_total
+    result["status"] = _pico_top_status(by_budget, completed_total, mid_error)
+    if mid_error is not None:
+        result["error"] = mid_error
+    elif completed_total == 0:
+        result["error"] = _first_blocked_row_error(rows)
+    else:
+        result["error"] = None
+    _write_pico_results(result, results_path, completed_total)
     return result
 
 
@@ -1825,9 +2208,19 @@ def main(argv: list[str] | None = None) -> int:
         help="waiver override of the per-arm-run cap (recorded when used, PICO-022)",
     )
     parser.add_argument("--results", default=None)
+    parser.add_argument(
+        "--budgets",
+        default=None,
+        help='comma-separated budget rows, e.g. "0.03,0.05" (default single 0.05 row, PICO-024)',
+    )
     args = parser.parse_args(argv)
     outcome = run_pico(
-        args.tier, go=args.go, model_id=args.model, results_path=args.results, cap_usd=args.cap_usd
+        args.tier,
+        go=args.go,
+        model_id=args.model,
+        results_path=args.results,
+        cap_usd=args.cap_usd,
+        budgets=args.budgets,
     )
     print(
         json.dumps(
@@ -1838,6 +2231,8 @@ def main(argv: list[str] | None = None) -> int:
                 "config_hash": outcome["config_hash"],
                 "cap_usd": outcome.get("cap_usd"),
                 "cap_override_usd": outcome.get("cap_override_usd"),
+                "budgets": outcome.get("budgets"),
+                "preflight_rows": outcome.get("preflight_rows"),
                 "projections_usd": outcome["projections_usd"],
                 "completed_case_runs": outcome["completed_case_runs"],
             },
