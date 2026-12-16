@@ -124,13 +124,12 @@ describe('cognito stack hardening (Plan 55 D1/D3/D4.1)', () => {
     const [, pool] = onlyResource(template, 'AWS::Cognito::UserPool');
     const invite =
       pool.Properties?.AdminCreateUserConfig?.InviteMessageTemplate ?? {};
-    assert.equal(typeof invite.EmailSubject, 'string');
-    assert.ok(
-      (invite.EmailSubject as string).includes('desafio-2'),
-      'subject must name the app',
+    assert.equal(
+      invite.EmailSubject,
+      'agentic desafio-2 Luiz Henrique (login da demo)',
     );
     const body = String(invite.EmailMessage ?? '');
-    for (const needle of ['{username}', '{####}', '<br/>', 'nova senha']) {
+    for (const needle of ['{username}', '{####}', '<br/>', '<b>', 'nova senha']) {
       assert.ok(body.includes(needle), `invitation body must contain ${needle}`);
     }
     assert.equal(body.includes('http'), false, 'no hardcoded app URL');
