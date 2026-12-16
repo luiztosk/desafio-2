@@ -450,10 +450,13 @@ differ only in disabled paid tools — `z-no-paid` (sem ferramentas
 pagas), `ab-agg-ship` (A+B aggregator+shipping), `full` (FULL) — same
 0.05 USDC task cap, same model. Caps are per arm-run (ASM-CAP):
 `pico-s` $0.10, `pico-m` $1.00, guarded preflight by HIGH-band
-projections (`projected_arm_run_usd`). Headline KPI is the §4.1 bench
-score (100 × mean clamped term vs the freight-free `z_reference_total`;
-see the asymmetry footnote under each product table). Commit-rates
-render in Wilson form `k/n = % [lo%, hi%]` (PICO-018). Results are
+projections (`projected_arm_run_usd`). Headline KPI is the commit-penalized
+bench score (100 × mean clamped per-case term against the oracle
+references; the legacy §4.1 formula uses the freight-free
+`z_reference_total`, while the `pico-m` table below uses the
+Z-oracle-filled basis — see
+[docs/references/pico-kpi-reference-definitions.md](docs/references/pico-kpi-reference-definitions.md)).
+Commit-rates render in Wilson form `k/n = % [lo%, hi%]` (PICO-018). Results are
 in-process with a simulated seller (oracle-priced shipping,
 oracle-known coupons), n=1 per arm — not comparable to external
 suites. Run records live in [benchmarks/LOG.md](benchmarks/LOG.md).
@@ -536,7 +539,40 @@ AWS inference USD: projected per arm-run z-no-paid $0.0720 | ab-agg-ship $0.0900
 
 nano (M) — smoke/regression micro-benchmark, not leaderboard evidence
 
-not run yet (defined-not-run; requires explicit go, Plan 82 §8).
+Config `3a7f8d921d04`, model `us.anthropic.claude-haiku-4-5-20251001-v1:0`,
+20 cases per cell, budgets `0.05, 0.10, 0.20` (180 case-runs total;
+raw per-case rows in `benchmarks/results_pico_m_budgets.json`).
+This table uses the **Z-oracle-filled** KPI definition recorded in
+[docs/references/pico-kpi-reference-definitions.md](docs/references/pico-kpi-reference-definitions.md).
+
+**Reference definitions**
+
+- `z_reference_total` — cheapest catalog list price `min(price_s)`, shipping **excluded**; mean over the 20 pico-m cases is R$ 2.093,07. Keep this only as the legacy Plan 82 §4.1 score/diff reference.
+- **Z-oracle** (`commits.z.total`) — commit at the min-list-price store, priced with oracle shipping for the case's CEP/method; mean over the 20 cases is **R$ 2.097,50**. This is the baseline row below and the fill-in value for no-commit cases.
+- `oracle_best_total` — FULL-best store + best applicable coupon + shipping; mean over the 20 cases is **R$ 1.767,96**. The bottom reference row below is the perfect arm: by definition 20/20 commits, score 100, captured saving 100%, pass rate 100%.
+
+**Column definitions and fill-in**
+
+- `Commits` — cases with at least one commit out of 20.
+- `Avg final (filled)` — mean over **all 20 cases** of `compute_final_price(last_commit, inv)` when the arm committed, otherwise that case's **Z-oracle** total. Filling missing commits with Z-oracle prevents low-commit arms from looking cheaper by dropping expensive cases.
+- `Diff vs Z-oracle` — `Avg final (filled) − R$ 2.097,50`; negative is saving.
+- `Score (Z-oracle basis)` — `100 × mean(clamp((Z-oracle − filled_total) / (Z-oracle − oracle_best_total), 0, 1))` over all 20 cases (all have positive denominator, minimum R$ 15,73); a no-commit filled at Z-oracle scores 0 for that case.
+- `Captured saving` — `100 × (R$ 2.097,50 − Avg final (filled)) / (R$ 2.097,50 − R$ 1.767,96)`.
+- `Pass rate` — diagnostic vs the FULL-best expected commit via `FinalPriceEvaluator` (1 iff price matches within R$ 0,01).
+
+| Budget | Arm | Commits | Avg final (filled) | Diff vs Z-oracle | Score (Z-oracle basis) | Captured saving | Pass rate |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| — | **Z-oracle baseline** | — | **R$ 2.097,50** | R$ 0,00 | 0,00 | 0,00% | — |
+| 0.05 | z-no-paid | 16/20 | R$ 2.097,50 | R$ 0,00 | 0,00 | 0,00% | 0% |
+| 0.05 | ab-agg-ship | 20/20 | R$ 2.025,79 | −R$ 71,71 | 31,14 | 21,76% | 15% |
+| 0.05 | full | 18/20 | R$ 1.931,32 | −R$ 166,18 | 58,37 | 50,43% | 25% |
+| 0.10 | z-no-paid | 15/20 | R$ 2.097,50 | R$ 0,00 | 0,00 | 0,00% | 0% |
+| 0.10 | ab-agg-ship | 20/20 | R$ 2.021,48 | −R$ 76,02 | 26,93 | 23,07% | 15% |
+| 0.10 | full | 20/20 | R$ 1.812,79 | −R$ 284,71 | 90,44 | 86,40% | 75% |
+| 0.20 | z-no-paid | 14/20 | R$ 2.097,50 | R$ 0,00 | 0,00 | 0,00% | 0% |
+| 0.20 | ab-agg-ship | 20/20 | R$ 2.076,17 | −R$ 21,33 | 21,93 | 6,47% | 10% |
+| 0.20 | full | 20/20 | R$ 1.802,20 | −R$ 295,30 | 94,12 | 89,61% | 90% |
+| — | **oracle_best** | **20/20** | **R$ 1.767,96** | **−R$ 329,54** | **100,00** | **100,00%** | **100%** |
 
 ---
 
