@@ -598,3 +598,56 @@ the global Haiku profile; absence → §8 BLOCKED branch, honest record.
   Corrected rerun pending this slice (§4.2 sources; PICO-005/007 read
   extracted sources); spend so far cents only. Amendment-5 check:
   `<downstream-owned>`.
+
+## 11. Outcome: first complete run (2026-12-16)
+
+Coordinator evidence (main checkout, default cap path — no `--cap-usd`
+override), config `236df6817227`, run **COMPLETE 30/30** (10 cases × 3
+arms). Metrics now extract (post-§4.2 extraction fix; this supersedes the
+zero-metrics reading recorded in §4.2/§10): commits, tool counts and
+ledger spend below are measured, not extractor-empty. AWS/inference
+actuals are **unmetered in the runner** (~30 Haiku turns; Bedrock console
+readback pending — never fabricate, §5).
+
+| Metric | Z (`z-no-paid`) | AB (`ab-agg-ship`) | FULL |
+|---|---|---|---|
+| Commits (k/10) | 0/10 | 0/10 | 1/10 |
+| Bench score (§4.1, 0–100) | 0.0 | 0.0 | 10.0 |
+| `avg_tool_calls` | 7 | 6.5 | 9.6 |
+| Avg committed total (committed subset) | — | — | R$ 2739.38 |
+| Sim-spend (x402-sim USDC, simulated ledger) | $0 | $0.45 | $0.40 |
+
+- **FULL's single commit:** the pickup case — china store, coupon
+  `TECH25`, committed total **R$ 2739.38** (committed-subset average over
+  n=1). Its per-case §4.1 term clamps at 1.00, so FULL score =
+  100 × (1.00 + 9×0)/10 = **10.0**. Z and AB committed nothing → scores
+  0.0 by §4.1 (no-commit terms count 0 inside the mean).
+- **Cost disclosure (PICO-019, unchanged):** the sim-spend row is
+  simulated test-USDC (x402-sim, separate from AWS); AWS/inference
+  actuals unmetered in the runner (~30 turns), console readback pending.
+
+**Captured-saving caveat (Plan 84 ratio-of-means):** applying Plan 84's
+ratio-of-means to these numbers gives **−170.7%** — Z reference mean
+2154.11, optimum mean 1811.18, FULL committed average 2739.38 computed
+from its **single most-expensive case**. This is a **subset-bias
+artifact**, not negative savings skill: the FULL mean rests on n=1 (the
+costliest case in the tier) while the baseline/optimum means span the
+tier, so the numerator compares unlike subsets. At commit-rate < 100%
+the headline metric is therefore the **per-case commit-penalized score
+(§4.1)**; the Plan 84 ratio-of-means `captured_saving` is only
+meaningful at/near full commit (Plan 84 compute-after-first-run note).
+
+**Diagnosis (coordinator):** on these big-ticket divergent cases at the
+0.05 USDC per-case cap, the model explores ≥3 stores before committing;
+paid calls drain the cap and exact (store-coupon) calls are
+reserve-blocked, so the cap dies before any commit — the 0/10 and 1/10
+commit rates measure exploration cost against the cap, not
+price-discovery failure. The single commit is the pickup case (no
+shipping call to fund), consistent with that diagnosis.
+
+**Next-iteration levers — PROPOSALS ONLY (no code/spec change in this
+slice):** (a) lower the case price band so exploration fits the cap;
+(b) per-case cap rows at 0.10 USDC; (c) commit-earlier guidance (commit
+on the first sufficient quote instead of an exhaustive store sweep).
+Any of these requires human freeze review before implementation; this
+run stands as recorded.
