@@ -41,6 +41,30 @@ supersedes the 2026-12-13 figures):
   agent result). Distinct from the 7-case trilha means above (188.27/185.67)
   used on slide 4.
 
+## Bench (pico-m budgets, reserve slides)
+
+Source: `README.md` §"pico-m results" and raw rows in
+`benchmarks/results_pico_m_budgets.json` (config `3a7f8d921d04`, model
+`us.anthropic.claude-haiku-4-5-20251001-v1:0`, n=20 cases per cell).
+KPI recipe: Z-oracle-filled definitions in
+`docs/references/pico-kpi-reference-definitions.md`. Values supplied by the
+presenter on 2026-12-16 and recounted against the README table. Simulated
+catalog data; not a leaderboard.
+
+| Budget | Arm | Commits | Avg final (filled) | Diff vs Z-oracle | Score | Captured saving | Pass rate |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| — | **Z-oracle baseline** | — | **R$ 2.097,50** | R$ 0,00 | 0,00 | 0,00% | — |
+| 0.05 | z-no-paid | 16/20 | R$ 2.097,50 | R$ 0,00 | 0,00 | 0,00% | 0% |
+| 0.05 | ab-agg-ship | 20/20 | R$ 2.025,79 | −R$ 71,71 | 31,14 | 21,76% | 15% |
+| 0.05 | full | 18/20 | R$ 1.931,32 | −R$ 166,18 | 58,37 | 50,43% | 25% |
+| 0.10 | full | 20/20 | R$ 1.812,79 | −R$ 284,71 | 90,44 | 86,40% | 75% |
+| 0.20 | full | 20/20 | R$ 1.802,20 | −R$ 295,30 | 94,12 | 89,61% | 90% |
+| — | **oracle_best** | **20/20** | **R$ 1.767,96** | **−R$ 329,54** | **100,00** | **100,00%** | **100%** |
+
+Slide mapping: `#/5` = 0,05 USDC arms (Z, AB, FULL); `#/6` = FULL across
+0,05/0,10/0,20 caps. Both include the Z-oracle baseline and oracle_best
+reference rows.
+
 ## On-chain proof
 
 - Settle tx (seller-mediated, CDP facilitator):

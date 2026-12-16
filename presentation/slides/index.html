@@ -90,17 +90,44 @@
       <p class="footnote">Dados simulados (oráculo determinístico, 240/13). Liquidação real em testnet.</p>
     </section>
 
-    <!-- 4 · BENCH (reserva) -->
-    <section class="step station wide" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
-             data-notes="Bench (reserva) — execução PENDENTE: não há resultados ainda; não inventar números em perguntas. Quando rodar, preencher a tabela com médias por caso (mesma receita do KPI em data.md).">
-      <p class="kicker">Bench</p>
-      <h2>Bench: resultados <em>pendentes</em></h2>
-      <table class="roi-table">
-        <tr><th>Caso</th><th class="num">Com ferramentas</th><th class="num">Sem ferramentas</th><th class="num">Δ</th></tr>
-        <tr><td>—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+    <!-- 4 · BENCH 0,05 USDC -->
+    <section class="step station wide bench-station" data-x="7550" data-y="240" data-rotate="2" data-scale="1.15"
+             data-notes="Bench 0,05 USDC (reserva) — resultados pico-m fornecidos em 2026-12-16 (Z-oracle-filled, 20 casos por célula, dados simulados). Z e AB comprometem 16/20 e 20/20; FULL fica em 18/20 e R$ 1.931,32; oracle_best é a referência perfeita. Não tratar como leaderboard.">
+      <p class="kicker">Bench · reserva</p>
+      <h2>Bench 0,05 USDC: todos os braços</h2>
+      <table class="roi-table bench-table">
+        <thead>
+          <tr><th>Braço</th><th class="num">Commits</th><th class="num">Média final (preenchida)</th><th class="num">Δ Z-oráculo</th><th class="num">Score</th><th class="num">Captura</th><th class="num">Pass</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Z-oráculo</strong></td><td class="num">—</td><td class="num"><strong>R$ 2.097,50</strong></td><td class="num">R$ 0,00</td><td class="num">0,00</td><td class="num">0,00%</td><td class="num">—</td></tr>
+          <tr><td>Z</td><td class="num">16/20</td><td class="num">R$ 2.097,50</td><td class="num">R$ 0,00</td><td class="num">0,00</td><td class="num">0,00%</td><td class="num">0%</td></tr>
+          <tr><td>AB</td><td class="num">20/20</td><td class="num">R$ 2.025,79</td><td class="num">−R$ 71,71</td><td class="num">31,14</td><td class="num">21,76%</td><td class="num">15%</td></tr>
+          <tr><td>FULL</td><td class="num">18/20</td><td class="num">R$ 1.931,32</td><td class="num">−R$ 166,18</td><td class="num">58,37</td><td class="num">50,43%</td><td class="num">25%</td></tr>
+          <tr class="row-best"><td><strong>oracle_best</strong></td><td class="num"><strong>20/20</strong></td><td class="num"><strong>R$ 1.767,96</strong></td><td class="num"><strong>−R$ 329,54</strong></td><td class="num"><strong>100,00</strong></td><td class="num"><strong>100,00%</strong></td><td class="num"><strong>100%</strong></td></tr>
+        </tbody>
       </table>
-      <p class="small">Execução pendente — a tabela será preenchida quando o bench rodar.</p>
-      <p class="small">Nano-M (oráculo determinístico calculado; corrida do agente pendente): Z R$ 2.097,50 · A+B R$ 1.846,20 (76,3% do teto) · FULL R$ 1.767,96 (100%).</p>
+      <p class="small"><strong>Nota:</strong> N=20 · sem commit = Z-oráculo · dados simulados.</p>
+    </section>
+
+    <!-- 5 · BENCH FULL -->
+    <section class="step station wide bench-station" data-x="8500" data-y="1400" data-rotate="-1.5" data-scale="1.15"
+             data-notes="Bench FULL (reserva) — resultados pico-m fornecidos em 2026-12-16 (Z-oracle-filled, 20 casos por célula, dados simulados). Subir o teto de 0,05 para 0,20 leva commits de 18/20 para 20/20 e a captura de 50,43% para 89,61%; oracle_best é a referência perfeita. Não tratar como leaderboard.">
+      <p class="kicker">Bench · reserva</p>
+      <h2>Bench FULL: todos os tetos</h2>
+      <table class="roi-table bench-table">
+        <thead>
+          <tr><th>Braço</th><th class="num">Commits</th><th class="num">Média final (preenchida)</th><th class="num">Δ Z-oráculo</th><th class="num">Score</th><th class="num">Captura</th><th class="num">Pass</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Z-oráculo</strong></td><td class="num">—</td><td class="num"><strong>R$ 2.097,50</strong></td><td class="num">R$ 0,00</td><td class="num">0,00</td><td class="num">0,00%</td><td class="num">—</td></tr>
+          <tr><td>FULL 0,05</td><td class="num">18/20</td><td class="num">R$ 1.931,32</td><td class="num">−R$ 166,18</td><td class="num">58,37</td><td class="num">50,43%</td><td class="num">25%</td></tr>
+          <tr><td>FULL 0,10</td><td class="num">20/20</td><td class="num">R$ 1.812,79</td><td class="num">−R$ 284,71</td><td class="num">90,44</td><td class="num">86,40%</td><td class="num">75%</td></tr>
+          <tr><td>FULL 0,20</td><td class="num">20/20</td><td class="num">R$ 1.802,20</td><td class="num">−R$ 295,30</td><td class="num">94,12</td><td class="num">89,61%</td><td class="num">90%</td></tr>
+          <tr class="row-best"><td><strong>oracle_best</strong></td><td class="num"><strong>20/20</strong></td><td class="num"><strong>R$ 1.767,96</strong></td><td class="num"><strong>−R$ 329,54</strong></td><td class="num"><strong>100,00</strong></td><td class="num"><strong>100,00%</strong></td><td class="num"><strong>100%</strong></td></tr>
+        </tbody>
+      </table>
+      <p class="small"><strong>Nota:</strong> N=20 por célula · sem commit = Z-oráculo · dados simulados.</p>
     </section>
 
     <!-- 5 · COMO / GAUNTLET -->
@@ -129,7 +156,8 @@
             <span class="g-chip accent merge-pill">Merge (coordinator)</span>
             <p class="small merge-note">loop-back máx. 2</p>
           </div>
-          <p class="crap-formula">CRAP(m)=comp(m)<sup>2</sup>·(1−cov(m))<sup>3</sup>+comp(m) &lt; 10 · comp: caminhos · cov: cobertura</p>
+          <p class="crap-formula">CRAP(m)=comp(m)<sup>2</sup>·(1−cov(m))<sup>3</sup>+comp(m) &lt; 10 </p>
+          <p class="crap-formula"> comp: complexidade ciclomática (branches indep.) · cov: cobertura dos testes</p>
         </div>
         <figure class="figure-card gauntlet-figure">
           <img src="../assets/running-the-gauntlet.jpeg" alt="Gravura antiga em preto e branco de um corredor humano em fila">
@@ -216,7 +244,7 @@ if recovered … <span class="mp-bad">!=</span> payer.lower():</code></pre>
 
     <!-- 10 · OVERVIEW / closing map -->
     <section class="step station overview" data-x="6600" data-y="0" data-rotate="0" data-scale="3.9"
-             data-notes="Mapa final: recuar para mostrar a jornada inteira (11 estações; Como #/5 entra antes de Mutação #/6–7 (reserva/perguntas), ROI #/9–10 fechamento, sem deslocar demo nem KPI). Perguntas (1 min): ter à mão — breakeven (39 jornadas/mês), tx e6ff…a88e, custo do benchmark (US$ 0,23), e o plano B (vídeo/capturas) caso a demo ao vivo falhe.">
+             data-notes="Mapa final: recuar para mostrar a jornada inteira (12 estações; Bench 0,05 #/5 e Bench FULL #/6; Como #/7; Mutação #/8–9; ROI #/10–11 — reserva/perguntas, sem deslocar demo nem KPI). Perguntas (1 min): ter à mão — breakeven (39 jornadas/mês), tx e6ff…a88e, custo do benchmark (US$ 0,23), e o plano B (vídeo/capturas) caso a demo ao vivo falhe.">
       <p class="kicker">A jornada completa</p>
       <h2 class="map-title">Problema → Solução → Resultado → Como → ROI</h2>
       <p class="sub">Obrigado. Perguntas?</p>

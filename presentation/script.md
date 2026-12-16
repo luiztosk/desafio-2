@@ -36,11 +36,12 @@ Reserve 90s para demo, 90s para números:
 - **Gasto separado, como pede o enunciado:** liquidação real em testnet = **0,01 USDC** (tx `0xe6ff…a88e`, 1 settle); benchmarks offline = 0,00 USDC; custo de tokens do benchmark em AWS ≈ US$ 0,23/suite completa (não é USDC).
 - Se a demo falhar: plano B — vídeo/capturas em `assets/` (enunciate).
 
-## Bench (reserva · execução pendente)
+## Bench (reserva · perguntas)
 
-- Tabela placeholder (caso × com/sem ferramentas × Δ) — execução pendente, sem números ainda.
-- Nano-M (oráculo): médias Z R$ 2.097,50 · A+B R$ 1.846,20 · FULL R$ 1.767,96 — oráculo determinístico calculado; corrida do agente pendente — não apresentar como resultado do agente.
-- Não inventar resultados em perguntas; quando o bench rodar, preencher com a mesma receita do KPI (data.md).
+- Dois slides com resultados pico-m (20 casos por célula; oráculo determinístico; dados simulados — não apresentar como leaderboard).
+- Bench 0,05 USDC (todos os braços): Z 16/20 (R$ 2.097,50) · AB 20/20 (R$ 2.025,79, Δ −R$ 71,71) · FULL 18/20 (R$ 1.931,32, Δ −R$ 166,18) · oracle_best 20/20 (R$ 1.767,96, Δ −R$ 329,54).
+- Bench FULL (todos os tetos): 0,05 → 18/20 (captura 50,43%) · 0,10 → 20/20 (R$ 1.812,79, 86,40%) · 0,20 → 20/20 (R$ 1.802,20, 89,61%) · oracle_best 100%.
+- Fonte dos números: `README.md` §pico-m results e `benchmarks/results_pico_m_budgets.json`; receita em `presentation/data.md`.
 
 ## Gauntlet (reserva · antes de Mutação)
 

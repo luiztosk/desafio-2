@@ -238,7 +238,7 @@ kbd {
 .merge-row { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-top: 12px; }
 .merge-pill { display: inline-block; white-space: nowrap; }
 .merge-note { margin: 0; font-size: 14px; line-height: 1.45; text-align: right; }
-.crap-formula { font-family: var(--mono); font-size: 15px; line-height: 1.45; color: var(--text-2); margin-top: 20px; }
+.crap-formula { font-family: var(--mono); font-size: 25px; line-height: 1.45; color: var(--text-2); margin-top: 20px; }
 .gauntlet-figure { justify-self: end; width: 100%; }
 
 /* ROI-1 pricing table (compact; numbers right-aligned mono, cost emphasized) */
@@ -246,6 +246,14 @@ kbd {
 .roi-table th, .roi-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; color: var(--text-2); }
 .roi-table th.num, .roi-table td.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .roi-table th.cost, .roi-table td.cost { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--cmp-deck-strong-text); }
+
+/* bench tables (pico-m budgets): seven columns, oracle_best as reference row */
+.bench-table { margin-top: 24px; font-size: 19px; }
+.bench-table th, .bench-table td { padding: 11px 12px; }
+.bench-table thead th { font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.bench-table .row-best td { border-top: 2px solid var(--proof); border-bottom: 2px solid var(--proof); }
+.bench-table td strong { color: var(--cmp-deck-strong-text); }
+.bench-table + .small { margin-top: 14px; }
 
 /* KPI bars: flat fills only (no gradient in data ink, §5.4). Baseline bar is
    a muted-grey graphic paired with its printed value; agent bar uses the
@@ -316,6 +324,9 @@ body.no-motion .frag { transition: none; }
 
 /* overview */
 .overview { text-align: center; }
+/* scaled 3.9x for the closing zoom-out; keep it invisible while inactive so
+   its giant map text cannot ghost across the bench/gauntlet stations. */
+.overview:not(.active) { opacity: 0; }
 .overview .map-title { font-size: 61px; }
 .overview .sub { font-size: 39px; line-height: 1.45; color: var(--proof-soft); font-family: var(--serif); font-style: italic; }
 
