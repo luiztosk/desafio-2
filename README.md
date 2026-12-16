@@ -386,6 +386,20 @@ credentials this slice does not hold — **gap for human**, listed under
    the aggregator purchase is the coupons resource
    `{"coupons":[{"store","code","discount_pct","valid_until","first_purchase_only"}]}`
    (`apps/seller-api/src/seller_api/main.py`, `_aggregator_items`).
+   **Live CLI evidence (2026-12-16):** free offers + unsigned 402 +
+   signed purchase against the deployed seller, using the repo CLI
+   client `scripts/smoke_live_x402.py` (Plan 40; key by env name only
+   via dotenvx, script-local EIP-712 signer, production KMS path
+   untouched) — transcript
+   ([`x402-offers-402.png`](docs/assets/entrega/x402-offers-402.png) /
+   [`x402-offers-402-transcript.txt`](docs/assets/entrega/x402-offers-402-transcript.txt)),
+   verbatim run log
+   ([`x402-live-run.log`](docs/assets/entrega/x402-live-run.log)),
+   settlement
+   ([`x402-settlement.png`](docs/assets/entrega/x402-settlement.png)):
+   tx `0x6047c51d9ab906e685ff875785204dcf6b272360991711d7b81ffb41383ea497`,
+   status ok, 10000 raw = 0.01 USDC, 2026-12-16T16:40:13Z, block
+   72586722 (Blockscout API render; the tx page itself is a JS app).
    Earlier failed x402.org attempts cost 0.00 (never broadcast).
 3. **Access test.** Without a token: `POST /chat` → **401** (deployed
    gateway shape `{"message":"Unauthorized"}`; app-layer shape
