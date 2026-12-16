@@ -61,12 +61,15 @@
 
 ## 2. Arms — exact definitions (PICO-001, PICO-002)
 
-Three arms run the **same cases, same 0.05 USDC cap, same model**, differing
-only in `disabled_tools` passed to `build_agent` (`agent.py:210-248`;
+Three arms run the **same cases, same model**, differing only in
+`disabled_tools` passed to `build_agent` (`agent.py:210-248`;
 production analog: `settings_snapshot.disabled_tools` →
 `turn_runner.py:296-300` → `kwargs["disabled_tools"]`). Profile is always
 `"all"`; arms are expressed purely as disabled sets (no new `PROFILES`
-entries — shared `PROFILES`/`CASES`/`EXPECTED_COMMITS` untouched).
+entries — shared `PROFILES`/`CASES`/`EXPECTED_COMMITS` untouched). Arms are
+crossed with **budget rows** (§2 budget wiring below, restored 2026-12-16):
+within one budget row every arm×case run uses that row's `task_cap_usdc`;
+the default row is the single historical 0.05 row.
 
 | Arm id (internal) | Display label | `disabled_tools` | Paid tools offered |
 |---|---|---|---|
@@ -80,11 +83,44 @@ Exact paid names are `TOOL_PRICES_USDC` keys (`hooks.py:33-37`):
 `get_checkout_context`, `commit_order`, `clear_product_lock`,
 `product_catalog` (free catalog read — Z depends on it).
 
-**Budget wiring point (single reference budget):** `task_cap_usdc = 0.05`
-in every pico `CaseMetadata` (schema default 0.05, `schemas.py:50`);
-`run_case` applies it via `ledger.set_cap(task_id, 0.05)` (`run.py:125`).
-The cap is never in `InvocationState` (`schemas.py:24-39`) and never from
-chat/model args — same law as production (`stores.py:35` default snapshot).
+**Budget wiring + budget rows (restored 2026-12-16, human correction —
+budget rows were lost at dispatch scoping; PICO-024/025/026):**
+Committed pico cases keep `task_cap_usdc = 0.05` in every `CaseMetadata`
+(schema default 0.05, `schemas.py:50`; committed data in §3.4 is unchanged
+law — this slice touches no committed case). Budget rows are a *runtime*
+crossing over those committed cases:
+
+- **CLI:** `--budgets` comma list, default `"0.05"` (single row;
+  backward-compatible behavior: same case copies, same cap, same arm
+  sweep order as the pre-restoration single-budget run).
+- **`run_pico(..., budgets=None)`:** `None` → `[0.05]`. Accepts a
+  comma-separated string **or** an iterable of numbers/numeric strings;
+  one parser normalizes both. Tokens are stripped; every value parses
+  via `float()`, must be finite and `> 0` — empty input/token,
+  non-numeric, non-finite, or `<= 0` raises `ValueError`. Dedupe is by
+  numeric value **preserving first-occurrence order** (never sorted;
+  e.g. `0.05,0.03,0.05,0.10` → `[0.05, 0.03, 0.10]`; `0.10` ≡ `0.1`).
+- **Order of operations in `run_pico`:** (1) `pico-m` without `--go`
+  refusal (PICO-010, unchanged — it precedes budget parsing and budget
+  rows); (2) unknown-tier check; (3) budget parse/validate; (4) guard
+  preflight for every (budget, arm) row (§5); (5) runs, **budgets outer
+  loop → arms in `ARM_IDS` order → cases in tier order**.
+- **Per budget value:** `copy.deepcopy` each committed case and set
+  only `metadata["task_cap_usdc"] = float(budget)` on the copy (all
+  other fields, incl. nested `customer_profile`, identical). The
+  committed `PICO_S_CASES`/`PICO_M_CASES` objects are never mutated and
+  never aliased by a run copy. All three arms run on that budget's
+  copies with a fresh ledger + executor per case×arm×budget run (as
+  today, per case).
+- **Cap reaches the ledger through existing metadata wiring — no
+  `run.py` change this slice:** `run_case` builds
+  `CaseMetadata(**case_metadata)` and applies
+  `ledger.set_cap(inv.task_id, meta.task_cap_usdc)` (`run.py:250`;
+  spend recomputed from the same value, `run.py:265`), so the
+  per-budget copy's override is what the `BudgetGuard` enforces.
+  Pinned by PICO-026. The cap is never in `InvocationState`
+  (`schemas.py:24-39`) and never from chat/model args — same law as
+  production (`stores.py:35` default snapshot).
 
 **Runner extension (minimal, `benchmarks/run.py` only):** `run_case` gains
 keyword-only `disabled_tools=None` and `model=None`; each is forwarded to
@@ -93,6 +129,8 @@ suites is byte-identical (pinned by existing `test_run.py`). The in-process
 executor is injected through the existing `executor=`/`_paid_tools` path
 (`run.py:88-103,130`); `_OfflinePaidExecutor` (`run.py:72-85`) is **not**
 used for live pico runs (it returns `{}` and would corrupt the signal).
+Budget rows need **no** `run.py` change: the row budget travels only in
+the copied case metadata (§2 wiring, `run.py:250`).
 
 ## 3. Case selection: oracle arm-best totals + divergence (PICO-003, PICO-004)
 
@@ -187,10 +225,14 @@ for delivery, pickup sentence for pickup, first-purchase sentence for the
 first-purchase variant. Generator output must **equal** committed data
 exactly (test-pinned); QA independently recomputes the table (§7).
 
-## 4. Metrics schema (PICO-005, PICO-006, PICO-007, PICO-016, PICO-017, PICO-018, PICO-019, PICO-020, PICO-023)
+## 4. Metrics schema (PICO-005, PICO-006, PICO-007, PICO-016, PICO-017, PICO-018, PICO-019, PICO-020, PICO-023, PICO-025, PICO-026, PICO-027)
 
-Per arm, over the tier's cases (candidate = one case×arm run; one `task_id`,
-cap 0.05; last commit wins, as evaluator):
+Per (arm, budget) cell, over the tier's cases at that budget (candidate =
+one case×arm×budget run; fresh `task_id` ledger per cell-run, cap = the
+row's `task_cap_usdc`; last commit wins, as evaluator). No metric is ever
+pooled across budgets or arms. All §4/§4.1 machinery below is applied
+**separately per cell** with that cell's copied cases/results and the
+same budget-independent oracle references (§4.1):
 
 - `n_cases`, `n_commits` (runs with ≥1 commit), **`commit_rate =
   n_commits/n_cases`, rendered adjacent to the arm's average (§6)**,
@@ -310,12 +352,162 @@ tool counts. **PICO-005/PICO-007 note:** commit-rate / commits-only average
 `result.trajectory` alone; synthetic-trajectory pins remain valid for the
 secondary source.
 
-## 5. Cost guard (PICO-008, PICO-021, PICO-022)
+### 4.3 Budget rows: results schema + captured saving (restored 2026-12-16; PICO-025, PICO-026, PICO-027)
+
+**Exact `run_pico` result schema** (also the results-JSON top level).
+Existing keys are preserved: `tier`, `status`, `model_id`,
+`config_hash`, `cap_usd`, `cap_override_usd`, `cap_per_arm_run_usd`,
+`projections_usd` (per-arm dict, budget-independent — the projection
+for one arm sweep is the same at every budget, §5), `error`,
+`completed_case_runs`. New/changed keys define the budget crossing:
+
+```
+budgets: [float, ...]                     # parsed/deduped, §2 order; default [0.05]
+by_budget: {                              # key = str(float(budget)): 0.05->"0.05", 0.1->"0.1"
+  "<budget>": {
+    "budget_usdc": float,
+    "captured_saving_oracle_basis": "cap-independent-upper-bound",
+    "status": "COMPLETE" | "PARTIAL" | "BLOCKED",
+    "error": str | None,                  # mid-run exception in this budget; guard skips are not errors
+    "arms": {                             # all three ARM_IDS, always present when tier loaded
+      arm_id: {
+        "status": "COMPLETE" | "PARTIAL" | "BLOCKED" | "NOT_RUN",
+        "metrics": { ...§4/§4.1 keys + captured fields below... } | None,
+        "cases": [ {"name", "commits", "spend_usdc", "trajectory",
+                     "blocked_calls", "budget_usdc": float}, ... ],
+      },
+    },
+  },
+}
+arms: by_budget[str(float(budgets[0]))]["arms"]   # legacy alias, see below
+preflight_rows: [ ... ]                   # §5, one row per (budget, arm)
+completed_case_runs: int                  # sum over ALL cells (blocked/not-run contribute 0)
+```
+
+- **Legacy `arms`:** in memory the *same dict object* as the first
+  budget's `arms`; JSON serialization duplicates it. Single/default
+  budget (`[0.05]`) → existing consumers/tests keep working (additive
+  keys only: cell `status`, row `budget_usdc`, captured fields in
+  metrics). Multi-budget → `arms` is documented as the **first-budget
+  view only** (first in deduped `--budgets` order, not the smallest);
+  all other budgets are reachable only via `by_budget`. On a
+  whole-run-BLOCKED result the three first-budget cells are
+  `BLOCKED`/`metrics=None`/`cases=[]` (supersedes the former
+  `arms == {}` blocked shape).
+- **Cell status:** `COMPLETE` = all tier cases ran; `PARTIAL` = ≥1 case
+  ran, then a mid-run exception stopped the cell (metrics computed over
+  the completed subset, `n_cases` = completed count, as today);
+  `BLOCKED` = guard-skip (§5, zero constructions) **or** exception
+  before the cell's first completion (`metrics=None`, `cases=[]`);
+  `NOT_RUN` = never started because an earlier exception aborted the
+  sweep (`metrics=None`, `cases=[]`).
+- **Budget status:** `COMPLETE` iff all three cells `COMPLETE`;
+  `BLOCKED` iff 0 case-runs completed in the budget; else `PARTIAL`.
+- **Top status:** `COMPLETE` iff every cell `COMPLETE` and no error;
+  `BLOCKED` iff 0 case-runs completed in total (every row
+  guard-blocked, or a preflight/mid-run hard error before the first
+  completion); else `PARTIAL`. Guard-blocked rows alone set the top
+  `error` only when the whole run is `BLOCKED` (first blocked row,
+  §5); a partially-skipped run has top `error=None` unless a mid-run
+  exception occurred.
+- **Separation (PICO-025):** metrics, scores, diffs, D-metrics and case
+  rows are computed independently per cell — the same case at two
+  budgets yields two independent rows (distinguished by parent budget
+  key + row `budget_usdc`) and two independent metrics dicts; nothing
+  is averaged or carried across budgets. `completed_case_runs` counts
+  rows across all budgets (e.g. default S fake run stays 30; a
+  4-budget S run with no skips is 120).
+
+**Captured saving per cell (Plan 84 ratio-of-means, paired-subset means;
+restored with the rows).** For a ran cell, let `C` = case names that
+*committed in that cell* (the cell's own committed subset — never
+pooled, never the realized Z arm). Means are all over the same `C`:
+
+- `P_arm` = `metrics["avg_final_total_brl"]` (mean actual total over `C`).
+- `P_baseline` = mean **`z_oracle_total`** over `C`, where per case
+  `z_oracle_total` = the §3.1 Z-best total (min-list-price store,
+  canonical tie-break, `coupon_code=None`, priced via
+  `compute_final_price` **including** oracle shipping) = committed
+  oracle-table `commits.z.total`. Distinct from §4.1
+  `z_reference_total` (list-only floor, no shipping) and from the
+  superseded min(list+ship) basis. Locked check: mean over all 10 S
+  cases = **2159.20** (human-ruled, §11; coder/QA recompute from the
+  committed oracle table).
+- `P_optimum` = mean `oracle_best_total` (§4.1 FULL-best incl.
+  shipping) over `C`.
+- `captured_saving_pct = 100 × (P_baseline − P_arm) / (P_baseline −
+  P_optimum)` — **not clamped** (may be negative or >100; §11 subset
+  artifacts stand as recorded history). Computed mechanically for
+  every arm incl. Z (a perfect Z-oracle commit set yields 0.0; Z's
+  §4.1 `diff_vs_z` cell remains literally `R$ 0,00`). Undefined →
+  `None`: empty `C`, or denominator `≤ 0` (baseline/optimum means are
+  still reported when `C` is non-empty).
+
+**Metrics additions (every ran cell; `metrics=None` cells carry none):**
+
+```
+"captured_saving_pct": float | None,
+"captured_saving_baseline_brl": float | None,   # P_baseline above
+"captured_saving_optimum_brl": float | None,    # P_optimum above
+"captured_saving_oracle_basis": "cap-independent-upper-bound",
+```
+
+**Oracle-basis mark (normative wording for results/rendering/LOG):**
+every budget entry carries `captured_saving_oracle_basis =
+"cap-independent-upper-bound"` and every ran cell repeats it in
+`metrics`. Meaning: the §3.1 oracle arm-best derivation has **no
+budget-feasibility constraint** (information-set ideals ignoring
+per-call cap sequencing, §3.1), so baseline/optimum are
+cap-independent upper-bound references — not cap-constrained
+achievable optima at any row budget. **No cap-constrained oracle
+machinery is built this slice**; the oracle table is identical at
+every budget, and low-budget rows (e.g. 0.03 cannot fund
+agg+exact+ship) are expected to capture less / commit less — that is
+the measurement, not an oracle change. Captured saving remains a
+companion display scale (Plan 84): at <100% commit the headline stays
+the per-case commit-penalized §4.1 score, and the subset caveat (§6)
+travels with any rendered captured figure. This §4.3 definition
+supersedes the ad-hoc §11/Plan 84-note figures going forward; §11
+history stands as recorded on its stated bases.
+
+## 5. Cost guard (PICO-008, PICO-021, PICO-022, PICO-027)
 
 Pure function, no network, no model: `projected_arm_run_usd(arm, n_cases,
-model_id)` in `benchmarks/pico.py`, enforced **before** any run; projection
-> cap for the tier → abort that arm (tier run records BLOCKED, §8) — never
-run-and-see.
+model_id)` in `benchmarks/pico.py`, enforced **before** any run, now per
+(arm, budget) **row** (§4.3): a row whose projection exceeds the effective
+tier cap is **BLOCKED-skip** — that cell records `BLOCKED` with zero agent
+constructions, all other rows proceed; never run-and-see. A *row arm-run*
+is one arm sweep over the tier's cases **at one budget** (the §1 per-arm-run
+cap reading, repeated per budget row; budgets do not enter the projection
+formula). Whole-run `BLOCKED` only if every row is blocked (§4.3 status
+rules).
+
+- **Preflight rows (exact; printed + recorded, never collapsed):**
+  before any agent construction, `run_pico` computes and records in the
+  result `preflight_rows`, and the CLI summary prints every row:
+  ```
+  "preflight_rows": [
+    {"budget_usdc": float, "arm": arm_id, "projected_usd": float,
+     "cap_usd": <effective tier cap>, "status": "PASS" | "BLOCKED"},
+    ...   # budgets outer (deduped §2 order) × arms inner (ARM_IDS order)
+  ]         # len == len(budgets) × 3; PASS iff projected_usd <= cap_usd + 1e-12
+  ```
+  Projections are **identical for the same arm at every budget** (the
+  budget row does not enter the inference-cost formula) — all rows are
+  still listed preflight, not deduplicated. A `BLOCKED` row is skipped
+  with zero constructions for that cell; `PASS` rows proceed in
+  budgets-outer order. When every row is `BLOCKED`, top status is
+  `BLOCKED`, top `error` is the first blocked row in
+  budgets×arms order formatted `projected over cap: {arm}
+  ${projected:.4f} > ${cap:.2f} (budget {budget:g} USDC)`, and no
+  results JSON is written (0 completed, as today).
+- **Tier-total transparency (multi-budget):** the per-row cap gates
+  each arm-run row only. The reported tier total over a multi-budget
+  run is the sum over all rows (`len(budgets)` × the single-budget
+  tier total when nothing is skipped; blocked rows contribute their
+  projection to the *reported* total but $0 actual constructions) —
+  reported alongside, never gated, never hidden (§1/§9 R1 posture
+  applies per row and in total).
 
 - Rates (Plan 53/51): Haiku input **$1.00/MTok**, output **$5.00/MTok**.
 - Formula: `HIGH_per_case_usd[arm] × n_cases × premium(model_id)`, constants
@@ -341,24 +533,41 @@ run-and-see.
   append-only history). Historical global-id example (factor 1.0):
   Z $0.072 / AB $0.090 / FULL $0.096 — superseded for the pico default,
   not used anywhere.
-- **Boundary pins (formula + constants; coder pins these exactly):**
+- **Boundary pins (formula + constants; coder pins these exactly, per
+  row):**
   regional per-case Z $0.00792 / AB $0.0099 / FULL $0.01056. At default
-  $0.15: FULL n=14 $0.14784 pass / n=15 $0.1584 abort; AB n=15 $0.1485
-  pass / n=16 $0.1584 abort; Z n=18 $0.14256 pass / n=19 $0.15048 abort;
-  ×0 = $0 passes. Guard-block behavior at n=10 is exercised via explicit
-  lower override (e.g. `--cap-usd 0.10` < FULL $0.1056 → BLOCK, recorded),
-  not via the default.
-- **Cap override (amendment 3 mechanism, amendment 4 defaults):** optional
-  CLI `--cap-usd` threaded `tier_cap_usd` → guard → preflight. Default
-  when omitted = tier constant (`PICO_S_CAP_PER_ARM_RUN_USD = 0.15` /
-  `PICO_M_CAP_PER_ARM_RUN_USD = 1.00`, §1). Any override use is recorded
+  $0.15: FULL n=14 $0.14784 pass / n=15 $0.1584 blocked-row; AB n=15
+  $0.1485 pass / n=16 $0.1584 blocked-row; Z n=18 $0.14256 pass / n=19
+  $0.15048 blocked-row; ×0 = $0 passes. "Blocked-row" means that
+  (arm, budget) cell is `BLOCKED`-skip at every budget (same projection
+  repeated per budget in `preflight_rows`); the pure-function pins are
+  unchanged, only the run-level consequence is per-row (PICO-027).
+  Guard-block behavior at n=10 is exercised via explicit lower override
+  (e.g. `--cap-usd 0.10` < FULL $0.1056 → FULL rows BLOCKED-skip,
+  recorded per row; Z/AB rows proceed), not via the default.
+- **Cap override (amendment 3 mechanism, amendment 4 defaults, per-row
+  consequence restored 2026-12-16):** optional
+  CLI `--cap-usd` threaded `tier_cap_usd` → guard → preflight rows.
+  Default when omitted = tier constant (`PICO_S_CAP_PER_ARM_RUN_USD =
+  0.15` / `PICO_M_CAP_PER_ARM_RUN_USD = 1.00`, §1). The effective cap is
+  the same for every budget row. Any override use is recorded
   in results JSON + LOG metadata (effective cap, default cap, override
-  value), never silent. M cap logic unchanged. Test pins (PICO-021/022):
-  default regional projections pass at $0.15; block only via explicit
-  lower override; override recorded; omitted flag → default behavior
-  byte-identical. Tier total S at regional HIGH ≈ $0.2838 is reported,
-  not gated (ASM-CAP confirmed, §1/§9); M FULL×20 regional = $0.2112 ≤
-  $1.00 default.
+  value), never silent. M cap logic unchanged. Test pins (PICO-021/022
+  as amended by PICO-027):
+  default regional projections pass at $0.15; a lower override blocks
+  **only the affected arm's rows** (e.g. single-budget `--cap-usd 0.10`:
+  FULL cell BLOCKED-skip, Z/AB cells run → top `PARTIAL`, **not**
+  whole-run `BLOCKED` — this **supersedes** the former whole-run
+  BLOCKED-at-$0.10 test expectation going forward; the historical
+  BLOCKED-at-$0.10 LOG/§10 entries stand as append-only history);
+  a sufficient override (e.g. `--cap-usd 0.11`) allows the FULL rows;
+  whole-run `BLOCKED` only when every row is blocked (e.g. an override
+  below even the Z projection at every budget) or a hard preflight
+  error occurs; override recorded; omitted flag → default behavior
+  byte-identical on the single default budget row. Tier total S at
+  regional HIGH ≈ $0.2838 per budget row is reported, not gated
+  (ASM-CAP confirmed, §1/§9; multi-budget totals per the transparency
+  bullet above); M FULL×20 regional = $0.2112 ≤ $1.00 default per row.
 - **Actuals:** `RunResult` carries no token usage (Plan 51 §5.1); actuals are
   recorded as `projected` + `actual tokens: not metered in-process` +
   `actual USD: pending Bedrock console readback` (operator fills post-run).
@@ -382,7 +591,9 @@ express]}` with cost from **oracle constants** (ASM-EXEC, §9: base/per-km/
 distance table, mara free ≥150 else 20.00; eta constants china 15/3, libre
 7/2, mara 5/2). Pickup never reaches the executor (tool wrapper returns
 `blocked: pickup_selected` first, `tools.py:437-449`). BudgetGuard + fresh
-`InMemoryLedger` per case still enforce/settle the 0.05 cap in-process —
+`InMemoryLedger` per case×arm×budget run still enforce/settle that row's
+`task_cap_usdc` in-process (0.05 on the default row; the copied case
+metadata of §2) —
 no HTTP, no signing, no facilitator, no chain.
 
 **Renderer** (`render_pico_report(...) -> str`, pure, test-pinned strings):
@@ -411,6 +622,43 @@ BRL formatting pt-BR: `R$ 1.234,56`; diffs signed `−R$ 3,34` (U+2212) /
 `+R$ …` / `R$ 0,00`; missing `—`; scores `0,00`–`100,00`. Per-arm
 `n_commits` footnote mandatory.
 
+**Budget-row + captured-saving rendering (restored 2026-12-16):**
+`render_pico_report` keeps its legacy single-view call shape
+(`arm_metrics_by_arm` = the rendered budget's metrics; with no budget
+arguments the single/default-budget output is byte-identical to today)
+and gains optional budget keywords fed from the §4.3 result
+(`budgets`/`by_budget`). Rules:
+
+- **Budget labelling:** a rendered results section is always headed
+  `budget {str(float(budget))} USDC — task_cap_usdc per case-run`
+  when a budget-view is supplied; the product table renders once.
+  Multi-budget rendering repeats the wide + D tables **once per
+  budget, in `budgets` order, from that budget's cells only** — the
+  first-budget (legacy `arms`) view is never presented as the whole
+  multi-budget run.
+- **Captured saving:** each results section adds the arm's
+  `captured_saving_pct` (§4.3) rendered pt-BR 2dp + `%` (e.g.
+  `17,60%`; missing/`None` → `—`), adjacent to commit-rate/score —
+  never replacing the §4.1 score or R$ means. Mandatory footnote
+  (verbatim substance) under every section showing it: "captured_saving
+  basis: `cap-independent-upper-bound` — Plan 84 ratio-of-means vs
+  Z-oracle/optimum means over each arm's committed subset at this
+  budget; oracle arm-best totals have no budget-feasibility
+  constraint (not cap-constrained achievable optima); meaningful only
+  at/near-full commit — below that, committed subsets differ and the
+  ratio carries the subset-bias caveat (§4.3/§11)."
+- **Blocked/not-run cells:** a guard-`BLOCKED` cell renders its
+  arm avg/diff cells as `BLOCKED (projected $… > cap)` (score/
+  captured/commit `—`); a `NOT_RUN` cell renders `NOT_RUN`; `—` alone
+  is reserved for ran cells with an empty committed subset (§4).
+  Blocked rows are also named in the LOG entry notes (§8).
+- **Two-line cost disclosure per budget section** (PICO-019 lines,
+  each labelled with its budget): x402 line-a figures are that
+  budget's cells only; AWS line-b repeats the per-row projections vs
+  the effective cap. Lines are never summed across budgets into a
+  single x402/AWS figure; any multi-budget tier total is reported
+  separately and labelled (§5 transparency).
+
 **README** (root `README.md`, bench section only): both product tables +
 **LATEST `pico-s` results** pasted from renderer output (paste fidelity =
 QA/test check, PICO-012) + link to `benchmarks/LOG.md`; `pico-m` results
@@ -418,11 +666,17 @@ show `not run yet` until §8 go. README carries summaries only — per-case
 rows live in `benchmarks/results_pico_s.json` (Plan 83 §5.2 paired table;
 json rows already per-case). **LOG** (`benchmarks/LOG.md`, append-only,
 created in this slice): one entry per run attempt, pinning date, short
-commit, model profile id, and config hash (PICO-020); two-line cost
+commit, model profile id, and config hash (PICO-020; config-hash canonical
+payload unchanged — the budget row set is pinned by the `budgets_usdc`
+line below, not by the hash); two-line cost
 disclosure (PICO-019) as separate lines, never summed; named failures =
 per-arm case ids with no commit (+ count) in the entry; `--cap-usd`
 override recorded in LOG metadata + results when used
-(effective/default cap values, PICO-022) —
+(effective/default cap values, PICO-022); on multi-budget entries the
+`budgets_usdc` line is mandatory, the headline carries **one segment
+per budget** (`budget <b>: Z … | AB … | FULL …`, §4.3 cells of that
+budget, blocked arms named as in §6 rendering), and x402/AWS lines are
+per-budget labelled (§6) —
 
 ```
 ## YYYY-MM-DD — pico-s — <COMPLETE|PARTIAL|BLOCKED>
@@ -430,43 +684,67 @@ override recorded in LOG metadata + results when used
 - projected_usd: <per arm> | actual tokens: not metered in-process | actual_usd: <readback|pending>
 - x402_usdc (simulated test-USDC, separate from AWS): total <…> | per paid turn <…>
 - aws_inference_usd: projected <per arm vs effective cap (default $0.15 S / $1.00 M, or recorded --cap-usd override)> | actual: not metered in-process / pending console readback
-- headline: Z R$… (commit …, score …) | AB R$… (diff −R$…, commit …, score …) | FULL R$… (diff −R$…, commit …, score …) | denom>0: S 10/10, M 19/20 (excluded counted)
+- budgets_usdc: <comma list, deduped §2 order; mandatory on multi-budget entries, omitted on legacy single-view entries rendered without budgets> | captured_saving_oracle_basis: cap-independent-upper-bound
+- headline: Z R$… (commit …, score …) | AB R$… (diff −R$…, commit …, score …) | FULL R$… (diff −R$…, commit …, score …) | denom>0: S 10/10, M 19/20 (excluded counted)   [multi-budget: one such segment per budget, prefixed `budget <b>:`]
 - no_commit_failures: Z [<case ids>] (n) | AB [<case ids>] (n) | FULL [<case ids>] (n)
-- notes: <waivers, aborts, console readback>
+- notes: <waivers, aborts, blocked rows, console readback>
 ```
+
+`render_log_entry` gains an optional `budgets=` keyword: when supplied
+the `budgets_usdc` line renders (values joined `, ` in §2 order, each
+`str(float(b)))`); when omitted the entry is byte-identical to today.
+The `benchmarks/LOG.md` template block gains the same optional line.
+
+**Restoration note (this slice; not a run entry):** the coder appends
+to `benchmarks/LOG.md` a dated note — header
+`## 2026-12-16 — pico budget-rows restoration (note, not a run)` plus a
+`scope:` bullet stating: budget rows restored (Plan 82 §§2/4/5/6/7/8/10,
+PICO-024…027); committed cases unchanged (`task_cap_usdc=0.05`); no live
+run this slice; coordinator post-merge runs
+`pico-m --go --budgets 0.03,0.05,0.10,0.20`. **No run numbers:** no
+commit-rates, scores, averages, spend, or projections-as-outcome in the
+note (projections in run entries are unaffected). No config/model/commit
+pins are required on a note entry; prior entries are never rewritten.
 
 ## 7. Acceptance ids → tests / QA checks (frozen-for-this-slice)
 
 | Id | Behavior | Verification |
 |---|---|---|
 | PICO-001 | Arm filtering: Z offers free-only; AB offers agg+ship, no exact; FULL all paid; free tools always present | Test: real `build_agent` capture via `run_case(disabled_tools=…)` (pattern of `test_run.py` counting-agent), no model call |
-| PICO-002 | Budget wiring: every pico case cap 0.05; ledger cap set per case; spend ≤ 0.05/case | Test: metadata pin + fake-settle run; `CaseMetadata` validation |
+| PICO-002 | Budget wiring per row: committed cases cap 0.05 (data unchanged); each budget row's copied cases carry that row's `task_cap_usdc`; ledger cap set per case-run from the copy; spend ≤ row budget/case; default row (0.05) identical to committed cases | Test: committed-metadata pin (0.05) + per-row copy-cap pins + fake-settle run at two budgets; `CaseMetadata` validation (PICO-024…026 own the parser/set_cap pins) |
 | PICO-003 | Divergence: committed oracle table recomputes exactly; §3.2 floors + unique argmins hold per case | Test: `derive_pico_cases`/`build_oracle_table` == committed data; **QA independent recompute** (own script, own arithmetic) |
 | PICO-004 | Quotas: S=10/M=20 superset; CEP 8/2 (S), flavour floors, brand floors, pickup/first ≤ caps, waivers recorded | Test: count assertions on committed data |
-| PICO-005 | Commit-rate + commits-only average both reported, adjacent; empty arm → `—`, never 0.00; score still defined (0.00 all-no-commit) | Test: synthetic arms incl. a no-commit case; renderer string pins |
+| PICO-005 | Commit-rate + commits-only average both reported, adjacent, **per (arm, budget) cell with no cross-budget pooling** (§4.3); empty arm → `—`, never 0.00; score still defined (0.00 all-no-commit) | Test: synthetic arms incl. a no-commit case, at two budgets; renderer string pins |
 | PICO-006 | Diff vs Z = arm avg (committed subset) − mean `z_reference_total` over that subset (not realized Z avg); Z diff cell literally `R$ 0,00`; pt-BR `−R$ 3,34` / `R$ 1.234,56`; empty subset → `—` | Test: `format_brl`/`format_diff` + diff-formula pins on synthetic arms |
 | PICO-007 | D metrics: avg calls / avg paid calls / spend-per-paid-turn exact on synthetic trajectories; paid turn = `spend>0`; Z spend/paid-turn `—` | Test: canned `RunResult`s |
-| PICO-008 | Cost guard pure function: S projections pass all arms at default $0.15 (regional); boundary pins FULL n=14 $0.14784 pass / n=15 $0.1584 abort, AB n=15/n=16, Z n=18/n=19; regional ×1.10 branch; ×0 passes; no network | Test: arithmetic/boundary pins only (§5 exact boundaries) |
+| PICO-008 | Cost guard pure function: S projections pass all arms at default $0.15 (regional); boundary pins FULL n=14 $0.14784 pass / n=15 $0.1584 blocked-row, AB n=15/n=16, Z n=18/n=19 (same pin repeated for every budget row, §5); regional ×1.10 branch; ×0 passes; no network | Test: arithmetic/boundary pins only (§5 exact boundaries) |
 | PICO-009 | Executor: seller shapes; aggregator store+oracle-code filtered; exact best-code eligibility/tie-break; shipping oracle cost incl. mara threshold; unknown product → `[]` | Test: direct `execute()` unit tests, offline |
-| PICO-010 | M defined-not-run: `run_pico("pico-m")` refuses without explicit go flag (default `False`); S unaffected | Test: refusal raises/returns BLOCKED, zero agent constructions |
+| PICO-010 | M defined-not-run: `run_pico("pico-m")` refuses without explicit go flag (default `False`) **before budget parsing/rows** (§2 order); S unaffected | Test: refusal raises `PicoMRunRefused` (incl. with budgets/maxed cap supplied), zero agent constructions |
 | PICO-011 | Evaluator semantics preserved: no-commit → score 0/fail; wrong price → 0; FULL-best commit → pass (vs pico expected) | Test: `FinalPriceEvaluator` direct, pico fixtures |
-| PICO-012 | Renderer → README paste fidelity; LOG entry template render | Test: renderer output present verbatim in README bench section; LOG entry shape |
+| PICO-012 | Renderer → README paste fidelity; LOG entry template render; budget-labelled results sections + captured-saving fields with `cap-independent-upper-bound` footnote (§4.3/§6) | Test: renderer output present verbatim in README bench section; LOG entry shape; multi-budget section pins |
 | PICO-013 | Non-perturbation: shared CASES/PROFILES/EXPECTED_COMMITS unchanged; `run_case` default (no kwargs) identical; pico names disjoint from shared CASES | Test: existing `benchmarks/tests/*` green + shape pins |
-| PICO-014 | First-run record: LOG entry for pico-s exists (COMPLETE/PARTIAL/BLOCKED per §8) with config hash + projections; README LATEST headline == LOG headline | QA check: diff LOG vs README vs `benchmarks/results_pico_s.json` if COMPLETE |
+| PICO-014 | First-run record: LOG entry for pico-s exists (COMPLETE/PARTIAL/BLOCKED per §8) with config hash + projections; README LATEST headline == LOG headline. **Budget-rows slice (amendment 6) itself runs nothing live** — restoration LOG note only (§6 shape), coordinator runs post-merge (§8) | QA check: diff LOG vs README vs `benchmarks/results_pico_s.json` if COMPLETE |
 | PICO-015 | Gates: duplication check first, then **one** `./scripts/gates/check.sh` run exit 0 incl. mutation (new runner code hardended by PICO-001…011 pins) | Gate output in PR body; author ≠ reviewer |
 | PICO-016 | Bench score (§4.1): term formula + clamp [0,1]; no-commit → 0 inside mean; denom ≤ 0 excluded + counted (S 10/10 >0, M 19/20); perfect commits → 100.00; all-no-commit → 0.00; worse-than-reference floors 0, better-than-best caps 1.00 | Test: synthetic term/score pins incl. boundaries; QA recomputes denom counts from committed oracle tables |
 | PICO-017 | Reporting: per-arm score in README results table (adjacent to commit-rate) + LOG headline; asymmetry footnote (§4.1) present in product/results renderings; Z diff `R$ 0,00` | Test: renderer string pins; QA: README/LOG contain score + footnote verbatim |
 | PICO-018 | Wilson 95% on every commit-rate: rendered `k/n = % [lo%, hi%]` (z=1.96), pure `wilson_interval(k,n)`; README footnote pins n=10 ±26.3pp at p=.5, 10/10 → ≥72% only, no significance/precision claims; adjacency to score kept | Test: interval pins (0/10, 8/10=[49%,94%]-class, 10/10) + renderer cell format; QA: footnote verbatim in README |
 | PICO-019 | Two-line cost disclosure in LOG + README results: (a) x402 USDC ledger total + per-paid-turn (simulated test-USDC), (b) AWS/inference projected per arm-run vs effective cap ($0.15 S default / recorded override), actuals not-metered/pending console — separate lines, never summed | Test: renderer/LOG-template string pins (both lines, no summed total); QA: README shows both lines distinctly |
 | PICO-020 | Header/LOG pins + named failures: tier header pin line verbatim (`pico (S) — smoke/regression micro-benchmark, not leaderboard evidence`; M `nano (M)` likewise) + divergent-case rule cited; LOG pins date/short commit/model profile id/config hash; per-arm no-commit case ids (+count) listed in LOG; per-case rows retained in results JSON, README summary-only | Test: header/template string pins; QA: LOG entry carries all pins + failure lists; results JSON rows per-case |
-| PICO-021 | Default regional model (`PICO_MODEL_ID="us.anthropic.claude-haiku-4-5-20251001-v1:0"`, ×1.10 premium): n=10 projections exact Z $0.0792 / AB $0.0990 / FULL $0.1056, **all pass at $0.15 default cap** (amendment 4); FULL blocks only via explicit lower override (e.g. `--cap-usd 0.10`) | Test: projection pins + lower-override block pin; global-id path superseded (historical premium example only) |
-| PICO-022 | `--cap-usd` override threaded tier_cap_usd→guard→preflight: recorded in results + LOG metadata (effective/default/override) whenever used; omitted → tier constants ($0.15 S permanent, human decision 2026-12-16 with code comment / $1.00 M) unchanged; M logic unchanged | Test: override-recording pin; default-unchanged pin; lower-override block pin |
+| PICO-021 | Default regional model (`PICO_MODEL_ID="us.anthropic.claude-haiku-4-5-20251001-v1:0"`, ×1.10 premium): n=10 projections exact Z $0.0792 / AB $0.0990 / FULL $0.1056, **all pass at $0.15 default cap** (amendment 4); FULL cells block only via explicit lower override (e.g. `--cap-usd 0.10`) — per-row BLOCKED-skip → top-level `PARTIAL` (amendment 6, PICO-027 owns the pin) | Test: projection pins; global-id path superseded (historical premium example only) |
+| PICO-022 | `--cap-usd` override threaded tier_cap_usd→guard→preflight: recorded in results + LOG metadata (effective/default/override) whenever used; omitted → tier constants ($0.15 S permanent, human decision 2026-12-16 with code comment / $1.00 M) unchanged; M logic unchanged | Test: override-recording pin; default-unchanged pin (lower-override block pin superseded by PICO-027 per-row semantics) |
+| PICO-024 | Budget parsing: `--budgets` comma string / iterable → floats, whitespace-trimmed, finite `> 0` validated, numeric dedupe preserving first order; default `"0.05"` → `[0.05]`; invalid (0/negative/NaN/garbage/empty) raises before any construction | Test: parser pins (default, multi, dupe, invalid) |
+| PICO-025 | Per-budget separation: metrics/cases computed per (arm, budget) cell, never pooled; committed `PICO_*_CASES` byte-unmodified after multi-budget runs (deep copies only) | Test: two-budget fake run isolation + committed-data equality pin |
+| PICO-026 | Cap reach: each row's copied `metadata["task_cap_usdc"]` reaches `ledger.set_cap` in `run_case` (run.py:250) for that row's case-runs | Test: capturing-fake ledger cap per budget row |
+| PICO-027 | Per-row guard: preflight rows for every (budget, arm); over-cap row BLOCKED-skip with zero constructions for that row, other rows proceed (`PARTIAL` unless all blocked); sufficient `--cap-usd` override allows the row; captured-saving fields (`captured_saving_pct/baseline_brl/optimum_brl`) present per cell with `captured_saving_oracle_basis="cap-independent-upper-bound"` | Test: row-block pins (fake constructions counted), override-allows pin, captured-field presence pins |
 
-Touch list (coder slice, exhaustive): `benchmarks/pico.py` (new),
-`benchmarks/pico_cases.py` (new), `benchmarks/run.py` (kwargs only),
-`benchmarks/tests/test_pico.py` (new), `benchmarks/LOG.md` (new),
-`benchmarks/results_pico_s.json` (first-run output, if run),
-`README.md` (bench section only), this plan (§10 verification fill-in only).
+Touch list (budget-rows slice, exhaustive): `benchmarks/pico.py`,
+`benchmarks/tests/test_pico.py`, `benchmarks/LOG.md` (restoration note),
+this plan (§10 verification fill-in only). Excluded: `benchmarks/run.py`
+(budget travels in copied metadata; no change needed), committed-case
+data, `README.md`/live results artifacts. (Original slice touch list:
+`benchmarks/pico.py`, `benchmarks/pico_cases.py`, `benchmarks/run.py`
+kwargs-only, `benchmarks/tests/test_pico.py`, `benchmarks/LOG.md`,
+`benchmarks/results_pico_s.json` if run, `README.md` bench section.)
 Nothing else — no `features/**`, `packages/**`, `apps/**`, `docs/README.md`.
 
 ## 8. First `pico-s` run procedure (PICO-010, PICO-014)
@@ -477,7 +755,9 @@ Nothing else — no `features/**`, `packages/**`, `apps/**`, `docs/README.md`.
 > (now $0.15 S default, amendment 4), no
 > double-run spend, no re-run of superseded scoring.
 
-1. **Preflight:** guard (§5) for all three arms at n=10, default model
+1. **Preflight:** guard (§5) for all three arms at n=10, for **every
+   budget×arm row** (`preflight_rows`, §4.3/§5 — projections repeat
+   identically per budget and are printed/recorded per row), default model
    `PICO_MODEL_ID = "us.anthropic.claude-haiku-4-5-20251001-v1:0"`
    (regional, ×1.10 premium applies; the former global id
    `anthropic.claude-haiku-4-5` is Bedrock-invalid — coordinator-verified,
@@ -485,12 +765,16 @@ Nothing else — no `features/**`, `packages/**`, `apps/**`, `docs/README.md`.
    no retries, fresh ledger per case, in-process executor (§6). AWS needed
    **only** for Bedrock model calls (operator-supplied credentials in env;
    tests never touch it).
-2. **Over-cap branch:** any arm projected > effective cap → do not run it;
-   write LOG `BLOCKED` entry with projections; report. At the $0.15
-   default (amendment 4) all S arms pass at n=10 (Z $0.0792 / AB $0.0990 /
-   FULL $0.1056); the former $0.10-default FULL block is append-only
-   history. Guard-block behavior is test-pinned via explicit lower
-   override (e.g. `--cap-usd 0.10` < FULL $0.1056 → BLOCK, recorded).
+2. **Over-cap branch (per row, amendment 6):** any row projected >
+   effective cap → that (arm, budget) row is BLOCKED-skipped (zero
+   constructions for the row, status recorded in `preflight_rows`/cell);
+   other rows proceed; top-level `PARTIAL` unless every row is blocked
+   (then whole-run `BLOCKED` LOG entry with projections, report). At the
+   $0.15 default (amendment 4) all S arms pass at n=10 (Z $0.0792 / AB
+   $0.0990 / FULL $0.1056); the former $0.10-default FULL block is
+   append-only history. Guard-block behavior is test-pinned via explicit
+   lower override (e.g. `--cap-usd 0.10` < FULL $0.1056 → FULL rows
+   BLOCKED-skip, `PARTIAL`, recorded; PICO-027).
    **Coordinator first run (no override needed):**
    `python -m pico pico-s --results results_pico_s.json`
    Tier-total regional projection ≈$0.2838 reported alongside, never
@@ -511,6 +795,12 @@ Nothing else — no `features/**`, `packages/**`, `apps/**`, `docs/README.md`.
    the `pico-m` go decision (explicit go flag;
    suggested, non-binding eligibility: realized FULL diff < 0 and FULL
    commit-rate ≥ 0.8). No M run before that go, ever, in this slice.
+
+> **Amendment 6 run note:** the budget-rows implementation slice runs
+> **nothing live** (offline tests only, PICO-024…027). Post-merge the
+> coordinator runs the restored rows live:
+> `python -m pico pico-m --go --budgets 0.03,0.05,0.10,0.20`
+> (per-row guard §5 applies; projected HIGH ≈$2–3 total across 240 runs).
 
 ## 9. Risks and open questions (PICO-015 gates the code; below gate the run)
 
@@ -598,6 +888,22 @@ the global Haiku profile; absence → §8 BLOCKED branch, honest record.
   Corrected rerun pending this slice (§4.2 sources; PICO-005/007 read
   extracted sources); spend so far cents only. Amendment-5 check:
   `<downstream-owned>`.
+- Amendment 6 (budget rows restored, human correction 2026-12-16,
+  PICO-024…027): `--budgets` CLI (default `"0.05"`) crosses arms×budgets
+  via deep-copied cases with per-row `task_cap_usdc`; results schema
+  `by_budget` + legacy first-budget `arms` (§4.3); per-row guard skip
+  (§5, supersedes whole-run BLOCKED for lower overrides); captured-saving
+  per row vs Z-oracle marked `cap-independent-upper-bound`. No live run
+  this slice; coordinator post-merge:
+  `pico-m --go --budgets 0.03,0.05,0.10,0.20` (§8). Coder appends the
+  dated LOG restoration note (no run numbers, §6 shape).
+  Amendment-6 check: `<downstream-owned>`.
+  Coder slice (2026-12-16): budget rows + captured saving implemented in
+  `benchmarks/pico.py` (`parse_budgets`, `run_pico(budgets=…)`, per-row
+  guard, `by_budget` schema); tests PICO-024…027 + superseded
+  lower-override whole-BLOCKED pins rewritten per-row; focused suite
+  `UV_NO_ENV_FILE=1 uv run pytest benchmarks/tests/test_pico.py
+  benchmarks/tests/test_run.py -q` → 209 passed; no live run (§8 note).
 
 ## 11. Outcome: first complete run (2026-12-16)
 
