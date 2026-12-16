@@ -99,7 +99,11 @@
 
     <!-- 5 · COMO / GAUNTLET -->
     <section class="step station wide gauntlet-station" data-x="9450" data-y="-240" data-rotate="-2" data-scale="1.15"
-             data-notes="Como (reserva · perguntas de confiança, antes de Mutação) — não desloca demo nem KPI. Caminhar pelo grafo, esquerda→direita: Specifier (spec + deltas Gherkin) → Human freeze (humano congela o aceite) → Coder (TDD + testes focados; não roda os próprios juízes) → Cleaner (duplicação + CRAP + dead code; dono do CRAP: complexity.sh via radon cc × coverage, CRAP = cc²·(1−cov)³+cc, teto <10 (ADR 0005), só splits que preservam comportamento — coder tem crap* negado). Clássico Crap4j: &gt;30 já é CRAPpy; aqui o teto é &lt;10 — com 100% de cobertura o score cai para comp(m); com 0% sobe a comp²+comp. → Architect (direção de dependências, report-only) → Hardender (mutmut: dono do gate de mutação via mutation.sh; survivors morrem por pins só-de-testes, fix de produção volta ao Coder; PASS = survived=0 E unchecked=0 — cleaner pode espiar contadores, nunca roda) → QA clean-context (último papel; não roda CRAP nem mutmut: verifica o aceite congelado via interfaces públicas, recebe só diff + saída crua dos gates) → (PASS) Human sign-off. Bounce-backs tracejados voltam ao Coder (CRAP≥10/clones, survivors, bounce do QA), máx. 2 voltas por causa e depois escala ao humano. gauntlet_main roda o agregado check.sh nos freeze points (os dois números lado a lado; posse continua Cleaner/Hardender). Merge (coordinator) fecha o loop, só com gates verdes. Corredor polonês: autor ≠ revisor em cada estação. Honesto (D4): a separação vale por contexto limpo + dono exclusivo de cada gate a jusante.">
+             data-notes="• CRAP(m)=comp(m)²·(1−cov(m))³+comp(m)
+• comp(m): caminhos independentes de execução
+• cov(m): fração coberta por testes (0–1)
+• cov=100% → CRAP=comp; cov=0% → comp²+comp
+• Clássico: &lt;30 ok; 30–60 atenção; &gt;60 refatorar">
       <p class="kicker">Como · o gauntlet</p>
       <h2>Gauntlet, o <em>Corredor Polonês</em></h2>
       <div class="gauntlet-cols">
